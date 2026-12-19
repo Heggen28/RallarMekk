@@ -117,7 +117,15 @@ You need **RallarMekk Touch Board** on the server. SSH is not needed.
 2. Choose **RallarMekk**, then **Install**. The Touch restarts.
 3. The package then sets itself up, and the Touch restarts once more.
 
-**Roon on the same network:** the Applet Installer can fail to open, because it also asks the Roon server. Restart the Touch and open the Applet Installer within about 30 seconds. After RallarMekk is installed, this is fixed on that Touch.
+**Roon on the same network:** the Applet Installer can fail to open the first time, because it also asks the Roon server. For the first install:
+
+1. In Roon, open **Settings → Setup** and switch off Squeezebox support. Squeezebox players cannot play from Roon while it is off.
+2. Restart the Touch, and install RallarMekk as described above.
+3. Switch Squeezebox support on again in Roon.
+
+If you cannot change Roon, restart the Touch and open the Applet Installer within about 30 seconds instead. Neither method has been tested yet. The install itself has been tested with the connection to Roon blocked. After RallarMekk is installed, the Applet Installer works with Roon switched on.
+
+*Norsk: Har du Roon, slår du av Squeezebox-støtten i Roon (Settings → Setup), starter Touch-en på nytt, installerer RallarMekk og slår støtten på igjen.*
 
 The setup saves the old applets and settings in `/etc/squeezeplay/for-trm-<date>` and keeps your own fixed tiles. On a Touch without RallarMekk from before, it also selects the RallarMekk screensavers.
 
