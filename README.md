@@ -4,7 +4,7 @@
 
 RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of nine server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, and a secure connection home when you travel.
 
-A companion Android app, RallarMekk Mobil, is planned in its own repository. It is not released yet.
+The companion Android app, [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil), has its own repository.
 
 RallarMekk is independent open source software. It is not affiliated with, endorsed by or supported by Lyrion, NRK, MET Norway/Yr, Pocket Casts, TIDAL, Spotify, Radio Paradise, Roon, Google or Android Auto. All names and trademarks belong to their owners. Some sources require your own account with the service.
 
@@ -44,7 +44,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | Alarm sounds in `TrmRettigheter` | piCorePlayer, with your own sound files in `/mnt/mmcblk0p2/Vekkerklokkelyder/` |
 | Applets on the Touch | Lyrion **without** an HTTP password, because the Touch fetches the package from Lyrion |
 | Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
-| Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Not released yet.** The link opens when the app is published. It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
+| Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta.** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
 
 **Language:** menus and settings are mostly in Norwegian.
 
@@ -54,7 +54,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 - **Annen Linux, Docker, NAS, Windows og macOS:** utvidelsene kan virke, men er ikke prøvd. SSH-tunnelen virker ikke der. Bruk VPN.
 - **Fliser, vekkerskjerm og skjermsparere** virker bare på Squeezebox Touch, ikke på Radio eller Jivelite.
 - **Spole bakover i NRK direkte** krever utvidelsen PlayHLS.
-- **Mobilappen** er ikke sluppet ennå.
+- **Mobilappen** finnes som beta i sitt eget repo, [RallarMekk-Mobil](https://github.com/Heggen28/RallarMekk-Mobil).
 
 ### Before you report a problem
 
