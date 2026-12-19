@@ -1,0 +1,18 @@
+[% PROCESS settings/header.html %]
+	[% IF svc.st_books; trm_kontosider = "RallarMekk Storytel og RallarMekk Pocket Casts"; ELSE; trm_kontosider = "RallarMekk Pocket Casts"; END %]
+	[% WRAPPER setting title="Layout for flisbrett" desc="Fliser, profiler og sider for hver Touch lages p&#229; layoutsiden. Kontoer og innlogging gj&#248;res p&#229; sidene til ${trm_kontosider}." %]
+		<a href="/plugins/TrmTouchBoard/html/layout.html?v=20261219b" target="_blank"
+		   style="display:inline-block;padding:10px 18px;background:#0284c7;color:#fff;font-weight:bold;text-decoration:none;border-radius:6px">&#197;pne layoutsiden &rarr;</a>
+		<a href="/plugins/TrmTouchBoard/html/fjern.html?v=20261219a" target="_blank"
+		   style="display:inline-block;padding:10px 18px;margin-left:8px;background:#1e3a5f;color:#fff;font-weight:bold;text-decoration:none;border-radius:6px">&#197;pne mobil-fjernkontroll (fjern.html) &rarr;</a>
+		<div style="margin-top:8px;color:#555">[% board_count %] Touch-er har eget brett.</div>
+	[% END %]
+	[% WRAPPER setting title="RallarMekk-tjenester" desc="Tjenestene er egne plugins. Sl&#229;s &#233;n av under Plugins, virker resten som f&#248;r." %]
+		<div>NRK Radio: [% IF svc.nrk_live %]<b style="color:#060">p&#229;</b>[% ELSE %]<b style="color:#a00">av</b>[% END %]
+		[% IF svc.st_books %]&nbsp;&#183;&nbsp; Storytel: <b style="color:#060">p&#229;</b>[% END %]
+		&nbsp;&#183;&nbsp; Pocket Casts: [% IF svc.pc_list %]<b style="color:#060">p&#229;</b>[% ELSE %]<b style="color:#a00">av</b>[% END %]</div>
+	[% END %]
+	[% WRAPPER setting title="Roon-server" desc="Adressen Roon-knappen p&#229; Touch-ene kobler til." %]
+		<input type="text" name="pref_roon_ip" value="[% prefs.pref_roon_ip | html %]" size="18">
+	[% END %]
+[% PROCESS settings/footer.html %]

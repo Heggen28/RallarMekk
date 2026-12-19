@@ -1,0 +1,31 @@
+HJEM_TITTEL
+	EN	Home connection
+	NO	Hjemmeforbindelse
+
+HJEM_STATUS
+	EN	Status
+	NO	Status
+
+HJEM_HJEMME
+	EN	Home
+	NO	Hjemme
+
+HJEM_UTE
+	EN	Via internet
+	NO	Via internett
+
+HJEM_INGEN
+	EN	No contact
+	NO	Ingen kontakt
+
+HJEM_AV
+	EN	Off
+	NO	Av
+
+HJEM_PAA
+	EN	Home connection on
+	NO	Hjemmeforbindelse på
+
+HJEM_INFO
+	EN	Finds your music server at home and away (wifi or phone hotspot)
+	NO	Finner musikkserveren hjemme og borte (wifi eller delt internett)

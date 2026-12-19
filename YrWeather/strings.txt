@@ -1,0 +1,11 @@
+YRWEATHER_TITLE
+	EN	Weather Forecast
+	NO	Værvarsel
+
+YRWEATHER_STEDER
+	EN	Weather: places
+	NO	Vær: steder
+
+YRWEATHER_STEDER_HJELP
+	EN	Choose which places to show.
+	NO	Velg hvilke steder som vises.

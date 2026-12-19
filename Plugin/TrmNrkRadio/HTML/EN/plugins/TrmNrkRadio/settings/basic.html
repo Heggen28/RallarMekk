@@ -1,0 +1,46 @@
+[% PROCESS settings/header.html %]
+	[% WRAPPER setting title="Direktesendinger" desc="Direkte NRK-kanaler spilles som MP3 fra NRK (rask start, lite arbeid for serveren). HLS brukes bare ved tidsskift og &#171;Start fra begynnelsen&#187;. Sl&#229; av bare hvis MP3-str&#248;mmene en dag slutter &#229; virke." %]
+		<label><input type="checkbox" name="pref_use_icecast" value="1" [% IF prefs.pref_use_icecast %]checked[% END %]> Bruk MP3-str&#248;m for direkte (anbefalt)</label>
+	[% END %]
+	[% WRAPPER setting title="Mine NRK-favoritter" desc="Velg opptil 20 favoritter i rullegardinene og trykk OK. Kanalene ligger klare i listen. Vil du ha en podkast eller serie, s&#248;ker du etter den f&#248;rst, s&#229; dukker den opp i alle rullegardinene. Favorittene kan legges som fliser p&#229; layoutsiden." %]
+		<div style="margin-bottom:10px">
+			<input type="text" id="nrk_q" placeholder="S&#248;k etter podkast eller serie, f.eks. Dagsnytt 18" style="width:320px" onkeydown="if(event.key==='Enter'){event.preventDefault();nrkSok()}">
+			<button type="button" onclick="nrkSok()">S&#248;k</button>
+			<span id="nrk_msg" style="margin-left:8px;color:#555"></span>
+		</div>
+		<div id="nrk_favs" style="display:grid;grid-template-columns:repeat(2,minmax(0,330px));gap:6px 18px">
+		[% FOREACH s IN fav_slots %]
+			<label style="display:flex;align-items:center;gap:6px"><span style="width:22px;text-align:right;color:#888">[% s.n %].</span>
+			<select name="fav_[% s.n %]" class="nrkfav" style="flex:1" data-v="[% s.value | html %]">
+				<option value="">(tomt)</option>
+				<optgroup label="Kanaler">
+				[% FOREACH c IN fav_channels %]<option value="[% c.value | html %]" [% IF c.value == s.value %]selected[% END %]>[% c.name | html %]</option>[% END %]
+				</optgroup>
+				<optgroup label="Podkaster og serier" class="nrkpods">
+				[% FOREACH p IN fav_pods %]<option value="[% p.value | html %]" [% IF p.value == s.value %]selected[% END %]>[% p.name | html %]</option>[% END %]
+				</optgroup>
+			</select></label>
+		[% END %]
+		</div>
+		<div style="margin-top:10px"><button type="submit" name="saveSettings" value="1" style="padding:5px 22px;font-weight:bold">OK</button></div>
+		<script>
+		function nrkRpc(cmd){return fetch('/jsonrpc.js',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:1,method:'slim.request',params:['',cmd]})}).then(function(r){return r.json()}).then(function(j){return j.result||{}})}
+		function nrkSok(){
+			var q=document.getElementById('nrk_q').value.trim(), m=document.getElementById('nrk_msg'); if(!q) return;
+			m.textContent='S\u00f8ker ...';
+			nrkRpc(['trm','nrk_search','q:'+q]).then(function(r){
+				var hits=(r.hits_loop||[]).filter(function(h){return h.kind==='podcast'||h.kind==='series'});
+				if(!hits.length){m.textContent='Fant ingen podkast eller serie.';return}
+				document.querySelectorAll('optgroup.nrkpods').forEach(function(g){
+					hits.forEach(function(h){
+						var ref=(h.kind==='series'?'serie:':'')+h.id, v='nrk_pod|'+ref+'|'+String(h.title).replace(/\|/g,'/');
+						if(g.querySelector('option[value="'+CSS.escape(v)+'"]')) return;
+						var o=document.createElement('option'); o.value=v; o.textContent=h.title+(h.kind==='series'?' (serie)':' (podkast)'); g.appendChild(o);
+					});
+				});
+				m.textContent=hits.length+' treff lagt i rullegardinene. Velg i et tomt felt og trykk OK.';
+			}).catch(function(){m.textContent='S\u00f8ket feilet.'});
+		}
+		</script>
+	[% END %]
+[% PROCESS settings/footer.html %]

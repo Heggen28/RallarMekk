@@ -1,0 +1,11 @@
+PLUGIN_TRMNRKRADIO
+	EN	RallarMekk NRK Radio
+	NO	RallarMekk NRK Radio
+
+PLUGIN_TRMNRKRADIO_DESC
+	EN	NRK Radio for Lyrion and Squeezebox Touch: live channels, on-demand 3-hour HLS timeshift, categories, series, podcasts, search and favourites.
+	NO	NRK Radio for Squeezebox Touch: direktekanaler, tidsskift, kategorier, serier, podkaster, søk og egne favoritter.
+
+PLUGIN_TRMNRKRADIO_APP
+	EN	NRK Radio
+	NO	NRK Radio

@@ -1,0 +1,47 @@
+PLUGIN_BILDERAMME
+	EN	RallarMekk Photo Frame
+	NO	RallarMekk Bilderamme
+
+PLUGIN_BILDERAMME_DESC
+	EN	Photo frame for Squeezebox Touch from shared Google Photos albums
+	NO	Bilderamme for Squeezebox Touch fra delte Google Photos-album
+
+PLUGIN_BILDERAMME_ALBUMS
+	EN	Shared album links
+	NO	Lenker til delte album
+
+PLUGIN_BILDERAMME_ALBUMS_DESC
+	EN	One link per line. Anyone who has the link can see the album.
+	NO	Én lenke per linje. Alle som har lenken, kan se albumet.
+
+PLUGIN_BILDERAMME_SECONDS
+	EN	Time per photo
+	NO	Tid per bilde
+
+PLUGIN_BILDERAMME_SECONDS_DESC
+	EN	From 5 seconds to 2 hours. Takes effect within a minute while the photo frame is showing.
+	NO	Fra 5 sekunder til 2 timer. Slår inn innen ett minutt mens bilderammen vises.
+
+PLUGIN_BILDERAMME_HOURS
+	EN	Hours between updates
+	NO	Timer mellom hver henting
+
+PLUGIN_BILDERAMME_HOURS_DESC
+	EN	From 1 to 168 hours.
+	NO	Fra 1 til 168 timer.
+
+PLUGIN_BILDERAMME_MAX
+	EN	Maximum number of photos
+	NO	Høyeste antall bilder
+
+PLUGIN_BILDERAMME_MAX_DESC
+	EN	From 10 to 2000. Each photo takes about 40 kB on the server.
+	NO	Fra 10 til 2000. Hvert bilde tar rundt 40 kB på serveren.
+
+PLUGIN_BILDERAMME_BAD
+	EN	Not a valid album link:
+	NO	Ikke en gyldig albumlenke:
+
+PLUGIN_BILDERAMME_STATUS
+	EN	Last update
+	NO	Siste henting

@@ -1,0 +1,3 @@
+TRMAPP_TITLE
+	EN	RallarMekk Apps
+	NO	RallarMekk Apper

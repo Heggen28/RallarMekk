@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension>
+	<name>PLUGIN_TRMTOUCHBOARD</name>
+	<module>Plugins::TrmTouchBoard::Plugin</module>
+	<version>2.2.0</version>
+	<description>PLUGIN_TRMTOUCHBOARD_DESC</description>
+	<creator>RallarMekk</creator>
+	<defaultState>enabled</defaultState>
+	<icon>plugins/TrmTouchBoard/html/images/icon.png</icon>
+	<optionsURL>plugins/TrmTouchBoard/settings/basic.html</optionsURL>
+	<type>2</type>
+	<targetApplication>
+		<id>SqueezeCenter</id>
+		<minVersion>8.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extension>

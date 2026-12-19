@@ -1,0 +1,1781 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RallarMekk Mobil – Touch-speiling</title>
+<style>
+  :root {
+    --rom: #121826; --rom2: #0c111c; --flate: #1a2232; --flate2: #222c40; --linje: #2c3850;
+    --tekst: #e8ecf4; --dempet: #93a0b8; --svak: #5f6c84;
+    --gul: #ffc94d; --gul-svak: rgba(255, 201, 77, .14); --rod: #ff7a70; --gronn: #3cd070; --bla: #7dd3fc;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font: 15px/1.4 var(--font);
+    color: var(--tekst);
+    background: radial-gradient(120% 90% at 35% 15%, #1c263b 0%, var(--rom) 55%, var(--rom2) 100%) fixed;
+    padding-bottom: calc(138px + env(safe-area-inset-bottom, 0px));
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--gul); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* ---------- Topplinje ---------- */
+  .topp {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--linje);
+    background: rgba(12, 17, 28, .86);
+    backdrop-filter: blur(12px);
+  }
+  .topp-tittel { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .merke-pill {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--linje); background: var(--flate); color: var(--dempet);
+  }
+  .merke-pill.demo { border-color: var(--gul); color: var(--gul); background: var(--gul-svak); }
+  .merke-pill.ok { border-color: rgba(60,208,112,.45); color: var(--gronn); }
+  .merke-pill.feil { border-color: rgba(255,122,112,.6); color: var(--rod); background: rgba(255,122,112,.12); }
+
+  .spiller-rad { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 200px; }
+  .spiller-velger {
+    flex: 1; min-width: 120px; max-width: 260px;
+    background: var(--flate); border: 1px solid var(--linje); border-radius: 10px;
+    padding: 6px 10px; font-size: 14px; font-weight: 600;
+  }
+  .knapp {
+    border: 1px solid var(--linje); background: var(--flate); border-radius: 10px;
+    padding: 6px 11px; font-size: 13px; font-weight: 600; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+  }
+  .knapp:hover:not(:disabled) { border-color: #4d5d82; }
+  .knapp:disabled { opacity: .42; cursor: default; }
+  .knapp.pa { border-color: rgba(60,208,112,.55); color: var(--gronn); }
+  .knapp.av { border-color: rgba(255,122,112,.45); color: var(--rod); }
+  .knapp.hoved { background: var(--gul); border-color: var(--gul); color: #1b1404; }
+  .knapp.bla { background: #0284c7; border-color: #38bdf8; color: #fff; }
+  .knapp.gronn { background: #16803d; border-color: #3cd070; color: #fff; }
+  .knapp.rod { background: #7f1d1d; border-color: #ef4444; color: #fff; }
+  .vis-bryter { display: none; }
+  @media (max-width: 559px) { .vis-bryter { display: inline-flex; } }
+
+  /* ---------- Scene & Flisbrett ---------- */
+  .ramme { max-width: 820px; margin: 0 auto; padding: 12px 12px 18px; display: grid; gap: 12px; }
+  .brett-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .brett-meta h1 { margin: 0; font-size: 18px; font-weight: 700; }
+  .brett-meta small { display: block; font-size: 12px; color: var(--dempet); font-weight: 400; }
+  .side-nav { display: flex; align-items: center; gap: 6px; }
+  .side-prikker { display: flex; gap: 5px; align-items: center; }
+  .side-prikk {
+    width: 8px; height: 8px; border-radius: 999px; border: 0; padding: 0;
+    background: var(--linje); transition: width .15s, background .15s;
+  }
+  .side-prikk[aria-current="true"] { width: 20px; background: var(--gul); }
+  .side-knapp {
+    background: #1f3657; border: 1px solid #35588a; color: #fff;
+    border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 700;
+  }
+
+  .varsel {
+    border: 1px solid rgba(255, 201, 77, .45); background: var(--gul-svak); color: #ffe3a1;
+    border-radius: 10px; padding: 8px 12px; font-size: 13px;
+  }
+
+  .brett-boks {
+    background: rgba(11, 13, 16, .88);
+    border: 1px solid #262e3d;
+    border-radius: 18px;
+    padding: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255,255,255,.07);
+    touch-action: pan-y;
+    user-select: none;
+  }
+  .rutenett {
+    display: grid;
+    gap: 12px 10px;
+  }
+  .flis {
+    position: relative; background: none; border: 0; padding: 0; text-align: center;
+    display: flex; flex-direction: column; min-width: 0;
+    transition: transform .1s ease;
+  }
+  .flis:active { transform: scale(.96); }
+  .flis .kort {
+    width: 100%; aspect-ratio: 112 / 78; border-radius: 11px;
+    background: #1e2636 center / cover no-repeat;
+    box-shadow: 0 8px 18px rgba(0,0,0,.5);
+    position: relative; overflow: hidden;
+    display: grid; place-items: center;
+  }
+  .flis .kort-tekst {
+    font-size: 13px; font-weight: 700; letter-spacing: .04em; color: #fff;
+    padding: 0 6px; text-shadow: 0 1px 3px rgba(0,0,0,.75);
+  }
+  .flis .etikett {
+    margin-top: 5px; font-size: 13px; font-weight: 600; color: #f2f4f8;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px;
+  }
+  .flis .merke { position: absolute; right: 6%; bottom: 7%; width: 21%; max-width: 26px; pointer-events: none; }
+  .flis.spiller .kort { box-shadow: 0 0 0 3px var(--gronn), 0 10px 22px rgba(60,208,112,.25); }
+  .flis.starter .kort { box-shadow: 0 0 0 3px var(--gul), 0 10px 22px rgba(255,201,77,.28); }
+  .spill-badge {
+    position: absolute; left: 7px; bottom: 7px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--gronn); color: #051b0d; display: grid; place-items: center;
+    font-size: 11px; font-weight: 900; box-shadow: 0 2px 6px rgba(0,0,0,.6);
+  }
+  .flis.tom .kort {
+    background: transparent; border: 2px dashed #293140; box-shadow: none; color: #404b60; font-size: 20px;
+  }
+
+  /* Mobil 2-kolonne vs ekte Touch-rutenett */
+  @media (max-width: 559px) {
+    .rutenett.mobil-2col { grid-template-columns: repeat(2, 1fr) !important; }
+    .brett-boks.touch-ramme .etikett { font-size: 11px; }
+    .brett-boks.touch-ramme .rutenett { gap: 8px 6px; }
+  }
+
+  /* ---------- Fast bunndokk (Spilles nå + Volum) ---------- */
+  .dokk {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+    background: rgba(12, 16, 25, .94);
+    border-top: 1px solid var(--linje);
+    backdrop-filter: blur(14px);
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .dokk-innhold { max-width: 820px; margin: 0 auto; display: grid; gap: 7px; }
+  .dokk-fremdrift { width: 100%; height: 3px; border-radius: 99px; background: #262e3e; overflow: hidden; }
+  .dokk-fremdrift > i { display: block; height: 100%; background: var(--gronn); width: 0%; transition: width .35s linear; }
+  .dokk-topp { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .dokk-info {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+    background: none; border: 0; padding: 0; text-align: left;
+  }
+  .dokk-omslag {
+    width: 44px; height: 44px; border-radius: 8px; object-fit: cover;
+    background: var(--flate2); border: 1px solid var(--linje); flex: none;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--bla); overflow: hidden;
+  }
+  .dokk-omslag img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .dokk-tekst { min-width: 0; flex: 1; }
+  .dokk-tittel { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dokk-sub { font-size: 12px; color: var(--dempet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dokk-knapper { display: flex; align-items: center; gap: 6px; flex: none; }
+  .dokk-knapp {
+    min-width: 40px; height: 38px; border-radius: 10px; border: 1px solid var(--linje);
+    background: var(--flate); font-size: 14px; font-weight: 700; padding: 0 10px;
+  }
+  .dokk-knapp.spill { background: #16803d; border-color: #3cd070; color: #fff; }
+  .dokk-knapp.stopp { background: #7f1d1d; border-color: #ef4444; color: #fff; }
+
+  .vol-rad { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .vol-knapp {
+    width: 34px; height: 28px; border-radius: 8px; border: 1px solid var(--linje);
+    background: var(--flate); font-weight: 700; flex: none;
+  }
+  .vol-slider { flex: 1; accent-color: var(--gul); min-width: 80px; }
+  .vol-tall { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dempet); font-weight: 600; }
+
+  /* ---------- Bunnskuff / Modaler (Apper + Spiller nå + 2-trinns spoler) ---------- */
+  dialog.skuff-dlg {
+    margin: auto auto 0 auto;
+    width: min(680px, 100vw); max-width: 100vw; max-height: 92dvh;
+    border: 1px solid var(--linje); border-bottom: 0; border-radius: 18px 18px 0 0;
+    background: #141b28; color: var(--tekst); padding: 0;
+    box-shadow: 0 -20px 60px rgba(0, 0, 0, .7);
+  }
+  @media (min-width: 681px) {
+    dialog.skuff-dlg { margin: auto; border: 1px solid var(--linje); border-radius: 18px; max-height: 88dvh; }
+  }
+  dialog.skuff-dlg::backdrop { background: rgba(6, 9, 15, .72); backdrop-filter: blur(3px); }
+  .skuff-wrap { display: flex; flex-direction: column; max-height: 90dvh; }
+  .skuff-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 13px 16px; border-bottom: 1px solid var(--linje); background: #192232;
+  }
+  .skuff-head h2 { margin: 0; font-size: 16px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skuff-body { padding: 14px 16px 20px; overflow-y: auto; display: grid; gap: 12px; }
+
+  /* Spiller nå + 2-trinns spoler */
+  .np-kort { display: flex; gap: 12px; align-items: center; }
+  .np-bilde {
+    width: 78px; height: 78px; border-radius: 10px; background: var(--flate2); border: 1px solid var(--linje);
+    flex: none; overflow: hidden; display: grid; place-items: center; font-size: 18px; font-weight: 800; color: var(--bla);
+  }
+  .np-bilde img { width: 100%; height: 100%; object-fit: cover; }
+  .np-meta { min-width: 0; flex: 1; display: grid; gap: 3px; }
+  .np-badge { font-size: 11px; font-weight: 700; color: var(--bla); text-transform: uppercase; letter-spacing: .04em; }
+  .np-tittel { font-size: 16px; font-weight: 700; }
+  .np-sub { font-size: 13px; color: var(--bla); }
+  .np-info { font-size: 12px; color: var(--dempet); }
+
+  .angre-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 12px; border-radius: 10px;
+    border: 1px solid #f59e0b; background: rgba(245, 158, 11, .16); color: #fde047; font-size: 13px; font-weight: 600;
+  }
+  .spoler-boks {
+    background: #101622; border: 1px solid var(--linje); border-radius: 12px; padding: 12px; display: grid; gap: 10px;
+  }
+  .spoler-rad { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .spoler-slider-wrap { position: relative; }
+  .spoler-slider-wrap input[type=range] { width: 100%; accent-color: var(--bla); }
+  .spoler-slider-wrap.fin input[type=range] { accent-color: var(--gronn); }
+  .kap-prikker { position: relative; height: 6px; margin-top: -2px; }
+  .kap-prikk { position: absolute; top: 0; width: 2px; height: 6px; background: rgba(255,255,255,.35); }
+  .nudge-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .np-knapper { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+  .np-knapper .knapp { padding: 10px 8px; }
+
+  /* Lister i app-skuffer */
+  .faner { display: flex; gap: 6px; flex-wrap: wrap; }
+  .faner button {
+    border: 1px solid var(--linje); background: var(--flate); border-radius: 999px;
+    padding: 5px 12px; font-size: 13px; color: var(--dempet);
+  }
+  .faner button[aria-pressed="true"] { background: var(--tekst); color: var(--rom); border-color: var(--tekst); font-weight: 700; }
+  .liste-rad {
+    width: 100%; text-align: left; background: var(--flate); border: 1px solid var(--linje);
+    border-radius: 11px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .liste-rad:hover { border-color: var(--bla); }
+  .liste-rad b { display: block; font-size: 14px; }
+  .liste-rad small { display: block; font-size: 12px; color: var(--dempet); }
+  .sok-rad { display: flex; gap: 8px; }
+  .sok-rad input {
+    flex: 1; min-width: 0; background: var(--rom2); border: 1px solid var(--linje);
+    border-radius: 10px; padding: 8px 12px; font-size: 14px;
+  }
+
+  .toast {
+    position: fixed; left: 50%; bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 16px); z-index: 60;
+    background: var(--tekst); color: var(--rom); padding: 9px 16px; border-radius: 12px;
+    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  }
+  .toast.vis { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+<header class="topp">
+  <div class="topp-tittel">
+    <span>RallarMekk Mobil</span>
+    <span id="statusMerke" class="merke-pill">Kobler til…</span>
+  </div>
+  <div class="spiller-rad">
+    <select id="spillerVelger" class="spiller-velger" aria-label="Velg spiller"></select>
+    <button id="powerBtn" type="button" class="knapp" title="Slå spiller av eller på">Av/På</button>
+    <button id="visBryter" type="button" class="knapp vis-bryter" title="Bytt mellom 2-kolonne mobil og Touch-rutenett">4×2</button>
+    <a id="materialLenke" href="/material/" class="knapp" target="_blank" rel="noopener">Material</a>
+  </div>
+</header>
+
+<main class="ramme">
+  <div class="brett-meta">
+    <div id="brettTittel">
+      <h1>Henter flisbrett…</h1>
+      <small></small>
+    </div>
+    <div class="side-nav">
+      <div id="sidePrikker" class="side-prikker"></div>
+      <button id="sideKnapp" type="button" class="side-knapp" hidden>1/1 ›</button>
+    </div>
+  </div>
+
+  <div id="varselBoks" class="varsel" hidden></div>
+
+  <section id="brettBoks" class="brett-boks" aria-label="Flisbrett">
+    <div id="rutenett" class="rutenett mobil-2col"></div>
+  </section>
+</main>
+
+<!-- Fast bunndokk -->
+<footer class="dokk" aria-label="Spilles nå og volum">
+  <div class="dokk-innhold">
+    <div class="dokk-fremdrift"><i id="dokkBar"></i></div>
+    <div class="dokk-topp">
+      <button id="dokkInfoBtn" type="button" class="dokk-info">
+        <div id="dokkOmslag" class="dokk-omslag">RM</div>
+        <div class="dokk-tekst">
+          <div id="dokkTittel" class="dokk-tittel">Trykk på en flis</div>
+          <div id="dokkSub" class="dokk-sub">Trykk her for å åpne Spiller nå / 2-trinns spoler</div>
+        </div>
+      </button>
+      <div class="dokk-knapper">
+        <button id="dokkPlayBtn" type="button" class="dokk-knapp spill" aria-label="Spill eller pause">▶</button>
+        <button id="dokkStopBtn" type="button" class="dokk-knapp stopp" aria-label="Stopp">■</button>
+      </div>
+    </div>
+    <div class="vol-rad">
+      <button id="volNedBtn" type="button" class="vol-knapp" aria-label="Volum ned">-5</button>
+      <input id="volSlider" type="range" min="0" max="100" value="50" class="vol-slider" aria-label="Volum">
+      <button id="volOppBtn" type="button" class="vol-knapp" aria-label="Volum opp">+5</button>
+      <span id="volTall" class="vol-tall">50 %</span>
+    </div>
+  </div>
+</footer>
+
+<!-- Bunnskuff for Spiller nå / Apper -->
+<dialog id="skuffDlg" class="skuff-dlg">
+  <div class="skuff-wrap">
+    <div class="skuff-head">
+      <h2 id="skuffTittel">RallarMekk</h2>
+      <button id="skuffLukkBtn" type="button" class="knapp">Lukk</button>
+    </div>
+    <div id="skuffBody" class="skuff-body"></div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const RUTENETT = { '4x2': [4, 2], '3x2': [3, 2], '2x2': [2, 2] };
+  const IMG_KINDS = ['resume_st', 'st_book', 'resume_pc'];
+  const FALLBACK_LOGOS = [
+    '_glass','_k_app','_k_lms_app','_k_lms_fav','_k_nrk_live','_k_nrk_pod','_k_resume_pc','_k_resume_st','_k_st_book',
+    '_kort','_merke_pocketcasts','_merke_radioparadise','_merke_spotify','_merke_storytel','_merke_tidal','_spiller','_starter','_tom','_vekkerklokke',
+    'alltid_nyheter','drivkraft','fortsett_lydbok','fortsett_podkast','global_mix','global_mix_flac','global_mix_flac_interactive',
+    'horespill','jazz','klassisk','main_mix','main_mix_flac','main_mix_flac_interactive','mellow_mix','mellow_mix_flac',
+    'mellow_mix_flac_interactive','mine_lydb_ker','mp3','nrk','nrk_alltid_nyheter','nrk_h_respill','nrk_jazz','nrk_klassisk',
+    'nrk_mp3','nrk_nyheter','nrk_p1','nrk_p1_buskerud','nrk_p1_finnmark','nrk_p1_hordaland','nrk_p1_innlandet','nrk_p1_nordland',
+    'nrk_p1_oslo_og_akershus','nrk_p1_riks','nrk_p1_rogaland','nrk_p1_s_rlandet','nrk_p1_stfold','nrk_p1_tr_ndelag','nrk_p1_troms',
+    'nrk_p1_vestfold_og_telemark','nrk_p1pluss','nrk_p2','nrk_p3','nrk_radio','nrk_radio_super','nrk_s_pmi','nrk_sport','p1','p1_buskerud',
+    'p1_finnmark','p1_hordaland','p1_innlandet','p1_nordland','p1_oslo_akershus','p1_ostfold','p1_rogaland','p1_sorlandet',
+    'p1_troms','p1_trondelag','p1_vestfold_telemark','p1pluss','p2','p3','p4','pocket','pocket_casts','radio_paradise',
+    'radio_paradise_global_mix','radio_paradise_main_mix','radio_paradise_mellow_mix','radio_paradise_rockit',
+    'radio_paradise_serenity','radio_rock','radio_super','radio_vinyl','radioparadise','rockit','rockit_flac',
+    'rockit_flac_interactive','roon','sapmi','serenity','serenity_flac','serenity_flac_interactive',
+    'sleep','sovetimer','sport','spotify','spotty','storytel','tidal'
+  ];
+
+  const LS_MAC = 'trm_fjern_mac';
+  const LS_GRID = 'trm_fjern_touch_ramme';
+  const DEMO = /[?&]demo=1/.test(location.search) || location.protocol === 'file:';
+  let LOGOS = new Set(FALLBACK_LOGOS);
+  let PLAYERS = [];
+  let MAC = '';
+  let BRETT = { grid: '4x2', max_vol: 100, lock_menu: 0, pocket_acc: '', tiles: [] };
+  let RIGHTS = { lock_menu: 0, hide_settings: 0, app_nrkradio: 1, app_storytel: 1, app_pocketcasts: 1, cap: 100 };
+  let VISIBLE_TILES = [];
+  let STATUS = { mode: 'stop', power: 1, volume: 50, title: '', artist: '', remote: '', url: '', artwork: '' };
+  let SESS = { active: false, source: '', title: '', subtitle: '', badge: 'RallarMekk', pos: 0, duration: 0, is_live: false, channel: '', lag: 0, chapters: [], image: '' };
+  let PAGE = 0;
+  let STARTING_IDX = null;
+  let STARTING_AT = 0;
+  let UNDO_POS = null;
+  let SEEK_OPEN = false;
+  let SEEK_COARSE = 0;
+  let SEEK_FINE = 0;
+  let NP_OPEN = false;
+  let CONN_OK = true;
+  let TOUCH_FRAME = false;
+  let POLL_TICK = 0;
+  let VOL_DRAGGING = false;
+  let VOL_TIMER = null;
+  try { TOUCH_FRAME = localStorage.getItem(LS_GRID) === '1'; } catch (e) {}
+
+  // ---------- Hjelpere ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  }
+  function slug(s) { return String(s || '').toLowerCase().replace(/\+/g, 'pluss').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
+  function kortNavn(n) {
+    let s = String(n || '');
+    for (const k of [': ', ' - ', ' – ', ' | ', ' (']) {
+      const i = s.indexOf(k, 3);
+      if (i > 0) s = s.slice(0, i);
+    }
+    return s;
+  }
+  function fmtHMS(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+  function fmtSigned(sec) {
+    const n = Math.floor(Number(sec) || 0);
+    const sign = n >= 0 ? '+' : '-';
+    const a = Math.abs(n);
+    const h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), s = a % 60;
+    if (h > 0) return sign + h + 't ' + String(m).padStart(2, '0') + 'm';
+    if (m > 0) return sign + m + 'm ' + String(s).padStart(2, '0') + 's';
+    return sign + s + 's';
+  }
+  function safeCssUrl(u) {
+    return String(u == null ? '' : u)
+      .replace(/\\/g, '%5C')
+      .replace(/'/g, '%27')
+      .replace(/"/g, '%22')
+      .replace(/\(/g, '%28')
+      .replace(/\)/g, '%29')
+      .replace(/ /g, '%20');
+  }
+  function imgUrl(u) {
+    if (!u) return '';
+    if (DEMO && /^demo:/.test(u)) return '';
+    if (/^https?:/.test(u)) return safeCssUrl('/imageproxy/' + encodeURIComponent(u) + '/image_200x200_p.png');
+    return safeCssUrl(u.startsWith('/') ? u : '/' + u);
+  }
+  function logoUrl(l) {
+    if (location.protocol === 'file:') return '../../../../../../../TileFavorites/logos/' + l + '.png';
+    return 'logos/' + l + '.png';
+  }
+  function egetOmslag(t) { return !!t.image && /^(spotify|tidal):/.test(String(t.url || '')); }
+  function kortFor(t) {
+    if (t.kind === 'app' && t.ref === 'alarm') return logoUrl('_vekkerklokke');
+    const eget = [slug(t.name), slug(t.ref)].find(x => x && LOGOS.has(x));
+    const bilde = t.image && !/favorites\.png$|cover\.png$/.test(t.image) ? imgUrl(t.image) : '';
+    if (bilde && (IMG_KINDS.includes(t.kind) || egetOmslag(t))) return bilde;
+    if (eget) return logoUrl(eget);
+    if (bilde) return bilde;
+    return LOGOS.has('_k_' + t.kind) ? logoUrl('_k_' + t.kind) : '';
+  }
+  function merkeFor(t) {
+    const u = String(t.url || ''), eget = [slug(t.name), slug(t.ref)].some(x => x && LOGOS.has(x));
+    const omslag = t.image && IMG_KINDS.includes(t.kind);
+    if (eget && !egetOmslag(t) && !omslag) return '';
+    const m = omslag && t.kind === 'resume_pc' ? '_merke_pocketcasts'
+      : omslag ? '_merke_storytel'
+      : /^spotify:/.test(u) ? '_merke_spotify'
+      : /^tidal:/.test(u) ? '_merke_tidal'
+      : /^radioparadise:/.test(u) ? '_merke_radioparadise' : '';
+    return m && LOGOS.has(m) ? '<img class="merke" src="' + esc(logoUrl(m)) + '" alt="">' : '';
+  }
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('vis');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => el.classList.remove('vis'), 2600);
+  }
+  function effectiveMaxVol() {
+    const bMax = Number(BRETT.max_vol || 100);
+    const rCap = RIGHTS && RIGHTS.cap != null ? Number(RIGHTS.cap) : 100;
+    return Math.max(0, Math.min(100, bMax, rCap));
+  }
+  function isLocked() {
+    return Number(RIGHTS.lock_menu) === 1 || Number(BRETT.lock_menu) === 1;
+  }
+  function tileAllowed(t) {
+    const kind = t.kind || 'lms_fav', ref = t.ref || '';
+    if (kind === 'resume_pc' || (kind === 'app' && ref === 'pocket')) {
+      return !!(BRETT.pocket_acc && Number(RIGHTS.app_pocketcasts) !== 0);
+    }
+    if (kind === 'resume_st' || kind === 'st_book' || (kind === 'app' && ref === 'storytel')) {
+      return Number(RIGHTS.app_storytel) !== 0;
+    }
+    if (kind === 'nrk_live' || kind === 'nrk_pod' || (kind === 'app' && ref === 'nrk')) {
+      return Number(RIGHTS.app_nrkradio) !== 0;
+    }
+    return true;
+  }
+
+  // ---------- RPC ----------
+  async function rpc(spiller, cmd) {
+    if (DEMO) return demoRpc(spiller, cmd);
+    const r = await fetch('/jsonrpc.js', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 1, method: 'slim.request', params: [spiller || '', cmd] })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const json = await r.json();
+    if (json && json.error) throw new Error(json.error.message || 'RPC-feil');
+    return (json && json.result) || {};
+  }
+
+  function pickDefaultPlayer() {
+    const qMac = new URLSearchParams(location.search).get('mac');
+    let savedMac = '';
+    try { savedMac = localStorage.getItem(LS_MAC) || ''; } catch (e) {}
+    return PLAYERS.find(p => p.playerid === qMac)
+      || PLAYERS.find(p => p.playerid === savedMac)
+      || PLAYERS.find(p => p.model === 'fab4')
+      || PLAYERS[0]
+      || null;
+  }
+
+  // ---------- Lasting og oppdatering ----------
+  async function init() {
+    if (!DEMO && location.protocol !== 'file:') {
+      try {
+        const list = await (await fetch('logos/logos.json')).json();
+        if (Array.isArray(list) && list.length) LOGOS = new Set(list);
+      } catch (e) {}
+    }
+
+    try {
+      await loadPlayers();
+      CONN_OK = true;
+    } catch (e) {
+      CONN_OK = false;
+    }
+
+    const pick = pickDefaultPlayer();
+    if (pick) await selectPlayer(pick.playerid);
+    else renderAll();
+
+    setInterval(pollLoop, 4000);
+    setInterval(tickLocal, 1000);
+  }
+
+  async function loadPlayers() {
+    const res = await rpc('', ['serverstatus', 0, 50]);
+    const list = (res.players_loop || []).slice();
+    list.sort((a, b) => {
+      const af = a.model === 'fab4' ? 0 : 1;
+      const bf = b.model === 'fab4' ? 0 : 1;
+      if (af !== bf) return af - bf;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'no');
+    });
+    PLAYERS = list;
+  }
+
+  async function selectPlayer(mac) {
+    MAC = String(mac || '').toLowerCase();
+    try { localStorage.setItem(LS_MAC, MAC); } catch (e) {}
+    PAGE = 0;
+    UNDO_POS = null;
+    STARTING_IDX = null;
+    await Promise.all([loadBoardAndRights(), refreshStatus()]);
+    renderAll();
+  }
+
+  async function loadBoardAndRights() {
+    if (!MAC) return;
+    try {
+      const [b, r] = await Promise.all([
+        rpc(MAC, ['trm', 'board', 'mac:' + MAC]),
+        rpc(MAC, ['trm', 'rights'])
+      ]);
+      BRETT = {
+        profile: b.profile || 'standard',
+        label: b.label || 'RallarMekk',
+        grid: b.grid || '4x2',
+        max_vol: Number(b.max_vol || 100),
+        lock_menu: Number(b.lock_menu || 0),
+        pocket_acc: b.pocket_acc || '',
+        tiles: b.tiles_loop || []
+      };
+      RIGHTS = {
+        lock_menu: Number(r.lock_menu || 0),
+        hide_settings: Number(r.hide_settings || 0),
+        app_nrkradio: r.app_nrkradio != null ? Number(r.app_nrkradio) : 1,
+        app_storytel: r.app_storytel != null ? Number(r.app_storytel) : 1,
+        app_pocketcasts: r.app_pocketcasts != null ? Number(r.app_pocketcasts) : 1,
+        cap: r.cap != null ? Number(r.cap) : 100
+      };
+      VISIBLE_TILES = BRETT.tiles.filter(tileAllowed);
+    } catch (e) {}
+  }
+
+  async function refreshStatus() {
+    if (!MAC) return;
+    try {
+      const [st, sess] = await Promise.all([
+        rpc(MAC, ['status', '-', 1, 'tags:aluKcKNd']),
+        rpc(MAC, ['trm', 'session'])
+      ]);
+      CONN_OK = true;
+      const cur = (st.playlist_loop && st.playlist_loop[0]) || {};
+      STATUS = {
+        mode: st.mode || 'stop',
+        power: st.power != null ? Number(st.power) : 1,
+        volume: st['mixer volume'] != null ? Number(st['mixer volume']) : 50,
+        title: cur.title || st.current_title || '',
+        artist: cur.artist || '',
+        remote: cur.remote_title || (st.remoteMeta && st.remoteMeta.remote_title) || '',
+        url: cur.url || '',
+        artwork: cur.artwork_url ? imgUrl(cur.artwork_url) : ''
+      };
+      if (Number(sess.active) === 1) {
+        SESS = {
+          active: true,
+          source: sess.source || '',
+          title: sess.title || STATUS.title,
+          subtitle: sess.subtitle || STATUS.artist || '',
+          badge: sess.badge || 'RallarMekk',
+          pos: Number(sess.pos || st.time || 0),
+          duration: Number(sess.duration || st.duration || cur.duration || 0),
+          is_live: Number(sess.is_live) === 1,
+          channel: sess.channel || '',
+          lag: Number(sess.lag || 0),
+          chapters: sess.chapters_loop || [],
+          image: sess.image ? imgUrl(sess.image) : STATUS.artwork
+        };
+      } else {
+        SESS = {
+          active: false,
+          source: 'music',
+          title: STATUS.title || 'Ingenting spilles',
+          subtitle: STATUS.artist || STATUS.remote || '',
+          badge: 'Lyrion',
+          pos: Number(st.time || 0),
+          duration: Number(st.duration || cur.duration || 0),
+          is_live: false,
+          channel: '',
+          lag: 0,
+          chapters: [],
+          image: STATUS.artwork
+        };
+      }
+      if (STARTING_IDX !== null && (STATUS.mode === 'play' || (Date.now() - STARTING_AT > 9000))) {
+        STARTING_IDX = null;
+      }
+    } catch (e) {
+      CONN_OK = false;
+    }
+  }
+
+  async function pollLoop() {
+    if (!DEMO && (!MAC || PLAYERS.length === 0)) {
+      try {
+        await loadPlayers();
+        CONN_OK = true;
+        const pick = pickDefaultPlayer();
+        if (pick) {
+          await selectPlayer(pick.playerid);
+          return;
+        }
+      } catch (e) {
+        CONN_OK = false;
+      }
+      renderAll();
+      return;
+    }
+    POLL_TICK++;
+    if (POLL_TICK % 5 === 0) {
+      try {
+        await loadPlayers();
+        await loadBoardAndRights();
+      } catch (e) {}
+    }
+    await refreshStatus();
+    renderHeader();
+    renderGrid();
+    renderDock();
+    if (NP_OPEN && !SEEK_OPEN) renderNowPlayingSheet();
+  }
+
+  function tickLocal() {
+    if (STATUS.mode === 'play' && SESS && !SESS.is_live) {
+      if (SESS.duration > 0) SESS.pos = Math.min(SESS.duration, (SESS.pos || 0) + 1);
+      else SESS.pos = (SESS.pos || 0) + 1;
+      renderDockProgressOnly();
+    }
+  }
+
+  // ---------- Tegning ----------
+  function renderAll() {
+    renderHeader();
+    renderGrid();
+    renderDock();
+  }
+
+  function renderHeader() {
+    const sel = document.getElementById('spillerVelger');
+    sel.innerHTML = PLAYERS.map(p => {
+      const tag = p.model === 'fab4' ? '' : ' (mobil/app)';
+      return '<option value="' + esc(p.playerid) + '"' + (p.playerid === MAC ? ' selected' : '') + '>' +
+        esc(p.name || p.playerid) + esc(tag) + '</option>';
+    }).join('') || '<option value="">Ingen spillere</option>';
+
+    const m = document.getElementById('statusMerke');
+    if (DEMO) {
+      m.className = 'merke-pill demo';
+      m.textContent = 'Eksempelmodus';
+    } else if (!CONN_OK) {
+      m.className = 'merke-pill feil';
+      m.textContent = 'Ingen kontakt – prøver på nytt…';
+    } else {
+      m.className = 'merke-pill ok';
+      m.textContent = 'Tilkoblet';
+    }
+
+    const pBtn = document.getElementById('powerBtn');
+    const on = Number(STATUS.power) === 1;
+    pBtn.textContent = on ? 'På' : 'Av';
+    pBtn.className = 'knapp ' + (on ? 'pa' : 'av');
+
+    const vBtn = document.getElementById('visBryter');
+    vBtn.textContent = TOUCH_FRAME ? 'Mobil 2-kol' : (BRETT.grid || '4x2').replace('x', '×');
+
+    document.getElementById('materialLenke').href = '/material/?player=' + encodeURIComponent(MAC);
+  }
+
+  function perSide() {
+    const g = RUTENETT[BRETT.grid] || RUTENETT['4x2'];
+    return g[0] * g[1];
+  }
+  function totalPages() {
+    return Math.max(1, Math.ceil(VISIBLE_TILES.length / perSide()));
+  }
+  function findPlayingTileIdx() {
+    if (STATUS.mode !== 'play' && STATUS.mode !== 'pause') return null;
+    for (let i = 0; i < VISIBLE_TILES.length; i++) {
+      const t = VISIBLE_TILES[i];
+      if (t.url && STATUS.url && t.url === STATUS.url) return i;
+      if (SESS.active && SESS.source === 'nrk_live' && t.kind === 'nrk_live' && t.ref === SESS.channel) return i;
+      if (SESS.active && SESS.source === 'storytel' && (t.kind === 'resume_st' || t.kind === 'st_book')) return i;
+      if (SESS.active && SESS.source === 'pocket' && t.kind === 'resume_pc') return i;
+    }
+    return null;
+  }
+
+  function renderGrid() {
+    const pObj = PLAYERS.find(p => p.playerid === MAC) || {};
+    const nPages = totalPages();
+    if (PAGE >= nPages) PAGE = nPages - 1;
+    if (PAGE < 0) PAGE = 0;
+
+    const maxV = effectiveMaxVol();
+    const metaSub = [
+      BRETT.label || 'RallarMekk',
+      (BRETT.grid || '4x2').replace('x', ' × '),
+      maxV < 100 ? 'Maks volum ' + maxV + ' %' : null,
+      isLocked() ? 'Låst profil' : null
+    ].filter(Boolean).join(' · ');
+
+    document.getElementById('brettTittel').innerHTML =
+      '<h1>' + esc(pObj.name || 'Touch') + '</h1><small>' + esc(metaSub) + '</small>';
+
+    const warn = document.getElementById('varselBoks');
+    if (Number(STATUS.power) === 0) {
+      warn.hidden = false;
+      warn.textContent = 'Spilleren er slått av (standby). Trykk «Av» øverst eller velg en flis for å starte.';
+    } else if (!CONN_OK && !DEMO) {
+      warn.hidden = false;
+      warn.textContent = 'Mistet kontakten med Lyrion. Sjekk at SSH-tunnelen er oppe – kobler automatisk til igjen.';
+    } else {
+      warn.hidden = true;
+    }
+
+    const [cols] = RUTENETT[BRETT.grid] || RUTENETT['4x2'];
+    const gridEl = document.getElementById('rutenett');
+    const boksEl = document.getElementById('brettBoks');
+    gridEl.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+    gridEl.className = 'rutenett' + (TOUCH_FRAME ? '' : ' mobil-2col');
+    boksEl.className = 'brett-boks' + (TOUCH_FRAME ? ' touch-ramme' : '');
+
+    const start = PAGE * perSide();
+    const playingGlobal = findPlayingTileIdx();
+    let html = '';
+    for (let i = start; i < start + perSide(); i++) {
+      const t = VISIBLE_TILES[i];
+      if (!t) {
+        html += '<div class="flis tom"><div class="kort">+</div><div class="etikett"></div></div>';
+        continue;
+      }
+      const k = kortFor(t);
+      const isPlaying = (playingGlobal === i);
+      const isStarting = (STARTING_IDX === i);
+      const cls = 'flis' + (isPlaying ? ' spiller' : '') + (isStarting ? ' starter' : '');
+      const style = k
+        ? 'background-image:url(\'' + esc(k) + '\')'
+        : 'background-color:' + colorToCss(t.color);
+      const fallbackText = !k ? '<span class="kort-tekst">' + esc(kortNavn(t.name)) + '</span>' : '';
+      const playBadge = isPlaying ? '<span class="spill-badge">▶</span>' : '';
+      html += '<button type="button" class="' + cls + '" data-tile-idx="' + i + '">' +
+        '<div class="kort" style="' + style + '">' + fallbackText + merkeFor(t) + playBadge + '</div>' +
+        '<div class="etikett">' + esc(kortNavn(t.name)) + '</div></button>';
+    }
+    gridEl.innerHTML = html;
+
+    const dotsEl = document.getElementById('sidePrikker');
+    dotsEl.innerHTML = nPages > 1
+      ? Array.from({ length: nPages }, (_, s) =>
+          '<button type="button" class="side-prikk" aria-label="Side ' + (s + 1) + '" aria-current="' + (s === PAGE) + '" data-page="' + s + '"></button>'
+        ).join('')
+      : '';
+
+    const sBtn = document.getElementById('sideKnapp');
+    if (nPages > 1) {
+      sBtn.hidden = false;
+      sBtn.textContent = (PAGE + 1) + '/' + nPages + ' ›';
+    } else {
+      sBtn.hidden = true;
+    }
+  }
+
+  function colorToCss(c) {
+    const m = /^0x([0-9a-f]{6})/i.exec(String(c || ''));
+    return m ? '#' + m[1] : '#2a3038';
+  }
+
+  function renderDockProgressOnly() {
+    const bar = document.getElementById('dokkBar');
+    if (SESS.is_live) {
+      const pct = SESS.lag > 0 ? Math.max(10, 100 - Math.min(100, (SESS.lag / 10800) * 100)) : 100;
+      bar.style.width = pct + '%';
+    } else if (SESS.duration > 0) {
+      bar.style.width = Math.min(100, Math.max(0, (SESS.pos / SESS.duration) * 100)) + '%';
+    } else {
+      bar.style.width = '0%';
+    }
+  }
+
+  function renderDock() {
+    renderDockProgressOnly();
+    const tEl = document.getElementById('dokkTittel');
+    const sEl = document.getElementById('dokkSub');
+    const imgEl = document.getElementById('dokkOmslag');
+
+    if (STATUS.mode === 'play' || STATUS.mode === 'pause' || SESS.active) {
+      tEl.textContent = (SESS.title || STATUS.title || 'Spiller');
+      const timeTxt = SESS.is_live
+        ? (SESS.lag > 0 ? '-' + fmtHMS(SESS.lag) + ' bak direkte' : 'Direktesending')
+        : (SESS.duration > 0 ? fmtHMS(SESS.pos) + ' / ' + fmtHMS(SESS.duration) : '');
+      sEl.textContent = [SESS.subtitle || STATUS.artist || STATUS.remote, timeTxt].filter(Boolean).join(' · ') || 'Trykk for Spiller nå';
+    } else {
+      tEl.textContent = 'Ingenting spilles nå';
+      sEl.textContent = 'Trykk på en flis for å starte lyd eller app';
+    }
+
+    const art = SESS.image || STATUS.artwork;
+    if (art) {
+      imgEl.innerHTML = '<img src="' + esc(art) + '" alt="" onerror="this.remove()">';
+    } else {
+      imgEl.textContent = SESS.source === 'storytel' ? 'BOK' : (SESS.source === 'pocket' ? 'POD' : (SESS.is_live ? 'NRK' : 'RM'));
+    }
+
+    const playBtn = document.getElementById('dokkPlayBtn');
+    playBtn.textContent = STATUS.mode === 'play' ? '❚❚' : '▶';
+
+    const maxV = effectiveMaxVol();
+    const vol = Math.min(maxV, Math.max(0, Math.round(STATUS.volume || 0)));
+    const slider = document.getElementById('volSlider');
+    slider.max = String(maxV);
+    if (!VOL_DRAGGING) {
+      slider.value = String(vol);
+    }
+    document.getElementById('volTall').textContent = vol + ' %' + (maxV < 100 ? ' / ' + maxV : '');
+  }
+
+  // ---------- Flis-handlinger ----------
+  async function handleTileTap(i) {
+    const t = VISIBLE_TILES[i];
+    if (!t) return;
+    const kind = t.kind || 'lms_fav';
+
+    if (kind === 'app') {
+      if (t.ref === 'storytel') return openStorytelSheet(t.acc);
+      if (t.ref === 'pocket') return openPocketSheet(t.acc || BRETT.pocket_acc);
+      if (t.ref === 'nrk') return openNrkSheet('favs');
+      if (t.ref === 'horespill') return openNrkSheet('drama');
+      if (t.ref === 'sleep') return openSleepSheet();
+      if (t.ref === 'alarm') return openAlarmSheet();
+      return openMaterialFallbackSheet(t.name, 'Denne appen styres via Material Skin eller Touch-skjermen.');
+    }
+    if (kind === 'lms_app') {
+      return openMaterialFallbackSheet(t.name, 'Lyrion-appen «' + t.name + '» åpnes direkte i Material Skin.');
+    }
+
+    const playingGlobal = findPlayingTileIdx();
+    if (playingGlobal === i && STATUS.mode === 'play') {
+      if (kind === 'lms_fav') return stopPlayback();
+      return openNowPlayingSheet();
+    }
+
+    STARTING_IDX = i;
+    STARTING_AT = Date.now();
+    renderGrid();
+    toast('Starter ' + t.name + '…');
+
+    try {
+      if (kind === 'resume_st') {
+        await rpc(MAC, ['trm', 'st_play', 'resume:1', 'mac:' + MAC]);
+        UNDO_POS = null;
+        await refreshStatus();
+        openNowPlayingSheet();
+      } else if (kind === 'st_book') {
+        const cmd = ['trm', 'st_play', 'id:' + String(t.ref)];
+        if (t.acc) cmd.push('acc:' + t.acc);
+        await rpc(MAC, cmd);
+        UNDO_POS = null;
+        await refreshStatus();
+        openNowPlayingSheet();
+      } else if (kind === 'resume_pc') {
+        await rpc(MAC, ['trm', 'pc_play', 'resume:1']);
+        UNDO_POS = null;
+        await refreshStatus();
+        openNowPlayingSheet();
+      } else if (kind === 'nrk_live') {
+        await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + String(t.ref)]);
+        await refreshStatus();
+      } else if (kind === 'nrk_pod') {
+        await rpc(MAC, ['trm', 'nrk_play_ep', 'pod:' + String(t.ref), 'latest:1']);
+        UNDO_POS = null;
+        await refreshStatus();
+        openNowPlayingSheet();
+      } else if (t.url) {
+        await rpc(MAC, ['playlist', 'play', t.url, t.name || 'Favoritt']);
+        await refreshStatus();
+      }
+    } catch (e) {
+      STARTING_IDX = null;
+      toast('Kunne ikke starte: ' + (e.message || 'Feil'));
+    }
+    renderAll();
+  }
+
+  async function togglePlayPause() {
+    try {
+      if (STATUS.mode === 'play') {
+        await rpc(MAC, ['trm', 'sync_now']);
+      }
+      await rpc(MAC, ['pause']);
+      await refreshStatus();
+    } catch (e) { toast('Feil ved pause/spill'); }
+    renderAll();
+    if (NP_OPEN && !SEEK_OPEN) renderNowPlayingSheet();
+  }
+
+  async function stopPlayback() {
+    try {
+      await rpc(MAC, ['trm', 'sync_now']);
+      await rpc(MAC, ['stop']);
+      STARTING_IDX = null;
+      await refreshStatus();
+      toast('Stoppet');
+    } catch (e) { toast('Feil ved stopp'); }
+    renderAll();
+    if (NP_OPEN) closeSheet();
+  }
+
+  async function setVolumeExact(val) {
+    const maxV = effectiveMaxVol();
+    let target = Math.max(0, Math.round(Number(val)));
+    if (target > maxV) {
+      target = maxV;
+      toast('Volumsperre: maks ' + maxV + ' %');
+    }
+    STATUS.volume = target;
+    renderDock();
+    try {
+      await rpc(MAC, ['mixer', 'volume', String(target)]);
+    } catch (e) {}
+  }
+
+  async function changeVolumeDelta(delta) {
+    const maxV = effectiveMaxVol();
+    const cur = Math.round(STATUS.volume || 0);
+    if (delta > 0 && cur >= maxV && maxV < 100) {
+      return toast('Volumsperre: maks ' + maxV + ' %');
+    }
+    await setVolumeExact(cur + delta);
+  }
+
+  // ---------- Bunnskuff-system ----------
+  function showSheet(title, html, onClose) {
+    const dlg = document.getElementById('skuffDlg');
+    document.getElementById('skuffTittel').textContent = title;
+    document.getElementById('skuffBody').innerHTML = html;
+    dlg._onClose = onClose || null;
+    if (!dlg.open) dlg.showModal();
+  }
+  function closeSheet() {
+    const dlg = document.getElementById('skuffDlg');
+    NP_OPEN = false;
+    SEEK_OPEN = false;
+    if (dlg.open) dlg.close();
+  }
+
+  // ---------- Spiller nå + 2-trinns spoler ----------
+  function findChapter(pos) {
+    const chs = SESS.chapters || [];
+    let cur = null;
+    for (const c of chs) {
+      if (pos >= Number(c.start || 0)) cur = c; else break;
+    }
+    return cur;
+  }
+
+  function openNowPlayingSheet() {
+    NP_OPEN = true;
+    SEEK_OPEN = false;
+    renderNowPlayingSheet();
+  }
+
+  function renderNowPlayingSheet() {
+    const s = SESS;
+    const isLong = ['storytel', 'pocket', 'nrk_prog'].includes(s.source) || (!s.is_live && s.duration > 60);
+    const ch = findChapter(s.pos || 0);
+    const sub = [s.subtitle, ch && ch.title].filter(Boolean).join(' · ');
+    const info = s.is_live
+      ? (s.lag > 0 ? 'Tidsskift: -' + fmtHMS(s.lag) + ' bak direkte' : 'Direktesending (3t tidsskift klar)')
+      : ('Volum ' + Math.round(STATUS.volume || 0) + ' %' + (s.duration > 0 ? ' · ' + fmtHMS(s.pos) + ' / ' + fmtHMS(s.duration) : ''));
+
+    const art = s.image || STATUS.artwork;
+    const artHtml = art
+      ? '<img src="' + esc(art) + '" alt="">'
+      : (s.source === 'storytel' ? 'BOK' : (s.source === 'pocket' ? 'POD' : 'LYD'));
+
+    const undoHtml = (UNDO_POS !== null && !s.is_live)
+      ? '<div class="angre-bar"><span>Spolet nettopp? Gå tilbake til ' + fmtHMS(UNDO_POS) + '</span>' +
+        '<button type="button" class="knapp hoved" id="npUndoBtn">Angre hopp</button></div>'
+      : '';
+
+    let progHtml = '';
+    if (s.is_live) {
+      progHtml = '<div class="spoler-boks">' +
+        '<div class="spoler-rad"><span>' + (s.lag > 0 ? '-' + fmtHMS(s.lag) : 'DIREKTE') + '</span><span>3 timers tidsskift</span></div>' +
+        '<div class="dokk-fremdrift"><i style="width:' + (s.lag > 0 ? Math.max(10, 100 - Math.min(100, (s.lag / 10800) * 100)) : 100) + '%;background:var(--bla)"></i></div>' +
+        '</div>';
+    } else if (s.duration > 0) {
+      const pct = Math.min(100, Math.max(0, (s.pos / s.duration) * 100));
+      progHtml = '<div class="spoler-boks">' +
+        '<div class="spoler-rad"><span>' + fmtHMS(s.pos) + '</span><span>' + fmtHMS(s.duration) + '</span></div>' +
+        '<div class="dokk-fremdrift"><i style="width:' + pct + '%"></i></div>' +
+        '<button type="button" class="knapp bla" id="npOpenSeekBtn">Åpne 2-trinns presisjonsspoler (timer + sekunder)</button>' +
+        '</div>';
+    }
+
+    let btnHtml = '';
+    if (s.is_live) {
+      btnHtml =
+        '<button type="button" class="knapp bla" id="npLiveStartBtn">Fra start</button>' +
+        '<button type="button" class="knapp" id="npLiveBackBtn">-30s</button>' +
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
+        '<button type="button" class="knapp ' + (s.lag > 0 ? 'rod' : '') + '" id="npLiveNowBtn">Direkte</button>';
+    } else if (isLong) {
+      const hasCh = Array.isArray(s.chapters) && s.chapters.length > 0;
+      btnHtml =
+        '<button type="button" class="knapp" id="npM15Btn">-15s</button>' +
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
+        '<button type="button" class="knapp" id="npP30Btn">+30s</button>' +
+        (hasCh ? '<button type="button" class="knapp" id="npChaptersBtn">' + (s.source === 'nrk_prog' ? 'Innslag' : 'Kapitler') + '</button>' : '') +
+        (s.source === 'pocket' ? '<button type="button" class="knapp" id="npPcDoneBtn">Ferdig</button>' : '') +
+        '<button type="button" class="knapp" id="npSleepBtn">Sov</button>' +
+        '<button type="button" class="knapp rod" id="npStopBtn">Stopp</button>';
+    } else {
+      btnHtml =
+        '<button type="button" class="knapp" id="npVolMBtn">Vol -5</button>' +
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
+        '<button type="button" class="knapp rod" id="npStopBtn">Stopp</button>' +
+        '<button type="button" class="knapp" id="npVolPBtn">Vol +5</button>';
+    }
+
+    const html =
+      '<div class="np-kort">' +
+        '<div class="np-bilde">' + artHtml + '</div>' +
+        '<div class="np-meta">' +
+          '<div class="np-badge">' + esc(s.badge || 'RallarMekk') + '</div>' +
+          '<div class="np-tittel">' + esc(s.title || STATUS.title || 'Spiller nå') + '</div>' +
+          (sub ? '<div class="np-sub">' + esc(sub) + '</div>' : '') +
+          '<div class="np-info">' + esc(info) + '</div>' +
+        '</div>' +
+      '</div>' +
+      undoHtml +
+      progHtml +
+      '<div class="np-knapper">' + btnHtml + '</div>';
+
+    showSheet('Spiller nå', html, () => { NP_OPEN = false; SEEK_OPEN = false; });
+    bindNowPlayingActions();
+  }
+
+  function bindNowPlayingActions() {
+    const byId = id => document.getElementById(id);
+    if (byId('npPlayBtn')) byId('npPlayBtn').onclick = togglePlayPause;
+    if (byId('npStopBtn')) byId('npStopBtn').onclick = stopPlayback;
+    if (byId('npVolMBtn')) byId('npVolMBtn').onclick = () => changeVolumeDelta(-5);
+    if (byId('npVolPBtn')) byId('npVolPBtn').onclick = () => changeVolumeDelta(5);
+    if (byId('npSleepBtn')) byId('npSleepBtn').onclick = openSleepSheet;
+    if (byId('npOpenSeekBtn')) byId('npOpenSeekBtn').onclick = openPrecisionSeek;
+    if (byId('npChaptersBtn')) byId('npChaptersBtn').onclick = openChaptersSheet;
+
+    if (byId('npUndoBtn')) byId('npUndoBtn').onclick = async () => {
+      const target = UNDO_POS;
+      UNDO_POS = null;
+      SESS.pos = target;
+      await rpc(MAC, ['trm', 'seek', 'pos:' + target]);
+      toast('Tilbake til ' + fmtHMS(target));
+      await refreshStatus();
+      renderDock();
+      renderNowPlayingSheet();
+    };
+    if (byId('npM15Btn')) byId('npM15Btn').onclick = () => relativeSeek(-15);
+    if (byId('npP30Btn')) byId('npP30Btn').onclick = () => relativeSeek(30);
+    if (byId('npPcDoneBtn')) byId('npPcDoneBtn').onclick = async () => {
+      await rpc(MAC, ['trm', 'pc_done']);
+      toast('Markert som ferdigspilt i Pocket Casts');
+      await refreshStatus();
+      renderAll();
+      closeSheet();
+    };
+    if (byId('npLiveStartBtn')) byId('npLiveStartBtn').onclick = async () => {
+      toast('Starter programmet fra begynnelsen…');
+      await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + SESS.channel, 'from_start:1']);
+      await refreshStatus();
+      renderAll();
+      renderNowPlayingSheet();
+    };
+    if (byId('npLiveBackBtn')) byId('npLiveBackBtn').onclick = async () => {
+      const nl = (SESS.lag || 0) + 30;
+      await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + SESS.channel, 'offset_back:' + nl]);
+      await refreshStatus();
+      renderAll();
+      renderNowPlayingSheet();
+    };
+    if (byId('npLiveNowBtn')) byId('npLiveNowBtn').onclick = async () => {
+      toast('Hopper til direkte…');
+      await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + SESS.channel]);
+      await refreshStatus();
+      renderAll();
+      renderNowPlayingSheet();
+    };
+  }
+
+  async function relativeSeek(delta) {
+    const dur = SESS.duration || 999999;
+    const np = Math.max(0, Math.min(dur, Math.round((SESS.pos || 0) + delta)));
+    SESS.pos = np;
+    await rpc(MAC, ['trm', 'seek', 'pos:' + np]);
+    renderDock();
+    if (NP_OPEN && !SEEK_OPEN) renderNowPlayingSheet();
+  }
+
+  function seekTarget() {
+    const dur = Math.max(1, Number(SESS.duration) || 1);
+    return Math.max(0, Math.min(dur, Math.round(SEEK_COARSE + SEEK_FINE)));
+  }
+
+  function openPrecisionSeek() {
+    const dur = Number(SESS.duration) || 0;
+    if (dur <= 0) return toast('Lengde er ikke klar ennå');
+    SEEK_OPEN = true;
+    SEEK_COARSE = Number(SESS.pos) || 0;
+    SEEK_FINE = 0;
+
+    const ticks = (SESS.chapters || []).slice(1).map(c => {
+      const pct = Math.min(99, Math.max(1, (Number(c.start || 0) / dur) * 100));
+      return '<span class="kap-prikk" style="left:' + pct + '%" title="' + esc(c.title || '') + '"></span>';
+    }).join('');
+
+    const html =
+      '<div class="spoler-boks">' +
+        '<div class="spoler-rad">' +
+          '<b id="skTarget" style="font-size:17px;color:var(--gul)"></b>' +
+          '<span id="skNow" style="color:var(--dempet)">Nå: ' + fmtHMS(SESS.pos) + '</span>' +
+        '</div>' +
+        '<div id="skChapter" style="font-size:13px;color:var(--bla)"></div>' +
+        '<div class="spoler-slider-wrap">' +
+          '<div class="spoler-rad"><span>1. Hele boka (00:00 &rarr; ' + fmtHMS(dur) + ')</span><span id="skCoarseLbl"></span></div>' +
+          '<input id="skCoarse" type="range" min="0" max="' + Math.floor(dur) + '" value="' + Math.floor(SEEK_COARSE) + '">' +
+          '<div class="kap-prikker">' + ticks + '</div>' +
+        '</div>' +
+        '<div class="spoler-slider-wrap fin">' +
+          '<div class="spoler-rad"><span>2. Fin-zoom (&plusmn; 10 min rundt punktet)</span><span id="skFineLbl"></span></div>' +
+          '<input id="skFine" type="range" min="-600" max="600" value="0">' +
+        '</div>' +
+        '<div class="nudge-grid">' +
+          [-1800,-300,-60,-15,15,60,300,1800].map(d =>
+            '<button type="button" class="knapp" data-nudge="' + d + '">' + fmtSigned(d).replace(/ 00[ms]/g,'') + '</button>'
+          ).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="np-knapper">' +
+        '<button type="button" class="knapp" id="skAvbrytBtn">Tilbake</button>' +
+        '<button type="button" class="knapp gronn" id="skHoppBtn">Hopp hit ›</button>' +
+      '</div>';
+
+    showSheet('2-trinns presisjonssøk', html, () => { SEEK_OPEN = false; });
+
+    const refreshPreview = () => {
+      const target = seekTarget();
+      const delta = target - Math.round(SESS.pos || 0);
+      document.getElementById('skTarget').textContent = fmtHMS(target) + ' (' + fmtSigned(delta) + ')';
+      document.getElementById('skCoarseLbl').textContent = fmtHMS(SEEK_COARSE);
+      document.getElementById('skFineLbl').textContent = fmtSigned(SEEK_FINE);
+      const ch = findChapter(target);
+      document.getElementById('skChapter').textContent = ch ? ('Kapittel: ' + ch.title) : (SESS.title || '');
+      document.getElementById('skCoarse').value = String(Math.floor(SEEK_COARSE));
+      document.getElementById('skFine').value = String(Math.floor(SEEK_FINE));
+    };
+    refreshPreview();
+
+    document.getElementById('skCoarse').oninput = e => { SEEK_COARSE = Number(e.target.value); refreshPreview(); };
+    document.getElementById('skFine').oninput = e => { SEEK_FINE = Number(e.target.value); refreshPreview(); };
+    document.querySelectorAll('[data-nudge]').forEach(b => {
+      b.onclick = () => {
+        const d = Number(b.dataset.nudge);
+        if (Math.abs(d) >= 300) {
+          SEEK_COARSE = Math.max(0, Math.min(dur, SEEK_COARSE + d));
+        } else {
+          const nf = SEEK_FINE + d;
+          if (nf > 600 || nf < -600) {
+            SEEK_COARSE = Math.max(0, Math.min(dur, SEEK_COARSE + nf));
+            SEEK_FINE = 0;
+          } else SEEK_FINE = nf;
+        }
+        refreshPreview();
+      };
+    });
+    document.getElementById('skAvbrytBtn').onclick = () => { SEEK_OPEN = false; renderNowPlayingSheet(); };
+    document.getElementById('skHoppBtn').onclick = async () => {
+      const target = seekTarget();
+      UNDO_POS = Math.round(SESS.pos || 0);
+      SESS.pos = target;
+      SEEK_OPEN = false;
+      await rpc(MAC, ['trm', 'seek', 'pos:' + target]);
+      toast('Hoppet til ' + fmtHMS(target));
+      await refreshStatus();
+      renderDock();
+      renderNowPlayingSheet();
+    };
+  }
+
+  function openChaptersSheet() {
+    const chs = SESS.chapters || [];
+    const html = chs.map((c, idx) => {
+      const st = Number(c.start || 0);
+      const nxt = chs[idx + 1] ? Number(chs[idx + 1].start || 0) : (SESS.duration || 999999);
+      const active = (SESS.pos || 0) >= st && (SESS.pos || 0) < nxt;
+      return '<button type="button" class="liste-rad" data-ch-pos="' + st + '">' +
+        '<div><b>' + (active ? '▶ ' : '') + esc(c.title || ('Kapittel ' + (idx + 1))) + '</b>' +
+        '<small>Starttid: ' + fmtHMS(st) + '</small></div>' +
+        '</button>';
+    }).join('') || '<p>Ingen kapitler tilgjengelig.</p>';
+    showSheet(SESS.source === 'nrk_prog' ? 'Innslag i sendingen' : 'Kapitler (' + chs.length + ')', html);
+    document.querySelectorAll('[data-ch-pos]').forEach(btn => {
+      btn.onclick = async () => {
+        const st = Number(btn.dataset.chPos);
+        UNDO_POS = Math.round(SESS.pos || 0);
+        SESS.pos = st;
+        await rpc(MAC, ['trm', 'seek', 'pos:' + st]);
+        await refreshStatus();
+        renderDock();
+        openNowPlayingSheet();
+      };
+    });
+  }
+
+  // ---------- App-skuffer (Storytel, Pocket Casts, NRK, Sovetimer, Alarm) ----------
+  async function openStorytelSheet(acc) {
+    showSheet('Storytel · Bokhylle', '<p>Henter bokhylla…</p>');
+    try {
+      const cmd = ['trm', 'st_books'];
+      if (acc) cmd.push('acc:' + acc);
+      const res = await rpc(MAC, cmd);
+      const books = res.books_loop || [];
+      const rows = books.map(b => {
+        const dur = Number(b.duration || 0), pos = Number(b.pos || 0);
+        const pct = dur > 0 ? Math.floor((pos / dur) * 100) : 0;
+        const sub = [b.author, pos > 30 ? ('Fortsett ' + fmtHMS(pos) + ' (' + pct + ' %)') : (dur > 0 ? 'Lengde ' + fmtHMS(dur) : '')].filter(Boolean).join(' · ');
+        return '<button type="button" class="liste-rad" data-st-id="' + esc(b.id) + '">' +
+          '<div><b>' + esc(b.title) + '</b><small>' + esc(sub) + '</small></div><span>▶</span></button>';
+      }).join('') || '<p>Bokhylla er tom.</p>';
+      showSheet('Storytel · ' + (res.account_label || 'Bokhylle'),
+        rows + '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">Bla i hele Storytel (Material) &rarr;</a>');
+      document.querySelectorAll('[data-st-id]').forEach(btn => {
+        btn.onclick = async () => {
+          const cmd2 = ['trm', 'st_play', 'id:' + btn.dataset.stId];
+          if (acc) cmd2.push('acc:' + acc);
+          toast('Starter bok…');
+          await rpc(MAC, cmd2);
+          UNDO_POS = null;
+          await refreshStatus();
+          renderAll();
+          openNowPlayingSheet();
+        };
+      });
+    } catch (e) {
+      showSheet('Storytel', '<p>Kunne ikke hente bokhylla: ' + esc(e.message) + '</p>');
+    }
+  }
+
+  async function openPocketSheet(acc, tab) {
+    const activeTab = tab || 'in_progress';
+    const tabs = [['in_progress','Påbegynt'],['up_next','Up Next'],['new_releases','Nye'],['subs','Podkaster']];
+    const tabHtml = '<div class="faner">' + tabs.map(t =>
+      '<button type="button" data-pc-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + t[1] + '</button>'
+    ).join('') + '</div>';
+    showSheet('Pocket Casts', tabHtml + '<p>Henter…</p>');
+    try {
+      const cmd = ['trm', 'pc_list', 'tab:' + activeTab];
+      if (acc) cmd.push('acc:' + acc);
+      const res = await rpc(MAC, cmd);
+      const items = res.items_loop || [];
+      let rows = '';
+      if (activeTab === 'subs') {
+        rows = items.map(p =>
+          '<button type="button" class="liste-rad" data-pc-pod="' + esc(p.uuid) + '" data-pc-title="' + esc(p.title) + '">' +
+          '<div><b>' + esc(p.title) + '</b><small>' + esc(p.author || '') + '</small></div><span>›</span></button>'
+        ).join('');
+      } else {
+        rows = items.map((ep, idx) => {
+          const pos = Number(ep.pos || 0), dur = Number(ep.duration || 0);
+          const info = [ep.podcast_title, pos > 15 ? 'Fortsett ' + fmtHMS(pos) : (dur > 0 ? Math.floor(dur / 60) + ' min' : '')].filter(Boolean).join(' · ');
+          return '<button type="button" class="liste-rad" data-pc-ep="' + idx + '">' +
+            '<div><b>' + esc(ep.title) + '</b><small>' + esc(info) + '</small></div><span>▶</span></button>';
+        }).join('');
+      }
+      showSheet('Pocket Casts', tabHtml + (rows || '<p>Ingen episoder her.</p>'));
+      document.querySelectorAll('[data-pc-tab]').forEach(b => { b.onclick = () => openPocketSheet(acc, b.dataset.pcTab); });
+      document.querySelectorAll('[data-pc-ep]').forEach(b => {
+        b.onclick = () => playPocketEp(items[Number(b.dataset.pcEp)], acc);
+      });
+      document.querySelectorAll('[data-pc-pod]').forEach(b => {
+        b.onclick = () => openPocketPod(b.dataset.pcPod, b.dataset.pcTitle, acc);
+      });
+    } catch (e) {
+      showSheet('Pocket Casts', tabHtml + '<p>Feil: ' + esc(e.message) + '</p>');
+    }
+  }
+
+  async function openPocketPod(uuid, title, acc) {
+    showSheet(title || 'Podkast', '<p>Henter episoder…</p>');
+    const cmd = ['trm', 'pc_pod', 'uuid:' + uuid];
+    if (acc) cmd.push('acc:' + acc);
+    const res = await rpc(MAC, cmd);
+    const eps = res.episodes_loop || [];
+    const rows = eps.map((ep, idx) => {
+      const pos = Number(ep.pos || 0), dur = Number(ep.duration || 0);
+      const sub = pos > 15 ? ('Fortsett ' + fmtHMS(pos) + ' av ' + fmtHMS(dur)) : ('Lengde ' + fmtHMS(dur));
+      return '<button type="button" class="liste-rad" data-pc-ep="' + idx + '"><div><b>' + esc(ep.title) + '</b><small>' + esc(sub) + '</small></div><span>▶</span></button>';
+    }).join('') || '<p>Ingen episoder.</p>';
+    showSheet(title || 'Podkast', '<button type="button" class="knapp" id="pcTilbakeBtn">&lsaquo; Tilbake til abonnementer</button>' + rows);
+    document.getElementById('pcTilbakeBtn').onclick = () => openPocketSheet(acc, 'subs');
+    document.querySelectorAll('[data-pc-ep]').forEach(b => { b.onclick = () => playPocketEp(eps[Number(b.dataset.pcEp)], acc); });
+  }
+
+  async function playPocketEp(ep, acc) {
+    if (!ep) return;
+    toast('Starter ' + (ep.title || 'episode') + '…');
+    const cmd = ['trm', 'pc_play', 'uuid:' + (ep.uuid || ''), 'podcast:' + (ep.podcast_uuid || ''), 'url:' + (ep.url || ''),
+      'title:' + (ep.title || 'Episode'), 'pod_title:' + (ep.podcast_title || 'Pocket Casts'),
+      'pos:' + (ep.pos || 0), 'duration:' + (ep.duration || 0)];
+    if (acc) cmd.push('acc:' + acc);
+    await rpc(MAC, cmd);
+    UNDO_POS = null;
+    await refreshStatus();
+    renderAll();
+    openNowPlayingSheet();
+  }
+
+  async function openNrkSheet(tab, pageId, query) {
+    const activeTab = tab || 'favs';
+    const tabs = [['favs','Favoritter'],['live','Direktekanaler'],['drama','Hørespill & Kategorier'],['search','Søk']];
+    const tabHtml = '<div class="faner">' + tabs.map(t =>
+      '<button type="button" data-nrk-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + t[1] + '</button>'
+    ).join('') + '</div>';
+    showSheet('NRK Radio', tabHtml + '<p>Henter…</p>');
+    let body = tabHtml;
+    try {
+      if (activeTab === 'favs') {
+        const res = await rpc('', ['trm', 'nrk_favs']);
+        const favs = res.favs_loop || [];
+        body += favs.map((f, idx) =>
+          '<button type="button" class="liste-rad" data-nrk-fav="' + idx + '"><div><b>' + esc(f.name) + '</b><small>' +
+          (f.kind === 'nrk_live' ? 'Direkte' : 'Podkast / Serie') + '</small></div><span>▶</span></button>'
+        ).join('') || '<p>Ingen NRK-favoritter lagt inn ennå.</p>';
+        showSheet('NRK Radio', body);
+        document.querySelectorAll('[data-nrk-fav]').forEach(b => {
+          const f = favs[Number(b.dataset.nrkFav)];
+          b.onclick = () => f.kind === 'nrk_live' ? playNrkLive(f.ref, f.name) : openNrkSeries(f.ref, f.name);
+        });
+      } else if (activeTab === 'live') {
+        const res = await rpc('', ['trm', 'nrk_live']);
+        const chs = res.channels_loop || [];
+        body += chs.map(c =>
+          '<button type="button" class="liste-rad" data-nrk-ch="' + esc(c.id) + '" data-nrk-name="' + esc(c.name) + '"><div><b>' + esc(c.name) + '</b><small>Direkte · 3t tidsskift</small></div><span>▶</span></button>'
+        ).join('');
+        showSheet('NRK Direktekanaler', body);
+        document.querySelectorAll('[data-nrk-ch]').forEach(b => {
+          b.onclick = () => playNrkLive(b.dataset.nrkCh, b.dataset.nrkName);
+        });
+      } else if (activeTab === 'drama') {
+        const cmd = pageId ? ['trm', 'nrk_pages', 'page:' + pageId] : ['trm', 'nrk_pages'];
+        const res = await rpc('', cmd);
+        const items = res.items_loop || [];
+        body += (pageId ? '<button type="button" class="knapp" id="nrkRootBtn">&lsaquo; Alle kategorier</button>' : '') +
+          items.map(it =>
+            '<button type="button" class="liste-rad" data-nrk-it="' + esc(it.id) + '" data-nrk-kind="' + esc(it.kind) + '" data-nrk-title="' + esc(it.title) + '">' +
+            '<div><b>' + esc(it.title) + '</b><small>' + esc(it.section || it.kind || '') + '</small></div><span>›</span></button>'
+          ).join('');
+        showSheet(pageId ? 'NRK Kategori' : 'NRK Kategorier & Hørespill', body);
+        if (document.getElementById('nrkRootBtn')) document.getElementById('nrkRootBtn').onclick = () => openNrkSheet('drama');
+        document.querySelectorAll('[data-nrk-it]').forEach(b => {
+          b.onclick = () => {
+            const k = b.dataset.nrkKind;
+            if (k === 'page' || k === 'category') openNrkSheet('drama', b.dataset.nrkIt);
+            else openNrkSeries((k === 'series' ? 'serie:' : '') + b.dataset.nrkIt, b.dataset.nrkTitle);
+          };
+        });
+      } else {
+        body += '<form id="nrkSearchForm" class="sok-rad"><input id="nrkSearchInput" type="search" placeholder="Søk etter NRK-podkast eller serie" value="' + esc(query || '') + '"><button type="submit" class="knapp bla">Søk</button></form>';
+        let hits = [];
+        if (query) {
+          const res = await rpc('', ['trm', 'nrk_search', 'q:' + query]);
+          hits = res.hits_loop || [];
+          body += hits.map(h =>
+            '<button type="button" class="liste-rad" data-nrk-hit="' + esc(h.id) + '" data-nrk-kind="' + esc(h.kind) + '" data-nrk-title="' + esc(h.title) + '">' +
+            '<div><b>' + esc(h.title) + '</b><small>' + esc(h.kind || '') + '</small></div><span>›</span></button>'
+          ).join('') || '<p>Ingen treff.</p>';
+        }
+        showSheet('Søk i NRK Radio', body);
+        document.getElementById('nrkSearchForm').onsubmit = e => {
+          e.preventDefault();
+          const q = document.getElementById('nrkSearchInput').value.trim();
+          if (q) openNrkSheet('search', null, q);
+        };
+        document.querySelectorAll('[data-nrk-hit]').forEach(b => {
+          b.onclick = () => openNrkSeries((b.dataset.nrkKind === 'series' ? 'serie:' : '') + b.dataset.nrkHit, b.dataset.nrkTitle);
+        });
+      }
+    } catch (e) {
+      showSheet('NRK Radio', body + '<p>Feil: ' + esc(e.message) + '</p>');
+    }
+    document.querySelectorAll('[data-nrk-tab]').forEach(b => {
+      b.onclick = () => openNrkSheet(b.dataset.nrkTab, b.dataset.nrkTab === 'drama' ? 'drama' : null);
+    });
+  }
+
+  async function playNrkLive(id, name) {
+    toast('Starter ' + (name || id) + '…');
+    await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + id]);
+    await refreshStatus();
+    renderAll();
+    openNowPlayingSheet();
+  }
+
+  async function openNrkSeries(ref, title) {
+    showSheet(title || 'NRK', '<p>Henter episoder…</p>');
+    const res = await rpc('', ['trm', 'nrk_series', 'id:' + ref]);
+    const eps = res.episodes_loop || [];
+    const rows = eps.map(ep =>
+      '<button type="button" class="liste-rad" data-ep-id="' + esc(ep.id) + '" data-ep-pod="' + esc(ep.pod || ref) + '">' +
+      '<div><b>' + esc(ep.title) + '</b><small>' + esc(ep.date || ep.subtitle || '') + '</small></div><span>▶</span></button>'
+    ).join('') || '<p>Ingen episoder funnet.</p>';
+    showSheet(res.title || title || 'NRK', rows);
+    document.querySelectorAll('[data-ep-id]').forEach(b => {
+      b.onclick = async () => {
+        toast('Starter episode…');
+        await rpc(MAC, ['trm', 'nrk_play_ep', 'pod:' + b.dataset.epPod, 'id:' + b.dataset.epId]);
+        UNDO_POS = null;
+        await refreshStatus();
+        renderAll();
+        openNowPlayingSheet();
+      };
+    });
+  }
+
+  function openSleepSheet() {
+    const mins = [0, 15, 30, 45, 60, 90];
+    const html = mins.map(m =>
+      '<button type="button" class="liste-rad" data-sleep="' + m + '"><div><b>' +
+      (m === 0 ? 'Slå av sovetimer' : ('Stopp om ' + m + ' minutter')) + '</b></div></button>'
+    ).join('');
+    showSheet('Sovetimer', html);
+    document.querySelectorAll('[data-sleep]').forEach(b => {
+      b.onclick = async () => {
+        const m = Number(b.dataset.sleep);
+        await rpc(MAC, ['sleep', m * 60]);
+        toast(m === 0 ? 'Sovetimer slått av' : ('Sovetimer satt til ' + m + ' min'));
+        closeSheet();
+      };
+    });
+  }
+
+  async function openAlarmSheet() {
+    if (isLocked()) {
+      return showSheet('Vekkerklokke', '<p>Endring av alarmer er låst i denne barne-/gjesteprofilen.</p>');
+    }
+    showSheet('Vekkerklokke', '<p>Henter alarmer…</p>');
+    try {
+      const res = await rpc(MAC, ['alarms', 0, 50, 'filter:all']);
+      const list = res.alarms_loop || [];
+      const rows = list.map(a => {
+        const on = Number(a.enabled) === 1;
+        const sec = Number(a.time || 0);
+        const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+        return '<button type="button" class="liste-rad" data-al-id="' + esc(a.id) + '" data-al-on="' + (on ? 1 : 0) + '">' +
+          '<div><b>' + hh + ':' + mm + '</b><small>' + esc(a.title || 'Alarm') + ' · ' + (on ? 'På' : 'Av') + '</small></div>' +
+          '<span class="knapp ' + (on ? 'pa' : 'av') + '">' + (on ? 'På' : 'Av') + '</span></button>';
+      }).join('') || '<p>Ingen alarmer er satt på denne spilleren.</p>';
+      showSheet('Vekkerklokke', rows);
+      document.querySelectorAll('[data-al-id]').forEach(b => {
+        b.onclick = async () => {
+          const next = Number(b.dataset.alOn) === 1 ? 0 : 1;
+          await rpc(MAC, ['alarm', 'update', 'id:' + b.dataset.alId, 'enabled:' + next]);
+          toast(next ? 'Alarm slått på' : 'Alarm slått av');
+          openAlarmSheet();
+        };
+      });
+    } catch (e) {
+      showSheet('Vekkerklokke', '<p>Kunne ikke hente alarmer.</p>');
+    }
+  }
+
+  function openMaterialFallbackSheet(title, desc) {
+    showSheet(title || 'App',
+      '<p>' + esc(desc) + '</p>' +
+      '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">Åpne Material Skin for denne spilleren &rarr;</a>');
+  }
+
+  // ---------- Hendelser & Sveip ----------
+  document.getElementById('spillerVelger').onchange = e => selectPlayer(e.target.value);
+  document.getElementById('powerBtn').onclick = async () => {
+    const next = Number(STATUS.power) === 1 ? 0 : 1;
+    await rpc(MAC, ['power', next]);
+    await refreshStatus();
+    renderAll();
+  };
+  document.getElementById('visBryter').onclick = () => {
+    TOUCH_FRAME = !TOUCH_FRAME;
+    try { localStorage.setItem(LS_GRID, TOUCH_FRAME ? '1' : '0'); } catch (e) {}
+    renderHeader();
+    renderGrid();
+  };
+  document.getElementById('sideKnapp').onclick = () => {
+    PAGE = (PAGE + 1) % totalPages();
+    renderGrid();
+  };
+  document.addEventListener('click', e => {
+    const tileBtn = e.target.closest('[data-tile-idx]');
+    if (tileBtn) return handleTileTap(Number(tileBtn.dataset.tileIdx));
+    const pageDot = e.target.closest('[data-page]');
+    if (pageDot) { PAGE = Number(pageDot.dataset.page); renderGrid(); }
+  });
+
+  // Sveip på mobilskjerm
+  let swipeX = 0, swipeY = 0;
+  const boks = document.getElementById('brettBoks');
+  boks.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    swipeX = e.touches[0].clientX;
+    swipeY = e.touches[0].clientY;
+  }, { passive: true });
+  boks.addEventListener('touchend', e => {
+    if (e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - swipeX;
+    const dy = e.changedTouches[0].clientY - swipeY;
+    if (Math.abs(dx) > 48 && Math.abs(dy) < 60 && totalPages() > 1) {
+      PAGE = (PAGE + (dx < 0 ? 1 : -1) + totalPages()) % totalPages();
+      renderGrid();
+    }
+  }, { passive: true });
+
+  document.addEventListener('keydown', e => {
+    if (document.getElementById('skuffDlg').open || e.target.matches('input, select')) return;
+    if (e.key === 'ArrowRight' && totalPages() > 1) { PAGE = (PAGE + 1) % totalPages(); renderGrid(); }
+    if (e.key === 'ArrowLeft' && totalPages() > 1) { PAGE = (PAGE - 1 + totalPages()) % totalPages(); renderGrid(); }
+  });
+
+  document.getElementById('dokkInfoBtn').onclick = openNowPlayingSheet;
+  document.getElementById('dokkPlayBtn').onclick = togglePlayPause;
+  document.getElementById('dokkStopBtn').onclick = stopPlayback;
+  document.getElementById('volNedBtn').onclick = () => changeVolumeDelta(-5);
+  document.getElementById('volOppBtn').onclick = () => changeVolumeDelta(5);
+  const volSliderEl = document.getElementById('volSlider');
+  const startVolDrag = () => { VOL_DRAGGING = true; };
+  volSliderEl.addEventListener('pointerdown', startVolDrag, { passive: true });
+  volSliderEl.addEventListener('touchstart', startVolDrag, { passive: true });
+  volSliderEl.addEventListener('mousedown', startVolDrag, { passive: true });
+  volSliderEl.oninput = e => {
+    VOL_DRAGGING = true;
+    const maxV = effectiveMaxVol();
+    const target = Math.max(0, Math.min(maxV, Math.round(Number(e.target.value))));
+    STATUS.volume = target;
+    document.getElementById('volTall').textContent = target + ' %' + (maxV < 100 ? ' / ' + maxV : '');
+    clearTimeout(VOL_TIMER);
+    VOL_TIMER = setTimeout(async () => {
+      try { await rpc(MAC, ['mixer', 'volume', String(target)]); } catch (err) {}
+    }, 120);
+  };
+  volSliderEl.onchange = async e => {
+    clearTimeout(VOL_TIMER);
+    VOL_TIMER = null;
+    try {
+      await setVolumeExact(e.target.value);
+    } finally {
+      VOL_DRAGGING = false;
+    }
+  };
+  document.getElementById('skuffLukkBtn').onclick = closeSheet;
+  document.getElementById('skuffDlg').addEventListener('close', () => {
+    NP_OPEN = false; SEEK_OPEN = false;
+  });
+
+  // ---------- Realistisk ?demo=1-simulator ----------
+  const T = (kind, ref, name) => ({ kind, ref, name });
+  const DEMO_BOARDS = {
+    standard: {
+      profile: 'standard', label: 'Standard (Komplett Touch)', grid: '4x2', max_vol: 100, lock_menu: 0, pocket_acc: 'main',
+      tiles: [
+        T('app','nrk','NRK Radio'), T('app','pocket','Pocket Casts'), T('app','storytel','Storytel'), T('app','roon','Roon'),
+        { kind: 'resume_st', name: 'Prosjekt Hail Mary', sub: 'Storytel' },
+        { kind: 'resume_pc', name: 'Abels tårn', sub: 'Podkast' },
+        T('nrk_live','p2','NRK P2'), T('app','alarm','Vekkerklokke'),
+        T('nrk_live','p1','NRK P1'), T('nrk_live','jazz','NRK Jazz'),
+        T('nrk_pod','dagsnytt_atten','Dagsnytt 18'), T('app','sleep','Sovetimer')
+      ]
+    },
+    familie: {
+      profile: 'familie', label: 'Familie', grid: '4x2', max_vol: 90, lock_menu: 0, pocket_acc: '',
+      tiles: [
+        T('nrk_live','p1','NRK P1'), T('nrk_live','p2','NRK P2'),
+        { kind: 'resume_st', name: 'Fortsett lydbok', sub: 'Storytel' },
+        T('nrk_live','alltid_nyheter','Alltid nyheter'), T('app','nrk','NRK Radio'),
+        T('app','storytel','Storytel'), T('app','horespill','NRK Hørespill'), T('app','alarm','Vekkerklokke')
+      ]
+    },
+    barn: {
+      profile: 'barn', label: 'Barn (8 låste fliser)', grid: '4x2', max_vol: 60, lock_menu: 1, pocket_acc: '',
+      tiles: [
+        { kind: 'resume_st', name: 'Brødrene Løvehjerte', sub: 'Storytel' },
+        T('app','storytel','Mine lydbøker'), T('nrk_live','radio_super','NRK Radio Super'),
+        T('nrk_pod','supernytt','Supernytt'), T('nrk_pod','eventyrstund','Eventyrstund'),
+        T('nrk_live','mp3','NRK mP3'), T('nrk_live','p1','NRK P1'), T('app','sleep','Sovetimer')
+      ]
+    }
+  };
+  const DEMO_PLAYERS = [
+    { playerid: '00:04:20:00:00:01', name: 'Touch Office', model: 'fab4', connected: 1, board: 'standard', power: 1, vol: 52 },
+    { playerid: '00:04:20:00:00:02', name: 'Touch Living Room', model: 'fab4', connected: 1, board: 'standard', power: 1, vol: 45 },
+    { playerid: '00:04:20:00:00:03', name: 'Touch Kitchen', model: 'fab4', connected: 1, board: 'familie', power: 1, vol: 40 },
+    { playerid: '00:04:20:00:00:04', name: 'Touch Kids', model: 'fab4', connected: 1, board: 'barn', power: 1, vol: 48 }
+  ];
+  const DEMO_CHAPTERS = [
+    { title: 'Kapittel 1 · Våken i romskipet', start: 0 },
+    { title: 'Kapittel 2 · Gravitasjonseksperimentet', start: 3420 },
+    { title: 'Kapittel 3 · Tau Ceti-systemet', start: 7850 },
+    { title: 'Kapittel 4 · Første møte med Rocky', start: 13200 },
+    { title: 'Kapittel 5 · Samarbeid i laboratoriet', start: 19400 },
+    { title: 'Kapittel 6 · Astrofage-prøven', start: 25600 },
+    { title: 'Kapittel 7 · Nedstigningen', start: 31800 },
+    { title: 'Kapittel 8 · Hjemreise', start: 37200 }
+  ];
+  const DEMO_PLAY_STATE = {
+    '00:04:20:00:00:01': {
+      mode: 'play', active: 1, source: 'storytel', title: 'Prosjekt Hail Mary', subtitle: 'Andy Weir',
+      badge: 'Storytel', pos: 14120, duration: 40320, is_live: 0, channel: '', lag: 0, chapters: DEMO_CHAPTERS
+    }
+  };
+
+  function demoRpc(mac, cmd) {
+    const pl = DEMO_PLAYERS.find(p => p.playerid === mac) || DEMO_PLAYERS[0];
+    const st = DEMO_PLAY_STATE[pl.playerid] || (DEMO_PLAY_STATE[pl.playerid] = { mode: 'stop', active: 0, source: '', title: '', subtitle: '', badge: 'RallarMekk', pos: 0, duration: 0, is_live: 0, channel: '', lag: 0, chapters: [] });
+    const c0 = cmd[0], c1 = cmd[1];
+
+    if (c0 === 'serverstatus') {
+      return Promise.resolve({ players_loop: DEMO_PLAYERS.map(p => ({ playerid: p.playerid, name: p.name, model: p.model, connected: p.connected })) });
+    }
+    if (c0 === 'power') {
+      pl.power = cmd[1] != null ? Number(cmd[1]) : (pl.power ? 0 : 1);
+      if (!pl.power) st.mode = 'stop';
+      return Promise.resolve({});
+    }
+    if (c0 === 'pause') {
+      st.mode = st.mode === 'play' ? 'pause' : 'play';
+      return Promise.resolve({});
+    }
+    if (c0 === 'stop') {
+      st.mode = 'stop'; st.active = 0;
+      return Promise.resolve({});
+    }
+    if (c0 === 'mixer' && c1 === 'volume') {
+      const cap = pl.board === 'barn' ? 60 : 100;
+      pl.vol = Math.min(cap, Math.max(0, Number(cmd[2])));
+      return Promise.resolve({});
+    }
+    if (c0 === 'status') {
+      return Promise.resolve({
+        mode: st.mode, power: pl.power, 'mixer volume': pl.vol, time: st.pos, duration: st.duration,
+        playlist_loop: st.mode === 'stop' ? [] : [{ title: st.title, artist: st.subtitle, duration: st.duration }]
+      });
+    }
+    if (c0 === 'alarms') {
+      return Promise.resolve({ alarms_loop: [{ id: 'a1', time: 25200, title: 'NRK P1', enabled: 1 }] });
+    }
+    if (c0 === 'trm') {
+      if (c1 === 'board') {
+        const b = JSON.parse(JSON.stringify(DEMO_BOARDS[pl.board]));
+        return Promise.resolve({ profile: b.profile, label: b.label, grid: b.grid, max_vol: b.max_vol, lock_menu: b.lock_menu, pocket_acc: b.pocket_acc, tiles_loop: b.tiles });
+      }
+      if (c1 === 'rights') {
+        return Promise.resolve(pl.board === 'barn'
+          ? { lock_menu: 1, hide_settings: 1, app_nrkradio: 1, app_storytel: 1, app_pocketcasts: 0, cap: 60 }
+          : { lock_menu: 0, hide_settings: 0, app_nrkradio: 1, app_storytel: 1, app_pocketcasts: 1, cap: 100 });
+      }
+      if (c1 === 'session') return Promise.resolve(Object.assign({ chapters_loop: st.chapters }, st));
+      if (c1 === 'seek') {
+        const pArg = cmd.find(x => String(x).startsWith('pos:'));
+        if (pArg) st.pos = Number(pArg.split(':')[1] || 0);
+        return Promise.resolve({ pos: st.pos });
+      }
+      if (c1 === 'st_play') {
+        Object.assign(st, { mode: 'play', active: 1, source: 'storytel', title: 'Prosjekt Hail Mary', subtitle: 'Andy Weir', badge: 'Storytel', pos: 14120, duration: 40320, is_live: 0, channel: '', lag: 0, chapters: DEMO_CHAPTERS });
+        pl.power = 1;
+        return Promise.resolve({ ok: 1 });
+      }
+      if (c1 === 'st_books') {
+        return Promise.resolve({
+          account_label: 'Main',
+          books_loop: [
+            { id: 101, title: 'Prosjekt Hail Mary', author: 'Andy Weir', pos: 14120, duration: 40320 },
+            { id: 102, title: 'Brødrene Løvehjerte', author: 'Astrid Lindgren', pos: 4200, duration: 21600 }
+          ]
+        });
+      }
+      if (c1 === 'pc_list') {
+        return Promise.resolve({ items_loop: [
+          { uuid: 'e1', podcast_uuid: 'p1', title: 'Kvantecomputer på 20 minutter', podcast_title: 'Abels tårn', pos: 420, duration: 1680 },
+          { uuid: 'e2', podcast_uuid: 'p2', title: 'Krig og fred i nord', podcast_title: 'Oppdatert', pos: 0, duration: 1200 }
+        ] });
+      }
+      if (c1 === 'pc_play') {
+        Object.assign(st, { mode: 'play', active: 1, source: 'pocket', title: 'Kvantecomputer på 20 minutter', subtitle: 'Abels tårn', badge: 'Pocket Casts', pos: 420, duration: 1680, is_live: 0, channel: '', lag: 0, chapters: [] });
+        pl.power = 1;
+        return Promise.resolve({ ok: 1 });
+      }
+      if (c1 === 'nrk_live') {
+        return Promise.resolve({ channels_loop: [{ id: 'p1', name: 'NRK P1 Riks' }, { id: 'p2', name: 'NRK P2' }, { id: 'alltid_nyheter', name: 'NRK Alltid Nyheter' }, { id: 'jazz', name: 'NRK Jazz' }] });
+      }
+      if (c1 === 'nrk_favs') {
+        return Promise.resolve({ favs_loop: [{ kind: 'nrk_live', ref: 'p2', name: 'NRK P2' }, { kind: 'nrk_pod', ref: 'dagsnytt_atten', name: 'Dagsnytt 18' }] });
+      }
+      if (c1 === 'nrk_pages') {
+        return Promise.resolve({ items_loop: [{ id: 'drama', kind: 'page', title: 'Hørespill & Radioteater', section: 'Kategori' }, { id: 'dagsnytt_atten', kind: 'series', title: 'Dagsnytt 18', section: 'Aktualitet' }] });
+      }
+      if (c1 === 'nrk_series') {
+        return Promise.resolve({ title: 'Dagsnytt 18', episodes_loop: [{ id: 'ep1', pod: 'dagsnytt_atten', title: 'Dagsnytt 18 – i dag', date: 'I dag' }] });
+      }
+      if (c1 === 'nrk_search') {
+        return Promise.resolve({ hits_loop: [{ id: 'abels_taarn', kind: 'podcast', title: 'Abels tårn' }] });
+      }
+      if (c1 === 'nrk_play_live') {
+        const id = (cmd.find(x => String(x).startsWith('id:')) || 'id:p2').slice(3);
+        const fromStart = cmd.includes('from_start:1');
+        const off = cmd.find(x => String(x).startsWith('offset_back:'));
+        const lag = fromStart ? 2100 : (off ? Number(off.split(':')[1] || 0) : 0);
+        Object.assign(st, { mode: 'play', active: 1, source: 'nrk_live', title: 'NRK ' + id.toUpperCase(), subtitle: 'Eksempelsending', badge: lag ? 'NRK Tidsskift' : 'NRK Direkte', pos: 0, duration: 0, is_live: 1, channel: id, lag: lag, chapters: [] });
+        pl.power = 1;
+        return Promise.resolve({ ok: 1, lag: lag });
+      }
+      if (c1 === 'nrk_play_ep') {
+        Object.assign(st, { mode: 'play', active: 1, source: 'nrk_prog', title: 'Dagsnytt 18', subtitle: 'NRK Radio', badge: 'NRK Podkast', pos: 60, duration: 3480, is_live: 0, channel: '', lag: 0, chapters: [{ title: 'Sak 1 · Innledning', start: 0 }, { title: 'Sak 2 · Debatt', start: 920 }] });
+        pl.power = 1;
+        return Promise.resolve({ ok: 1 });
+      }
+    }
+    return Promise.resolve({ ok: 1 });
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

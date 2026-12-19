@@ -1,0 +1,29 @@
+# Private home configs, keys & pairing tokens (NEVER commit)
+Hjemmeforbindelse/lokalt/
+lokalt/
+hjem.conf
+*tokens*
+*secret*
+*.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*id_ed25519*
+*id_rsa*
+
+# Local packages, backups & caches
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+kopi-*
+spillere-for.txt
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+dist/

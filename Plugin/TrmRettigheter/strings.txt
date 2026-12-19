@@ -1,0 +1,7 @@
+PLUGIN_TRMRETTIGHETER
+	NO	RallarMekk Rettigheter
+	EN	RallarMekk Permissions
+
+PLUGIN_TRMRETTIGHETER_DESC
+	NO	Låste rettigheter per spiller: volumgrense dag og natt, tidsvindu, menylås og kopier oppsett.
+	EN	Locked permissions per player: volume limit day and night, time window, menu lock and copy setup.

@@ -1,0 +1,7 @@
+PLUGIN_TRMHJEMMEFORBINDELSE
+	NO	RallarMekk Hjemmeforbindelse
+	EN	RallarMekk Home Connection
+
+PLUGIN_TRMHJEMMEFORBINDELSE_DESC
+	NO	Hjemmeforbindelse per Squeezebox Touch: av/på, status og nøkkelsperre for tunnelen hjem.
+	EN	Home connection per Squeezebox Touch: on/off, status and key block for the tunnel home.

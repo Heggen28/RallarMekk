@@ -1,0 +1,7 @@
+PLUGIN_TRMTOUCHBOARD
+	EN	RallarMekk Touch Board
+	NO	RallarMekk Touch-brett
+
+PLUGIN_TRMTOUCHBOARD_DESC
+	EN	Role-based tile grids, user profiles, drag-and-drop board designer and HTML5 web remote for Squeezebox Touch.
+	NO	Flisbrett og brukerprofiler for Squeezebox Touch, med egen layoutside.

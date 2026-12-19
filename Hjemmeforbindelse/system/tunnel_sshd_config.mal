@@ -1,0 +1,72 @@
+# Hardened reference configuration for dedicated tunnel sshd on piCorePlayer
+# Start as a separate daemon on the LAN SSH tunnel port (never mixed with interactive LAN admin SSH on port 22).
+# Lyrion ports 9000 and 3483 stay bound to LAN/loopback only and are reachable remotely solely via these restricted keys.
+
+Port 2222
+ListenAddress 0.0.0.0
+Protocol 2
+
+HostKey /usr/local/etc/ssh/tunnel/ssh_host_ed25519_key
+
+# Global hardening (Fail-closed defaults before Match blocks)
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+UsePAM no
+
+LoginGraceTime 20
+MaxAuthTries 3
+MaxStartups 10:30:60
+# PerSource* directives require OpenSSH >= 9.8
+PerSourceMaxStartups 2
+PerSourceNetBlockSize 32:128
+PerSourcePenalties yes
+ClientAliveInterval 30
+ClientAliveCountMax 3
+
+# Disable all forwarding/PTY features globally; only Match blocks re-enable local TCP forwarding
+DisableForwarding yes
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+GatewayPorts no
+PermitTTY no
+X11Forwarding no
+AllowAgentForwarding no
+
+# Strict user/group allowlist above any Match block (update via verktoy/legg-inn-mobil.py)
+AllowUsers touchtunnel trmmob*
+
+# Track A: physical Squeezebox Touch units (Dropbear -> touchtunnel)
+Match User touchtunnel
+    DisableForwarding no
+    AllowTcpForwarding local
+    AllowStreamLocalForwarding no
+    PermitTunnel no
+    GatewayPorts no
+    PermitTTY no
+    X11Forwarding no
+    AllowAgentForwarding no
+    ForceCommand /bin/false
+    MaxSessions 8
+    PermitOpen 127.0.0.1:9000 127.0.0.1:3483
+    AuthorizedKeysFile /usr/local/etc/ssh/tunnel/authorized_keys
+
+# Track B: per-device mobile/PC users (TRM Mobile -> trmmob<N> in group trmtunnel)
+Match Group trmtunnel
+    DisableForwarding no
+    AllowTcpForwarding local
+    AllowStreamLocalForwarding no
+    PermitTunnel no
+    GatewayPorts no
+    PermitTTY no
+    X11Forwarding no
+    AllowAgentForwarding no
+    AuthenticationMethods publickey
+    ForceCommand /bin/false
+    MaxSessions 8
+    PermitOpen 127.0.0.1:9000 127.0.0.1:3483
+    AuthorizedKeysFile /usr/local/etc/ssh/tunnel/trm_keys/%u

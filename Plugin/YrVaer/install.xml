@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension>
+	<name>PLUGIN_YRVAER</name>
+	<module>Plugins::YrVaer::Plugin</module>
+	<version>1.4</version>
+	<description>PLUGIN_YRVAER_DESC</description>
+	<creator>RallarMekk</creator>
+	<defaultState>enabled</defaultState>
+	<icon>plugins/YrVaer/html/images/icon.png</icon>
+	<optionsURL>plugins/YrVaer/settings/basic.html</optionsURL>
+	<type>2</type>
+	<targetApplication>
+		<id>SqueezeCenter</id>
+		<minVersion>8.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extension>

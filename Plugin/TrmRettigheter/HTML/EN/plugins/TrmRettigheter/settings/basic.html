@@ -1,0 +1,67 @@
+[% PROCESS settings/header.html %]
+<style>
+.trm-card{border:1px solid #ccc;border-radius:10px;padding:10px 14px;margin:0 0 12px 0;background:#fafafa}
+.trm-card h3{margin:0 0 6px 0;font-size:15px}
+.trm-card .ny{color:#a60;font-weight:normal;font-size:12px}
+.trm-row{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:4px 0}
+.trm-row label{white-space:nowrap}
+.trm-row input[type=number]{width:52px}
+.trm-row input[type=time]{width:90px}
+</style>
+[% WRAPPER setting title="Rettigheter per spiller" desc="Grensene gjelder uansett om Touch-en, Orange Squeeze eller nettleseren styrer. Vekkerklokka virker alltid, med maks volum 65. Spillere uten eget oppsett er n&#248;ytrale: ingen grenser og ingen l&#229;ser." %]
+	[% FOREACH p IN rows %]
+	<div class="trm-card">
+		<h3>[% p.name | html %] <span style="color:#777;font-weight:normal;font-size:12px">[% p.model %] &#183; [% p.mac %]</span>
+		[% UNLESS p.known %]<span class="ny">&#183; n&#248;ytralt oppsett</span>[% END %]</h3>
+		<input type="hidden" name="r_[% p.key %]_seen" value="1">
+		<div class="trm-row">
+			<label>Maks volum dag
+				<input type="range" min="0" max="100" value="[% p.r.max_vol_day %]" oninput="this.nextElementSibling.value=this.value">
+				<input type="number" min="0" max="100" name="r_[% p.key %]_max_vol_day" value="[% p.r.max_vol_day %]" oninput="this.previousElementSibling.value=this.value"></label>
+			<label>Maks volum natt
+				<input type="range" min="0" max="100" value="[% p.r.max_vol_night %]" oninput="this.nextElementSibling.value=this.value">
+				<input type="number" min="0" max="100" name="r_[% p.key %]_max_vol_night" value="[% p.r.max_vol_night %]" oninput="this.previousElementSibling.value=this.value"></label>
+			<label>Natt fra <input type="time" name="r_[% p.key %]_night_from" value="[% p.r.night_from %]"></label>
+			<label>til <input type="time" name="r_[% p.key %]_night_to" value="[% p.r.night_to %]"></label>
+		</div>
+		<div class="trm-row">
+			<label><input type="checkbox" name="r_[% p.key %]_window_on" value="1" [% IF p.r.window_on %]checked[% END %]> Tidsvindu: kan spille fra</label>
+			<input type="time" name="r_[% p.key %]_window_from" value="[% p.r.window_from %]">
+			<label>til <input type="time" name="r_[% p.key %]_window_to" value="[% p.r.window_to %]"></label>
+		</div>
+		<div class="trm-row">
+			<label><input type="checkbox" name="r_[% p.key %]_lock_menu" value="1" [% IF p.r.lock_menu %]checked[% END %]> Menyl&#229;s (hold hus-knappen 5 s)</label>
+			<label><input type="checkbox" name="r_[% p.key %]_hide_settings" value="1" [% IF p.r.hide_settings %]checked[% END %]> Skjul Innstillinger</label>
+			<label><input type="checkbox" name="r_[% p.key %]_block_favs" value="1" [% IF p.r.block_favs %]checked[% END %]> Sperr nye favoritter</label>
+		</div>
+		<div class="trm-row">
+			<span>Apper:</span>
+			<label><input type="checkbox" name="r_[% p.key %]_app_nrkradio" value="1" [% IF p.r.app_nrkradio %]checked[% END %]> NRK Radio</label>
+			[% IF har_storytel %]<label><input type="checkbox" name="r_[% p.key %]_app_storytel" value="1" [% IF p.r.app_storytel %]checked[% END %]> Storytel</label>[% END %]
+			<label><input type="checkbox" name="r_[% p.key %]_app_pocketcasts" value="1" [% IF p.r.app_pocketcasts %]checked[% END %]> Pocket Casts</label>
+		</div>
+		<div class="trm-row">
+			<label><input type="checkbox" name="r_[% p.key %]_alarm_restrict" value="1" [% IF p.r.alarm_restrict %]checked[% END %]> Begrens vekkerlyder</label>
+			<span style="color:#777;font-size:12px">Vekkerklokkelydene er alltid med. I tillegg opptil 5 godkjente kilder; alarmen spiller h&#248;yst 30 min.</span>
+		</div>
+		<div class="trm-row">
+			[% FOREACH i IN [0, 1, 2, 3, 4] %][% cur = p.r.alarm_allowed.$i.url %]
+			<select name="r_[% p.key %]_alarm_url_[% i + 1 %]" style="max-width:220px">
+				<option value="">(ingen)</option>
+				[% found = 0 %][% FOREACH c IN alarm_choices %]<option value="[% c.url | html %]" [% IF cur && cur == c.url %]selected[% found = 1 %][% END %]>[% c.label | html %]</option>[% END %]
+				[% IF cur && !found %]<option value="[% cur | html %]" selected>[% p.r.alarm_allowed.$i.title | html %]</option>[% END %]
+			</select>
+			[% END %]
+		</div>
+	</div>
+	[% END %]
+[% END %]
+[% IF har_storytel; trm_kopitekst = " Storytel f&#248;lger med."; ELSE; trm_kopitekst = ""; END %]
+[% WRAPPER setting title="Kopier oppsett" desc="Kopierer rettigheter og flisbrett fra &#233;n spiller til en annen.$trm_kopitekst Pocket Casts er personlig og kopieres ikke." %]
+	<select name="copy_from">[% FOREACH p IN rows %]<option value="[% p.mac %]">[% p.name | html %]</option>[% END %]</select>
+	&rarr;
+	<select name="copy_to">[% FOREACH p IN rows %]<option value="[% p.mac %]">[% p.name | html %]</option>[% END %]</select>
+	<input type="submit" name="copy_go" value="Kopier">
+	[% IF copy_msg %]<div style="margin-top:6px"><b>[% copy_msg | html %]</b></div>[% END %]
+[% END %]
+[% PROCESS settings/footer.html %]

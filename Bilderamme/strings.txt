@@ -1,0 +1,7 @@
+BILDERAMME_TITLE
+	EN	Photo frame with clock
+	NO	Bilderamme med klokke
+
+BILDERAMME_TID
+	EN	Photo frame: time per photo
+	NO	Bilderamme: tid per bilde

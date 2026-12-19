@@ -1,0 +1,55 @@
+[% PROCESS settings/header.html %]
+
+[% WRAPPER setting title="PLUGIN_YRVAER_PLACES" desc="PLUGIN_YRVAER_PLACES_DESC" %]
+[% FOREACH n IN ['', '2', '3'] %][% p = "pref_place$n"; la = "pref_lat$n"; lo = "pref_lon$n" %]
+<div style="margin:10px 0">
+<b>[% "PLUGIN_YRVAER_PLACE" | string %] [% n || 1 %]:</b> <span id="yr_vis[% n %]">[% prefs.$p | html %]</span>
+<input type="hidden" name="[% p %]" id="[% p %]" value="[% prefs.$p | html %]">
+<input type="hidden" name="[% la %]" id="[% la %]" value="[% prefs.$la | html %]">
+<input type="hidden" name="[% lo %]" id="[% lo %]" value="[% prefs.$lo | html %]">
+<br><input type="text" class="stdedit" id="yr_sok[% n %]" size="35" onkeydown="if (event.keyCode == 13) { yrSok('[% n %]'); return false; }">
+<button type="button" onclick="yrSok('[% n %]')">[% "PLUGIN_YRVAER_SEARCH" | string %]</button>
+[% IF n %]<button type="button" onclick="yrVelg('[% n %]', '', '', '')">[% "PLUGIN_YRVAER_REMOVE" | string %]</button>[% END %]
+<div id="yr_treff[% n %]"></div>
+</div>
+[% END %]
+<script type="text/javascript">
+function yrEl(id) { return document.getElementById(id); }
+function yrVelg(n, navn, lat, lon) {
+	yrEl('pref_place' + n).value = navn;
+	yrEl('pref_lat' + n).value = lat;
+	yrEl('pref_lon' + n).value = lon;
+	yrEl('yr_vis' + n).textContent = navn ? navn + ' \u2013 [% "PLUGIN_YRVAER_CHOSEN" | string %]' : '';
+	yrEl('yr_treff' + n).textContent = '';
+}
+function yrSok(n) {
+	var boks = yrEl('yr_treff' + n), x = new XMLHttpRequest();
+	boks.textContent = '[% "PLUGIN_YRVAER_SEARCHING" | string %]';
+	x.open('POST', '/jsonrpc.js');
+	x.setRequestHeader('Content-Type', 'application/json');
+	x.timeout = 20000;
+	x.onerror = x.ontimeout = function () { boks.textContent = '[% "PLUGIN_YRVAER_FAILED" | string %]'; };
+	x.onload = function () {
+		var r;
+		try { r = JSON.parse(x.responseText).result; } catch (e) { return x.onerror(); }
+		boks.textContent = '';
+		if (r.error || !r.count) { boks.textContent = r.error || '[% "PLUGIN_YRVAER_NOHITS" | string %]'; return; }
+		r.hits_loop.forEach(function (t) {
+			var a = document.createElement('a');
+			a.href = '#';
+			a.textContent = t.full;
+			a.style.display = 'block';
+			a.onclick = function () { yrVelg(n, t.name, t.lat, t.lon); return false; };
+			boks.appendChild(a);
+		});
+	};
+	x.send(JSON.stringify({ id: 1, method: 'slim.request', params: ['', ['yrvaer', 'search', 'q:' + yrEl('yr_sok' + n).value]] }));
+}
+</script>
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_YRVAER_MINUTES" desc="PLUGIN_YRVAER_MINUTES_DESC" %]
+<input type="text" class="stdedit" name="pref_minutes" id="pref_minutes" value="[% prefs.pref_minutes | html %]" size="5">
+[% END %]
+
+[% PROCESS settings/footer.html %]

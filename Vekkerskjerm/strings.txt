@@ -1,0 +1,3 @@
+VEKKERSKJERM_TITLE
+	EN	Alarm screen
+	NO	Vekkerskjerm

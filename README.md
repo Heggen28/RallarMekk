@@ -1,0 +1,197 @@
+# RallarMekk
+
+> **Beta (v0.9.0-beta.1).** This is the first public test version. Expect rough edges, and take a backup before you install.
+
+RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of nine server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, and a secure connection home when you travel.
+
+A companion Android app, RallarMekk Mobil, is planned in its own repository. It is not released yet.
+
+RallarMekk is independent open source software. It is not affiliated with, endorsed by or supported by Lyrion, NRK, MET Norway/Yr, Pocket Casts, TIDAL, Spotify, Radio Paradise, Roon, Google or Android Auto. All names and trademarks belong to their owners. Some sources require your own account with the service.
+
+---
+
+## Will it work for me?
+
+**Check this list before you install.** It tells you what is tested, what should work but is not tested, and what does not work.
+
+### Server
+
+| Your Lyrion server | Server plugins | SSH tunnel for use away from home |
+| :--- | :--- | :--- |
+| **piCorePlayer, Lyrion 9.1** | **Yes, tested** | Yes, but only for experienced users (see below) |
+| Debian, Ubuntu, Raspberry Pi OS or other Linux, Lyrion 8.x/9.x | Should work, not tested | **No.** Use a VPN |
+| Docker or NAS, Lyrion 8.x/9.x | Should work, not tested | **No.** Use a VPN |
+| Windows or macOS, Lyrion 8.x/9.x | Not tested | **No.** Use a VPN |
+| Logitech Media Server 7.x | **No** | **No** |
+
+### Players
+
+| Your player | What you get |
+| :--- | :--- |
+| **Squeezebox Touch** | Everything: server plugins, tile boards, alarm screen, weather, photo frame and night dimming. Tested with firmware 9.0.1 |
+| **Squeezebox Duet controller** | Kids lock only, installed manually over SSH. Tested with firmware 9.0.1 |
+| Squeezebox Radio, Classic, Boom, Transporter and Duet receiver | Not tested. Audio and menus from the server plugins should work. **The applets do not work** |
+| Squeezelite, piCorePlayer players and WiiM | Audio and the rules per player. **The applets do not work**, not even on a piCorePlayer with a touchscreen (Jivelite) |
+
+### Features with extra requirements
+
+| Feature | Also requires |
+| :--- | :--- |
+| NRK Radio: go back up to 3 hours, or start a programme from the beginning | The **PlayHLS** plugin for Lyrion. Ordinary live radio works without it |
+| NRK Radio | Some content may only be available in Norway |
+| Pocket Casts, TIDAL, Spotify | Your own account. TIDAL and Spotify also need their own Lyrion plugins |
+| Photo frame | A Google Photos album shared with a link |
+| Alarm sounds in `TrmRettigheter` | piCorePlayer, with your own sound files in `/mnt/mmcblk0p2/Vekkerklokkelyder/` |
+| Applets on the Touch | Lyrion **without** an HTTP password, because the Touch fetches the package from Lyrion |
+| Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
+| Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Not released yet.** The link opens when the app is published. It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
+
+**Language:** menus and settings are mostly in Norwegian.
+
+### Kort på norsk
+
+- **Sikrest:** Lyrion 9.1 på piCorePlayer og Squeezebox Touch med fastvare 9.0.1. Det er dette RallarMekk er prøvd på.
+- **Annen Linux, Docker, NAS, Windows og macOS:** utvidelsene kan virke, men er ikke prøvd. SSH-tunnelen virker ikke der. Bruk VPN.
+- **Fliser, vekkerskjerm og skjermsparere** virker bare på Squeezebox Touch, ikke på Radio eller Jivelite.
+- **Spole bakover i NRK direkte** krever utvidelsen PlayHLS.
+- **Mobilappen** er ikke sluppet ennå.
+
+### Before you report a problem
+
+Find your server and player in the tables above. If the combination is listed as tested, open an [issue](https://github.com/Heggen28/RallarMekk/issues) and include:
+
+1. Lyrion version and where it runs (**Settings → Information**)
+2. Player model and firmware
+3. Which RallarMekk plugin or applet it is about
+4. What you did, what happened, and the lines about it in the Lyrion log (`server.log`)
+
+Remove addresses, user names and passwords from the log first. Reports about untested combinations are also welcome, but they may not be fixed.
+
+---
+
+## Read this before you install
+
+- **The Touch applets change the system on your Squeezebox Touch.** The installer replaces applets, can change the screensaver settings and restarts the player. It saves a backup on the Touch first.
+- **The tunnel setup changes the system on piCorePlayer.** It adds system users, SSH keys, a root-owned helper script and settings for a separate `sshd`. Use it only if you understand and want this. The other plugins do not need it.
+- **Anyone who can reach Lyrion on port 9000 has full control of Lyrion.** Lyrion treats your home network as trusted, and so does RallarMekk. Never forward port 9000 or 3483 in your router, and keep guests and untrusted devices on a separate network.
+- **Keep a backup** of your Lyrion settings and, on piCorePlayer, of the SD card.
+
+See [SECURITY.md](SECURITY.md) for the security design, and for what to do if a phone or a Touch is lost.
+
+---
+
+## Install the server plugins
+
+1. Open **Lyrion Settings → Manage Plugins**.
+2. Add this address under **Additional Repositories** and save:
+
+   ```text
+   https://github.com/Heggen28/RallarMekk/releases/latest/download/repo.xml
+   ```
+
+3. Select the RallarMekk plugins you want, and restart Lyrion when asked.
+
+Each plugin works on its own. If you switch one off, the others keep working, and its tiles and menu items disappear.
+
+| Plugin | Name in Lyrion | What it does |
+| :--- | :--- | :--- |
+| `TrmTouchBoard` | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets for the Applet Installer |
+| `TrmNrkRadio` | RallarMekk NRK Radio | Live channels, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
+| `TrmPocketCasts` | RallarMekk Pocket Casts | Up Next, episodes in progress, subscriptions, and two-way sync per account |
+| `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
+| `TrmVekker` | RallarMekk Alarm Restore | Puts back the music that was playing before the alarm |
+| `YrVaer` | RallarMekk Weather | Weather forecast for the Touch screensaver, stored on the server |
+| `Bilderamme` | RallarMekk Photo Frame | Photos from shared Google Photos albums for the Touch screensaver |
+| `TrmMobilServer` | RallarMekk Mobile Server | QR pairing and SSH keys for RallarMekk Mobil. The tunnel requires piCorePlayer |
+| `TrmHjemmeforbindelse` | RallarMekk Home Connection | Status and key blocking for a Touch that connects home. Requires piCorePlayer |
+
+Folder names and internal names start with `Trm`. They are kept as they are so that settings and paired devices survive updates.
+
+---
+
+## Install on a Squeezebox Touch
+
+You need **RallarMekk Touch Board** on the server. SSH is not needed.
+
+1. On the Touch, open **Settings → Advanced → Applet Installer**.
+2. Choose **RallarMekk**, then **Install**. The Touch restarts.
+3. The package then sets itself up, and the Touch restarts once more.
+
+**Roon on the same network:** the Applet Installer can fail to open, because it also asks the Roon server. Restart the Touch and open the Applet Installer within about 30 seconds. After RallarMekk is installed, this is fixed on that Touch.
+
+The setup saves the old applets and settings in `/etc/squeezeplay/for-trm-<date>` and keeps your own fixed tiles. On a Touch without RallarMekk from before, it also selects the RallarMekk screensavers.
+
+**Update:** choose RallarMekk again in the Applet Installer.
+
+**Remove:** choose **Remove** in the Applet Installer. After the restart, the Touch asks whether the tiles, weather, photo frame, alarm screen and night dimming should be removed as well. The backups stay on the Touch.
+
+The Touch downloads the package from your own Lyrion server over HTTP, because its software cannot use HTTPS. This does not work if Lyrion is protected with an HTTP password.
+
+| Applet | What it does |
+| :--- | :--- |
+| `TileFavorites` | Tile boards in 4×2, 3×2 or 2×2, with cover art for what you are listening to |
+| `TrmApp` | Player screen with a two-step scrubber and undo, source menus, and switching to Roon |
+| `Vekkerskjerm` | Alarm screen with large Snooze and Off buttons |
+| `Nattsenking` | Lower brightness at night, with normal brightness when you touch the screen |
+| `YrWeather` | Screensaver with clock and weather forecast |
+| `Bilderamme` | Screensaver with photos and a small clock |
+| `MineFunksjoner` | One menu for all of the above, under Settings |
+| `Hjemmeforbindelse` | The travel tunnel. Not part of the Applet Installer package, because it needs keys and addresses for your own home |
+| `DuetApplets/KidsLock` | Kids lock for the Squeezebox Duet controller. Installed manually |
+
+---
+
+## Use away from home (optional)
+
+> **For experienced users, and only on piCorePlayer.** This repository has no installer for the separate tunnel `sshd`. You must set it up yourself from the template before you run the script below, and forward one port in your router. If this is new to you, use a VPN such as WireGuard or Tailscale.
+
+Phones and travelling Touch players reach Lyrion through an SSH tunnel to a separate `sshd` on piCorePlayer. Each phone gets its own locked user and key, and you can block one device without affecting the others.
+
+`verktoy/legg-inn-mobil.py` sets up the mobile part on piCorePlayer. Run the offline check first. It does not contact the server:
+
+```bash
+python verktoy/legg-inn-mobil.py --sjekk
+```
+
+Then set the address and key for your own server, and run it when nothing is playing:
+
+```bash
+export TRM_PI_HOST=<address-of-your-server>
+export TRM_PI_SSH_KEY=~/.ssh/id_ed25519
+python verktoy/legg-inn-mobil.py
+```
+
+`Hjemmeforbindelse/system/tunnel_sshd_config.mal` is the template for the tunnel `sshd`. On servers other than piCorePlayer, use a VPN such as WireGuard or Tailscale instead.
+
+---
+
+## Build from source
+
+Python 3.10 or newer is enough to build the plugins and `repo.xml`:
+
+```bash
+python tools/build_lyrion_repo.py
+```
+
+The results are placed in `dist/`. To draw the tile images again, install Pillow and run:
+
+```bash
+python verktoy/lag-glasskort.py
+python verktoy/lag-rp-kort.py
+python verktoy/lag-pluginikoner.py plugin
+python verktoy/kopier-kort.py
+```
+
+The tile images are drawn by these scripts. They use text and neutral symbols, not the logos of the services.
+
+---
+
+## Credits and data sources
+
+- Weather data from [MET Norway](https://api.met.no/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Place search from [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL).
+- Built on [Lyrion Music Server](https://github.com/LMS-Community/slimserver), SqueezePlay and [piCorePlayer](https://www.picoreplayer.org/).
+
+## License
+
+[GNU General Public License v3.0](LICENSE).

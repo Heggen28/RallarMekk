@@ -1,0 +1,11 @@
+TRM_TITLE
+	EN	RallarMekk
+	NO	RallarMekk
+
+TRM_OPPSETT
+	EN	Setting up RallarMekk. The Touch restarts by itself.
+	NO	Setter opp RallarMekk. Touch-en starter på nytt av seg selv.
+
+TRM_FEIL
+	EN	RallarMekk setup failed. Try installing it again.
+	NO	Oppsettet av RallarMekk feilet. Prøv å installere på nytt.

@@ -1,0 +1,61 @@
+[% PROCESS settings/header.html %]
+
+[% WRAPPER setting title="PLUGIN_BILDERAMME_ALBUMS" desc="PLUGIN_BILDERAMME_ALBUMS_DESC" %]
+<textarea class="stdedit" name="pref_albums" id="pref_albums" rows="6" cols="70">[% prefs.pref_albums | html %]</textarea>
+[% FOREACH b IN badalbums %]<div>[% "PLUGIN_BILDERAMME_BAD" | string %] [% b | html %]</div>[% END %]
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_BILDERAMME_SECONDS" desc="PLUGIN_BILDERAMME_SECONDS_DESC" %]
+<input type="hidden" name="pref_seconds" id="pref_seconds" value="[% prefs.pref_seconds | html %]">
+<input type="range" id="bilderamme_tid" min="0" max="16" step="1" style="width:360px;max-width:90%">
+<strong id="bilderamme_tidtekst"></strong>
+<script>
+(function () {
+	var trinn = [5, 10, 15, 20, 30, 45, 60, 120, 180, 300, 600, 900, 1800, 2700, 3600, 5400, 7200];
+	var felt = document.getElementById('pref_seconds'), tid = document.getElementById('bilderamme_tid'), tekst = document.getElementById('bilderamme_tidtekst');
+	function navn(s) {
+		if (s < 60) return s + ' sekunder';
+		if (s < 3600) return s / 60 === 1 ? '1 minutt' : s / 60 + ' minutter';
+		return s === 3600 ? '1 time' : String(s / 3600).replace('.', ',') + ' timer';
+	}
+	var naa = parseInt(felt.value, 10) || 10, best = 0;
+	trinn.forEach(function (s, i) { if (Math.abs(s - naa) < Math.abs(trinn[best] - naa)) best = i; });
+	tid.value = best;
+	tekst.textContent = navn(naa);
+	tid.oninput = tid.onchange = function () {
+		felt.value = trinn[tid.value];
+		tekst.textContent = navn(trinn[tid.value]);
+	};
+})();
+</script>
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_BILDERAMME_HOURS" desc="PLUGIN_BILDERAMME_HOURS_DESC" %]
+<input type="text" class="stdedit" name="pref_hours" id="pref_hours" value="[% prefs.pref_hours | html %]" size="5">
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_BILDERAMME_MAX" desc="PLUGIN_BILDERAMME_MAX_DESC" %]
+<input type="text" class="stdedit" name="pref_max" id="pref_max" value="[% prefs.pref_max | html %]" size="5">
+[% END %]
+
+[% IF bilderamme_totalt %]
+<progress id="bilderamme_linje" max="[% bilderamme_totalt %]" value="[% bilderamme_ferdig %]" style="width:400px"></progress>
+<script>
+(function hent() {
+	fetch('/jsonrpc.js', { method: 'POST', body: JSON.stringify({ id: 1, method: 'slim.request', params: ['', ['bilderamme', 'status']] }) })
+		.then(function (r) { return r.json(); })
+		.then(function (j) {
+			var l = document.getElementById('bilderamme_linje'), t = document.getElementById('bilderamme_tekst');
+			if (t) t.textContent = j.result.status;
+			if (!j.result.totalt) { l.value = l.max; return; }
+			l.max = j.result.totalt; l.value = j.result.ferdig;
+			setTimeout(hent, 2000);
+		});
+})();
+</script>
+[% END %]
+[% IF bilderamme_status %]
+[% WRAPPER setting title="PLUGIN_BILDERAMME_STATUS" desc="" %]<div id="bilderamme_tekst">[% bilderamme_status | html %]</div>[% END %]
+[% END %]
+
+[% PROCESS settings/footer.html %]

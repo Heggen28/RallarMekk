@@ -1,0 +1,7 @@
+PLUGIN_TRMVEKKER
+	EN	RallarMekk Alarm Restore
+	NO	RallarMekk Vekker
+
+PLUGIN_TRMVEKKER_DESC
+	EN	Puts the music back after the alarm, and keeps the alarm volume
+	NO	Setter musikken tilbake etter vekkerklokka, og holder alarmvolumet

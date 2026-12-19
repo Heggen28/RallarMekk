@@ -1,0 +1,32 @@
+[% PROCESS settings/header.html %]
+	[% WRAPPER setting title="Pocket Casts-kontoer" desc="Pocket Casts er personlig. En profil bruker bare den kontoen den er satt til p&#229; layoutsiden, og l&#229;ner aldri en annens konto." %]
+		<table class="trmacc" style="border-collapse:collapse;margin-bottom:10px">
+			[% FOREACH a IN accounts %]
+			<tr><td style="padding:4px 12px 4px 0"><b>[% a.label | html %]</b></td><td style="padding:4px 12px 4px 0;color:#555">[% a.id | html %]</td><td style="padding:4px 12px 4px 0;color:#555">[% a.email | html %]</td>
+			<td><button type="button" onclick="trmDel('[% a.id | html %]')">Fjern</button></td></tr>
+			[% END %]
+			[% IF accounts.size == 0 %]<tr><td style="color:#a00">Ingen konto lagt inn enn&#229;.</td></tr>[% END %]
+		</table>
+	[% END %]
+	[% WRAPPER setting title="Logg inn" desc="Hver person som vil bruke Pocket Casts p&#229; en Touch, logger inn her med sin egen bruker og gir kontoen en egen id." %]
+		<div style="display:grid;grid-template-columns:120px 260px;gap:6px;align-items:center">
+			<label>Konto-id</label><input id="trm_id" value="" placeholder="f.eks. main">
+			<label>Navn</label><input id="trm_label" placeholder="vises i menyene">
+			<label>E-post</label><input id="trm_email" type="email" autocomplete="username">
+			<label>Passord</label><input id="trm_pwd" type="password" autocomplete="current-password">
+		</div>
+		<button type="button" style="margin-top:8px" onclick="trmLogin()">Logg inn</button>
+		<span id="trm_msg" style="margin-left:10px"></span>
+		<div style="color:#666;font-size:12px;margin-top:6px">Passordet sendes bare til Pocket Casts ved innlogging og lagres ikke; Lyrion tar vare p&#229; innloggingsn&#248;kkelen.</div>
+		<script>
+		function trmRpc(cmd){return fetch('/jsonrpc.js',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:1,method:'slim.request',params:['',cmd]})}).then(function(r){return r.json()}).then(function(j){return j.result||{}})}
+		function trmLogin(){var m=document.getElementById('trm_msg');m.textContent='Logger inn ...';m.style.color='#555';
+			var id=document.getElementById('trm_id').value.trim().toLowerCase();
+			trmRpc(['trm','pc_admin_login','id:'+id,'label:'+(document.getElementById('trm_label').value||id),'email:'+document.getElementById('trm_email').value,'password:'+document.getElementById('trm_pwd').value]).then(function(r){
+				document.getElementById('trm_pwd').value='';
+				if(r.ok){m.textContent='Innlogget. Laster siden p\u00e5 nytt ...';m.style.color='#060';setTimeout(function(){location.reload()},900)}
+				else{m.textContent='Feil: '+(r.error||'ukjent');m.style.color='#a00'}})}
+		function trmDel(id){if(!confirm('Fjerne kontoen \u00ab'+id+'\u00bb fra Lyrion?'))return;trmRpc(['trm','pc_admin_del_account','id:'+id]).then(function(){location.reload()})}
+		</script>
+	[% END %]
+[% PROCESS settings/footer.html %]

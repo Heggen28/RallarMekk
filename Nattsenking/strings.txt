@@ -1,0 +1,27 @@
+NATT_TITLE
+	EN	Night dimming
+	NO	Nattsenking
+
+NATT_PAA
+	EN	Dim the screen at night
+	NO	Demp skjermen om natten
+
+NATT_FRA
+	EN	From
+	NO	Fra klokken
+
+NATT_TIL
+	EN	To
+	NO	Til klokken
+
+NATT_NIVAA
+	EN	Brightness at night
+	NO	Lysstyrke om natten
+
+NATT_SKJERM
+	EN	Screen at night
+	NO	Skjerm om natten
+
+NATT_SOM_ELLERS
+	EN	Same as by day
+	NO	Som om dagen

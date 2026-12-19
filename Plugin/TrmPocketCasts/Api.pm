@@ -1,0 +1,326 @@
+package Plugins::TrmPocketCasts::Api;
+
+# Pocket Casts-klient for Lyrion (støtter flere kontoer, Påbegynt / Up Next /
+# Nye episoder / Abonnementer, gzippet episodeliste per podkast og toveis synk).
+
+use strict;
+use warnings;
+
+use File::Temp qw(tempfile);
+use JSON::XS::VersionOneAndTwo;
+use Slim::Networking::SimpleAsyncHTTP;
+use Slim::Utils::Log;
+use Slim::Utils::Prefs;
+use Slim::Web::ImageProxy;
+
+my $log   = logger('plugin.trmpocketcasts');
+my $prefs = preferences('plugin.trmpocketcasts');
+my $UA    = 'TRM-PocketCasts/2.0';
+
+my %listCache;   # "$accId:$tab" => { time => epoch, items => [...] }
+
+sub accounts {
+	my $a = $prefs->get('accounts_pocketcasts');
+	return ref($a) eq 'HASH' ? $a : {};
+}
+
+sub get_account {
+	my ($accId) = @_;
+	my $all = accounts();
+	# Pocket Casts er personlig: bare kontoen profilen peker på, aldri en annens.
+	# Andre som vil bruke Pocket Casts, logger inn med egen bruker i kontrollpanelet.
+	return $all->{$accId} if $accId && $all->{$accId};
+	$log->warn("TRM: Pocket Casts-kontoen '$accId' finnes ikke") if $accId;
+	return undef;
+}
+
+sub save_account {
+	my ($accId, $info) = @_;
+	my $all = { %{ accounts() } };
+	$all->{$accId} = { %{ $all->{$accId} || {} }, %$info, id => $accId, updated => time() };
+	$prefs->set('accounts_pocketcasts', $all);
+}
+
+sub _pod_jpg {
+	my ($podUuid) = @_;
+	return undef unless $podUuid && $podUuid =~ /^[0-9a-f-]+$/i;
+	return "https://static.pocketcasts.com/discover/images/200/$podUuid.jpg";
+}
+
+sub _proxied_jpg {
+	my ($podUuid) = @_;
+	my $u = _pod_jpg($podUuid) or return undef;
+	return Slim::Web::ImageProxy::proxiedImage($u);
+}
+
+sub login {
+	my ($accId, $label, $email, $password, $ok, $fail) = @_;
+	my $body = to_json({
+		email    => $email,
+		password => $password,
+		scope    => 'webplayer',
+	});
+
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub {
+			my $d = eval { from_json($_[0]->content) } || {};
+			if (!$d->{token}) {
+				return $fail->($d->{message} || 'Pocket Casts-innlogging feilet');
+			}
+			save_account($accId, {
+				label => $label || $accId,
+				email => $email,
+				token => $d->{token},
+				uuid  => $d->{uuid} || '',
+			});
+			$ok->(get_account($accId));
+		},
+		sub { $fail->("Pocket Casts HTTP-feil: $_[1]") },
+		{ timeout => 14 },
+	)->post(
+		'https://api.pocketcasts.com/user/login',
+		'Accept-Encoding' => 'identity',
+		'Content-Type'    => 'application/json',
+		'User-Agent'      => $UA,
+		$body,
+	);
+}
+
+sub _parse_episode {
+	my ($e, $podTitleFallback, $podUuidFallback) = @_;
+	return undef unless ref($e) eq 'HASH' && ($e->{uuid} || '');
+	my $puuid = $e->{podcastUuid} || $e->{podcast_uuid} || $podUuidFallback || '';
+	my $raw_img = _pod_jpg($puuid);
+	return {
+		uuid          => $e->{uuid},
+		podcast_uuid  => $puuid,
+		podcast_title => $e->{podcastTitle} || $podTitleFallback || 'Podkast',
+		title         => $e->{title} || 'Episode',
+		url           => $e->{url} || '',
+		duration      => int($e->{duration} || 0),
+		pos           => int($e->{playedUpTo} || 0),
+		status        => int($e->{playingStatus} || 0),
+		published     => $e->{published} || '',
+		raw_cover     => $raw_img,
+		image         => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
+	};
+}
+
+sub fetch_tab {
+	my ($accId, $tab, $force, $ok, $fail) = @_;
+	my $acc = get_account($accId)
+		or return $fail->($accId ? "Fant ikke Pocket Casts-kontoen '$accId'" : 'Ingen Pocket Casts-konto for denne profilen. Logg inn med egen bruker på innstillingssiden til RallarMekk Pocket Casts i Lyrion.');
+	my $aid = $acc->{id} || $accId || 'default';
+	$tab ||= 'in_progress';
+
+	my $ckey = "$aid:$tab";
+	if (!$force && $listCache{$ckey} && (time() - $listCache{$ckey}{time} < 45)) {
+		return $ok->($listCache{$ckey}{items}, $acc);
+	}
+
+	my ($path, $payload);
+	if ($tab eq 'up_next') {
+		$path    = '/up_next/list';
+		$payload = { version => 2, model => 'webplayer', serverModified => 0, showPlayStatus => JSON::XS::true };
+	} elsif ($tab eq 'new_releases') {
+		$path    = '/user/new_releases';
+		$payload = {};
+	} elsif ($tab eq 'subs') {
+		$path    = '/user/podcast/list';
+		$payload = { v => 1 };
+	} else {
+		$path    = '/user/in_progress';
+		$payload = {};
+	}
+
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub {
+			my $d = eval { from_json($_[0]->content) } || {};
+			my @items;
+			if ($tab eq 'subs') {
+				for my $p (@{ $d->{podcasts} || [] }) {
+					next unless ref($p) eq 'HASH' && $p->{uuid};
+					my $raw_img = _pod_jpg($p->{uuid});
+					push @items, {
+						uuid      => $p->{uuid},
+						title     => $p->{title}  || 'Podkast',
+						author    => $p->{author} || '',
+						raw_cover => $raw_img,
+						image     => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
+					};
+				}
+			} else {
+				my %syncMap;
+				for my $s (@{ $d->{episodeSync} || [] }) {
+					$syncMap{ $s->{uuid} } = $s if ref($s) eq 'HASH' && $s->{uuid};
+				}
+				for my $e (@{ $d->{episodes} || [] }) {
+					my $ep = _parse_episode($e);
+					next unless $ep && $ep->{url};
+					if (my $sy = $syncMap{ $ep->{uuid} }) {
+						$ep->{pos}    = int($sy->{playedUpTo}    || $ep->{pos});
+						$ep->{status} = int($sy->{playingStatus} || $ep->{status});
+					}
+					push @items, $ep;
+				}
+			}
+			$listCache{$ckey} = { time => time(), items => \@items };
+			$ok->(\@items, $acc);
+		},
+		sub { $fail->("Pocket Casts-feil ($tab): $_[1]") },
+		{ timeout => 14 },
+	)->post(
+		"https://api.pocketcasts.com$path",
+		'Authorization'   => "Bearer $acc->{token}",
+		'Accept-Encoding' => 'identity',
+		'Content-Type'    => 'application/json',
+		'User-Agent'    => $UA,
+		to_json($payload),
+	);
+}
+
+# Smart «Neste episode» for Fortsett-flisa: Up Next først, ellers Påbegynt, ellers Nye utgivelser
+# Episoder med status 3 (ferdig spilt) hoppes over.
+sub _unplayed { return [ grep { int($_->{status} || 0) != 3 } @{ $_[0] || [] } ] }
+
+sub resume_episode {
+	my ($accId, $ok, $fail) = @_;
+	fetch_tab($accId, 'up_next', 0, sub {
+		my ($un, $acc) = @_;
+		$un = _unplayed($un);
+		return $ok->($un->[0], $acc) if @$un;
+		fetch_tab($accId, 'in_progress', 0, sub {
+			my ($ip) = @_;
+			$ip = _unplayed($ip);
+			return $ok->($ip->[0], $acc) if @$ip;
+			fetch_tab($accId, 'new_releases', 0, sub {
+				my ($nr) = @_;
+				$nr = _unplayed($nr);
+				return @$nr ? $ok->($nr->[0], $acc) : $fail->('Ingen episoder funnet');
+			}, $fail);
+		}, $fail);
+	}, $fail);
+}
+
+sub _gunzip_mem {
+	my ($gz) = @_;
+	my $out;
+	eval {
+		require Compress::Raw::Zlib;
+		my ($i, $st) = Compress::Raw::Zlib::Inflate->new(-WindowBits => Compress::Raw::Zlib::WANT_GZIP());
+		die "inflate init
+" unless $i;
+		my $in = $gz;
+		$st = $i->inflate($in, $out);
+		die "inflate $st
+" unless $st == Compress::Raw::Zlib::Z_STREAM_END() || $st == Compress::Raw::Zlib::Z_OK();
+		1;
+	} or do {
+		$log->info("TRM: gzip i minnet feilet ($@), bruker /bin/gzip");
+		return undef;
+	};
+	return $out;
+}
+
+sub podcast_episodes {
+	my ($accId, $podUuid, $ok, $fail) = @_;
+	return $fail->('Ugyldig podkast-id') unless $podUuid && $podUuid =~ /^[0-9a-f-]+$/i;
+
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub {
+			my $raw = $_[0]->content;
+			if (defined $raw && substr($raw, 0, 2) eq "\x1f\x8b") {
+				# Pakk ut i minnet med Compress::Raw::Zlib (ikke Compress::Zlib, se Zlib-fella på Pi-en).
+				# Reserve: /bin/gzip med egen fil per kall.
+				my $out = _gunzip_mem($raw);
+				if (!defined $out) {
+					my ($tfh, $tmp) = eval {
+						tempfile('trm-pc-uz-XXXXXX', DIR => '/tmp', SUFFIX => '.gz', UNLINK => 0);
+					};
+					if ($tfh && $tmp) {
+						binmode($tfh);
+						print $tfh $raw;
+						close($tfh);
+						if (open(my $gz, '-|', '/bin/gzip', '-dc', $tmp)) {
+							local $/;
+							$out = <$gz>;
+							close($gz);
+						}
+						unlink($tmp);
+					}
+				}
+				$raw = $out if defined $out;
+			}
+			my $d = eval { from_json($raw) } || {};
+			my $p = $d->{podcast} || {};
+			my $ptitle = $p->{title} || 'Podkast';
+			my @eps;
+			for my $e (@{ $p->{episodes} || [] }) {
+				last if @eps >= 40;
+				my $ep = _parse_episode($e, $ptitle, $podUuid);
+				push @eps, $ep if $ep && $ep->{url};
+			}
+			# Flett inn brukerens lagrede posisjoner fra in_progress
+			fetch_tab($accId, 'in_progress', 0, sub {
+				my ($inprog) = @_;
+				my %pmap = map { $_->{uuid} => $_ } @$inprog;
+				for my $ep (@eps) {
+					if (my $m = $pmap{ $ep->{uuid} }) {
+						$ep->{pos}    = $m->{pos};
+						$ep->{status} = $m->{status};
+					}
+				}
+				$ok->({ title => $ptitle, uuid => $podUuid, episodes => \@eps });
+			}, sub {
+				$ok->({ title => $ptitle, uuid => $podUuid, episodes => \@eps });
+			});
+		},
+		sub { $fail->("Kunne ikke hente podkast: $_[1]") },
+		{ timeout => 14 },
+	)->get("https://podcast-api.pocketcasts.com/podcast/full/$podUuid", 'Accept-Encoding' => 'identity', 'User-Agent' => $UA);
+}
+
+# status: 2 = IN_PROGRESS, 3 = PLAYED
+sub update_progress {
+	my ($accId, $epUuid, $podUuid, $posSec, $status, $cb) = @_;
+	my $acc = get_account($accId) or return ($cb && $cb->(0));
+	my $aid = $acc->{id} || $accId || 'default';
+	$posSec = int($posSec || 0);
+	$status = int($status || 2);
+
+	# Oppdater hurtigminne lokalt
+	for my $t ('in_progress', 'up_next', 'new_releases') {
+		my $c = $listCache{"$aid:$t"} or next;
+		for my $ep (@{ $c->{items} || [] }) {
+			if ($ep->{uuid} eq $epUuid) {
+				$ep->{pos}    = $posSec;
+				$ep->{status} = $status;
+			}
+		}
+	}
+
+	my $body = to_json({
+		uuid     => $epUuid,
+		podcast  => $podUuid,
+		status   => $status,
+		position => "$posSec",
+	});
+
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub { $cb->(1) if $cb },
+		sub {
+			$log->warn("Pocket Casts synk feilet: $_[1]");
+			$cb->(0) if $cb;
+		},
+		{ timeout => 10 },
+	)->post(
+		'https://api.pocketcasts.com/sync/update_episode',
+		'Authorization'   => "Bearer $acc->{token}",
+		'Accept-Encoding' => 'identity',
+		'Content-Type'    => 'application/json',
+		'User-Agent'    => $UA,
+		$body,
+	);
+}
+
+1;

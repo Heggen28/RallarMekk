@@ -1,0 +1,51 @@
+PLUGIN_YRVAER
+	EN	RallarMekk Weather
+	NO	RallarMekk Vær
+
+PLUGIN_YRVAER_DESC
+	EN	Weather forecast from MET Norway for Squeezebox Touch
+	NO	Værvarsel fra MET Norway for Squeezebox Touch
+
+PLUGIN_YRVAER_PLACES
+	EN	Places
+	NO	Værsteder
+
+PLUGIN_YRVAER_PLACES_DESC
+	EN	Search by place name, postcode or country, choose a hit, then save. Example: Oslo, or 0150 Norway. Up to three places. Each Touch chooses which to show. Search data © OpenStreetMap contributors.
+	NO	Søk etter stedsnavn, postnummer eller land, velg et treff, og lagre. Eksempel: Oslo, eller 0150 Norge. Opptil tre steder. Hver Touch velger hvilke som vises. Søkedata © OpenStreetMap-bidragsytere.
+
+PLUGIN_YRVAER_PLACE
+	EN	Place name
+	NO	Stedsnavn
+
+PLUGIN_YRVAER_SEARCH
+	EN	Search
+	NO	Søk
+
+PLUGIN_YRVAER_REMOVE
+	EN	Remove
+	NO	Fjern
+
+PLUGIN_YRVAER_CHOSEN
+	EN	remember to save
+	NO	husk å lagre
+
+PLUGIN_YRVAER_SEARCHING
+	EN	Searching ...
+	NO	Søker ...
+
+PLUGIN_YRVAER_FAILED
+	EN	The search did not answer. Try again.
+	NO	Søket svarte ikke. Prøv igjen.
+
+PLUGIN_YRVAER_NOHITS
+	EN	No hits
+	NO	Ingen treff
+
+PLUGIN_YRVAER_MINUTES
+	EN	Minutes between updates
+	NO	Minutter mellom hver henting
+
+PLUGIN_YRVAER_MINUTES_DESC
+	EN	From 15 to 360 minutes.
+	NO	Fra 15 til 360 minutter.

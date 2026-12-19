@@ -1,0 +1,7 @@
+PLUGIN_TRMMOBILSERVER
+	NO	RallarMekk Mobilserver
+	EN	RallarMekk Mobile Server
+
+PLUGIN_TRMMOBILSERVER_DESC
+	NO	QR-paring, per-enhet SSH-tunnelbrukere (trmmob) og nøkkelsperring for RallarMekk Mobil og PC – helt adskilt fra Touch Hjemmeforbindelse.
+	EN	QR pairing, per-device SSH tunnel users (trmmob) and key revocation for RallarMekk Mobile and PC – isolated from Touch Home Connection.

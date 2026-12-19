@@ -1,0 +1,83 @@
+MINEFUNK_TITLE
+	EN	My features
+	NO	Mine funksjoner
+
+MINEFUNK_NRK
+	EN	NRK Radio (Live, Archive & Search)
+	NO	NRK Radio (Direkte, Arkiv & Søk)
+
+MINEFUNK_STORYTEL
+	EN	Storytel Audiobooks
+	NO	Storytel Lydbøker
+
+MINEFUNK_POCKET
+	EN	Pocket Casts Podcasts
+	NO	Pocket Casts Podkaster
+
+MINEFUNK_NP
+	EN	RallarMekk Now Playing & Book Scrubber
+	NO	RallarMekk Spiller nå & Bok-spoler
+
+MINEFUNK_ROON
+	EN	Roon Mode
+	NO	Roon-modus
+
+MINEFUNK_FLISER
+	EN	Favourite tiles and alarm clock tile
+	NO	Favorittfliser og vekkerklokkeflis
+
+MINEFUNK_ALARM
+	EN	Alarm clock
+	NO	Vekkerklokke
+
+MINEFUNK_TID
+	EN	Photo frame: time per photo
+	NO	Bilderamme: tid per bilde
+
+MINEFUNK_SKJERM
+	EN	Screensavers
+	NO	Skjermsparere
+
+MINEFUNK_VIS_YR
+	EN	Show weather now
+	NO	Vis været nå
+
+MINEFUNK_VIS_BILDER
+	EN	Show photo frame now
+	NO	Vis bilderammen nå
+
+MINEFUNK_FEIL
+	EN	Could not open this.
+	NO	Dette kunne ikke åpnes.
+
+MINEFUNK_NAVN
+	EN	RallarMekk
+	NO	RallarMekk
+
+MINEFUNK_NATT
+	EN	Night dimming
+	NO	Nattsenking
+
+MINEFUNK_STEDER
+	EN	Weather: places
+	NO	Vær: steder
+
+MINEFUNK_FJERN_TITTEL
+	EN	Remove RallarMekk?
+	NO	Fjerne RallarMekk?
+
+MINEFUNK_FJERN_TEKST
+	EN	The package has been removed in Applet Installer. Do you want to remove the tiles, weather, photo frame, alarm screen and night dimming as well?
+	NO	Pakken er fjernet i Applet-installasjon. Vil du også fjerne flisene, været, bilderammen, vekkerskjermen og nattsenkingen?
+
+MINEFUNK_FJERN_JA
+	EN	Yes, remove everything and restart
+	NO	Ja, fjern alt og start på nytt
+
+MINEFUNK_FJERN_NEI
+	EN	No, keep them
+	NO	Nei, behold dem
+
+MINEFUNK_FJERN_FEIL
+	EN	Could not remove everything.
+	NO	Kunne ikke fjerne alt.

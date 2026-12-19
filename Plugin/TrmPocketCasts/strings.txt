@@ -1,0 +1,11 @@
+PLUGIN_TRMPOCKETCASTS
+	EN	RallarMekk Pocket Casts
+	NO	RallarMekk Pocket Casts
+
+PLUGIN_TRMPOCKETCASTS_DESC
+	EN	Pocket Casts for Lyrion and Squeezebox Touch: Up Next, In Progress episodes, subscriptions and two-way progress sync per user account.
+	NO	Pocket Casts med Up Next, påbegynte episoder og toveis synk. Hver bruker logger inn med egen konto.
+
+PLUGIN_TRMPOCKETCASTS_APP
+	EN	Pocket Casts
+	NO	Pocket Casts

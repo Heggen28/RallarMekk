@@ -1,0 +1,20 @@
+
+TILEFAV_TITLE
+	EN	Favourite tiles
+	NO	Favorittfliser
+
+TILEFAV_SETTINGS
+	EN	Favourite tiles
+	NO	Favorittfliser
+
+TILEFAV_ALARM
+	EN	Alarm clock tile
+	NO	Vekkerklokkeflis
+
+TILEFAV_FASTE
+	EN	Fixed tiles (off = Lyrion favourites)
+	NO	Faste fliser (av = favoritter i Lyrion)
+
+TILEFAV_BARN
+	EN	Child mode (hold the house for five seconds)
+	NO	Barnemodus (hold huset i fem sekunder)

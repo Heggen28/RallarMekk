@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension>
+	<name>PLUGIN_TRMRETTIGHETER</name>
+	<module>Plugins::TrmRettigheter::Plugin</module>
+	<version>1.2.4</version>
+	<description>PLUGIN_TRMRETTIGHETER_DESC</description>
+	<creator>RallarMekk</creator>
+	<defaultState>enabled</defaultState>
+	<optionsURL>plugins/TrmRettigheter/settings/basic.html</optionsURL>
+	<type>2</type>
+	<targetApplication>
+		<id>SqueezeCenter</id>
+		<minVersion>8.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extension>

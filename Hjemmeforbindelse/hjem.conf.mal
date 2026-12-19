@@ -1,0 +1,9 @@
+# TRM Hjemmeforbindelse - oppsett per hjem (EKSEMPELMAL)
+LAN="192.0.2.10:<lan-ssh-port>"
+# Adresser utenfra, prøves i rekkefølge (DDNS-navn eller IP):
+UTE="lyrion.example.com:<wan-ssh-port>"
+BRUKER="touchtunnel"
+NAVN="LyrionServer"
+UUID="00000000-0000-0000-0000-000000000000"
+JSONPORT="9000"
+SERVERNOKKEL="ssh-ed25519 AAAA..."

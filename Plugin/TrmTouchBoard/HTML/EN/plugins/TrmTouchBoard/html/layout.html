@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RallarMekk – Layout for Touch-brett</title>
+<style>
+  /* Kveldsstue: Touch-en står i et mørkt rom og alt annet trer tilbake. Gul markering er den samme
+     som Touch-en bruker når en flis starter, så det du velger her ser ut som det Touch-en viser. */
+  :root {
+    --rom: #121826; --rom2: #0c111c; --flate: #1a2232; --flate2: #222c40; --linje: #2c3850;
+    --tekst: #e8ecf4; --dempet: #93a0b8; --svak: #5f6c84;
+    --gul: #ffc94d; --gul-svak: rgba(255, 201, 77, .14); --rod: #ff7a70; --gronn: #5fd39a; --bla: #7dd3fc;
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 15px/1.45 var(--font); color: var(--tekst); background: radial-gradient(120% 90% at 35% 25%, #1c263b 0%, var(--rom) 55%, var(--rom2) 100%) fixed; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--gul); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* ---------- toppen: hvilken Touch, og lagring ---------- */
+  .topp { display: flex; align-items: center; gap: 16px; padding: 12px 28px; border-bottom: 1px solid var(--linje); background: rgba(12, 17, 28, .78); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 20; flex-wrap: wrap; }
+  .topp h1 { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; }
+  .spillere { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .spillere button { background: transparent; border: 1px solid var(--linje); border-radius: 999px; padding: 6px 14px; color: var(--dempet); }
+  .spillere button:hover { color: var(--tekst); border-color: #46557a; }
+  .spillere button[aria-pressed="true"] { background: var(--tekst); color: var(--rom); border-color: var(--tekst); font-weight: 600; }
+  .status { font-size: 13px; color: var(--dempet); white-space: nowrap; }
+  .status.ulagret { color: var(--gul); }
+  .knapp { border: 1px solid var(--linje); background: var(--flate); border-radius: 10px; padding: 8px 14px; }
+  .knapp:hover:not(:disabled) { border-color: #4d5d82; }
+  .knapp:disabled { opacity: .4; cursor: default; }
+  .knapp.hoved { background: var(--gul); border-color: var(--gul); color: #1b1404; font-weight: 600; }
+  .demo { font-size: 12px; color: var(--gul); border: 1px dashed var(--gul); border-radius: 6px; padding: 2px 8px; }
+
+  /* ---------- arbeidsflaten ---------- */
+  .flate { display: grid; grid-template-columns: minmax(560px, 1fr) 410px; min-height: calc(100vh - 60px); }
+  @media (max-width: 1100px) { .flate { grid-template-columns: 1fr; } }
+
+  .scene { padding: 24px 76px 40px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  @media (max-width: 900px) { .scene { padding: 20px 16px 32px; } }
+  .bredde { width: 100%; max-width: 760px; }
+  .brettlinje { display: flex; align-items: flex-end; gap: 12px; }
+  .brettlinje .navn { font-size: 24px; font-weight: 600; line-height: 1.2; }
+  .brettlinje .navn small { display: block; font-size: 13px; font-weight: 400; color: var(--dempet); margin-top: 2px; }
+  .brettlinje .mellom { flex: 1; }
+  .varsler { display: grid; gap: 8px; }
+  .varsel { border: 1px solid rgba(255, 201, 77, .4); background: var(--gul-svak); color: #ffe3a1; border-radius: 10px; padding: 9px 14px; font-size: 14px; }
+
+  /* Touch-en: ramme, skjerm 480x272 */
+  .touch { position: relative; aspect-ratio: 480 / 272; padding: 2.6%; border-radius: 26px;
+           background: linear-gradient(160deg, #40454e 0%, #1d2026 42%, #121417 100%);
+           box-shadow: 0 34px 80px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .6); }
+  .skjerm { position: relative; width: 100%; height: 100%; background: #0b0d10; border-radius: 5px; overflow: hidden; display: flex; flex-direction: column; padding: 1.6% 1.6% 0; }
+  .rutenett { flex: 1; display: grid; gap: 2.4% 1.8%; min-height: 0; }
+  .rute { position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: 10px; outline: none; }
+  .rute .kort { flex: 1; min-height: 0; border-radius: 9px; background: #1a2030 center / cover no-repeat; box-shadow: 0 6px 14px rgba(0, 0, 0, .5); position: relative; transition: transform .12s, box-shadow .12s; }
+  .rute .etikett { height: 24%; display: flex; align-items: center; justify-content: center; font-size: clamp(10px, 1.35vw, 15px); font-weight: 600; color: #f2f4f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+  .rute[draggable="true"] { cursor: grab; }
+  .rute:hover .kort { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0, 0, 0, .6); }
+  .rute.valgt .kort, .rute:focus-visible .kort { outline: 3px solid var(--gul); outline-offset: 2px; }
+  .rute.tom .kort { background: transparent; border: 2px dashed #2d333d; box-shadow: none; display: grid; place-items: center; color: #3d4552; font-size: 30px; font-weight: 300; }
+  .rute.tom:hover .kort { border-color: #56607a; color: #8792a8; transform: none; }
+  .rute.tom.valgt .kort { border-color: var(--gul); color: var(--gul); outline: none; }
+  .rute.mal .kort { outline: 3px dashed var(--bla); outline-offset: 2px; }
+  .merke { position: absolute; right: 5%; bottom: 6%; width: 20%; max-width: 24px; }
+  .skjermbunn { height: 15%; display: flex; align-items: center; gap: 2%; padding: 0 0 1.2%; }
+  .skjermbunn i { display: block; height: 76%; border-radius: 4px; background: #262b33; }
+  .skjermbunn .hus { width: 10%; } .skjermbunn .tekst { flex: 1; background: none; color: #c4cad4; font-style: normal; font-size: clamp(10px, 1.3vw, 14px); display: flex; align-items: center; }
+  .skjermbunn .side-nr { width: 11%; background: #1f3657; color: #fff; font-style: normal; font-size: clamp(9px, 1.2vw, 13px); display: grid; place-items: center; }
+  .skjermbunn .vol { width: 10%; }
+  .pil { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--linje); background: var(--flate); display: grid; place-items: center; font-size: 20px; line-height: 1; }
+  .pil:disabled { opacity: .3; cursor: default; }
+  .pil.v { left: -60px; } .pil.h { right: -60px; }
+  @media (max-width: 900px) { .pil { display: none; } }
+
+  /* sidestripe: alle sidene i miniatyr, slipp en flis på en side for å flytte den dit */
+  .sider { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 8px; }
+  .side { flex: none; width: 136px; border: 1px solid var(--linje); border-radius: 10px; padding: 7px; background: rgba(26, 34, 50, .6); text-align: left; }
+  .side[aria-current="true"] { border-color: var(--tekst); }
+  .side.mal { border-color: var(--bla); background: rgba(125, 211, 252, .08); }
+  .side .mini { display: grid; gap: 3px; aspect-ratio: 480 / 230; }
+  .side .mini i { border-radius: 3px; background: #1f2633 center / cover no-repeat; }
+  .side span { display: block; font-size: 12px; color: var(--dempet); margin-top: 5px; }
+  .side.ny { display: grid; place-items: center; color: var(--dempet); border-style: dashed; font-size: 13px; text-align: center; }
+
+  .naa { display: flex; align-items: center; gap: 14px; color: var(--dempet); font-size: 14px; }
+  .naa img { width: 46px; height: 46px; border-radius: 6px; object-fit: cover; background: var(--flate); flex: none; }
+  .naa b { color: var(--tekst); font-weight: 600; }
+
+  /* ---------- høyre side: valgt flis og biblioteket ---------- */
+  .panel { border-left: 1px solid var(--linje); background: rgba(16, 22, 34, .78); display: flex; flex-direction: column; min-height: 0; height: calc(100vh - 60px); position: sticky; top: 60px; }
+  @media (max-width: 1100px) { .panel { position: static; height: auto; border-left: 0; border-top: 1px solid var(--linje); } }
+  .detalj { border-bottom: 1px solid var(--linje); padding: 18px 20px; display: grid; grid-template-columns: 104px 1fr; gap: 6px 14px; align-items: start; }
+  .detalj .stor { grid-row: span 3; width: 104px; aspect-ratio: 112 / 78; border-radius: 9px; background: var(--flate2) center / cover no-repeat; box-shadow: 0 6px 14px rgba(0, 0, 0, .45); position: relative; }
+  .detalj h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .detalj p { margin: 0; color: var(--dempet); font-size: 13px; }
+  .detalj input[type=text] { width: 100%; background: var(--rom2); border: 1px solid var(--linje); border-radius: 8px; padding: 7px 10px; }
+  .detalj .handling { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .detalj .handling .knapp { padding: 6px 12px; font-size: 14px; }
+  .detalj .handling .fjern { color: var(--rod); margin-left: auto; }
+  .detalj.tomt { display: block; color: var(--dempet); font-size: 14px; }
+  .detalj.tomt b { color: var(--tekst); font-weight: 600; display: block; margin-bottom: 2px; }
+
+  .bibliotek { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .sok { padding: 16px 20px 10px; }
+  .sok input { width: 100%; background: var(--rom2); border: 1px solid var(--linje); border-radius: 12px; padding: 10px 14px; font-size: 15px; }
+  .sok input::placeholder { color: var(--svak); }
+  .filtre { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 8px; }
+  .filtre button { border: 1px solid var(--linje); background: transparent; border-radius: 999px; padding: 4px 11px; font-size: 13px; color: var(--dempet); }
+  .filtre button[aria-pressed="true"] { background: var(--flate2); color: var(--tekst); border-color: #4d5d82; }
+  .liste { flex: 1; overflow: auto; padding: 0 20px 24px; }
+  .gruppe { margin-top: 16px; }
+  .gruppe h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dempet); }
+  .fliser { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 10px; }
+  .bfl { background: none; border: 0; padding: 0; text-align: center; cursor: grab; min-width: 0; }
+  .bfl .kort { aspect-ratio: 112 / 78; border-radius: 9px; background: var(--flate2) center / cover no-repeat; box-shadow: 0 4px 10px rgba(0, 0, 0, .45); position: relative; transition: transform .12s; }
+  .bfl:hover .kort { transform: translateY(-2px); }
+  .bfl span { display: block; font-size: 12px; color: var(--tekst); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bfl small { display: block; font-size: 11px; color: var(--svak); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bfl.paa .kort::after { content: "✓"; position: absolute; left: 6px; top: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--gronn); color: #062014; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .tom-liste { color: var(--dempet); font-size: 14px; padding: 18px 0 6px; }
+  .nrksok { margin-top: 14px; width: 100%; }
+
+  /* brettinnstillinger */
+  dialog { border: 1px solid var(--linje); border-radius: 16px; background: var(--flate); color: var(--tekst); padding: 0; width: min(580px, 94vw); box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+  dialog::backdrop { background: rgba(6, 9, 15, .62); }
+  .skuff { padding: 22px 24px; display: grid; gap: 18px; }
+  .skuff h2 { margin: 0; font-size: 18px; }
+  .skuff .rad { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 12px; font-size: 14px; }
+  .skuff select { width: 100%; background: var(--rom2); border: 1px solid var(--linje); border-radius: 8px; padding: 6px 8px; }
+  .maler { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .maler button { border: 1px solid var(--linje); background: var(--rom2); border-radius: 10px; padding: 10px 8px; text-align: left; }
+  .maler button b { display: block; font-size: 14px; }
+  .maler button span { font-size: 12px; color: var(--dempet); }
+  .maler button[aria-pressed="true"] { border-color: var(--gul); }
+  .seg { display: inline-flex; border: 1px solid var(--linje); border-radius: 9px; overflow: hidden; justify-self: start; }
+  .seg button { border: 0; background: transparent; padding: 6px 14px; }
+  .seg button[aria-pressed="true"] { background: var(--tekst); color: var(--rom); font-weight: 600; }
+  .skuff .bunn { display: flex; justify-content: flex-end; gap: 8px; }
+  .hint { font-size: 12px; color: var(--svak); }
+
+  .melding { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 20px); background: var(--tekst); color: var(--rom); padding: 10px 18px; border-radius: 12px; font-size: 14px; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 50; }
+  .melding.vis { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<header class="topp">
+  <h1>Touch-brett</h1>
+  <nav class="spillere" id="spillere" aria-label="Velg Touch"></nav>
+  <span class="demo" id="demoTag" hidden>Eksempeldata</span>
+  <span class="status" id="status">Henter …</span>
+  <button class="knapp" id="angreKnapp" onclick="angre()" title="Angre (Ctrl+Z)" disabled>Angre</button>
+  <button class="knapp" id="gjorKnapp" onclick="gjorOm()" title="Gjør om (Ctrl+Y)" disabled>Gjør om</button>
+  <button class="knapp hoved" id="lagreKnapp" onclick="lagre()" disabled>Lagre på Touch-en</button>
+</header>
+
+<main class="flate">
+  <section class="scene" aria-label="Touch-skjermen">
+    <div class="bredde brettlinje">
+      <div class="navn" id="brettNavn"></div>
+      <span class="mellom"></span>
+      <button class="knapp" onclick="aapneSkuff()">Brettinnstillinger</button>
+    </div>
+    <div class="bredde varsler" id="varsler"></div>
+    <div class="bredde touch">
+      <button class="pil v" id="pilV" onclick="blaSide(-1)" aria-label="Forrige side">‹</button>
+      <div class="skjerm">
+        <div class="rutenett" id="rutenett"></div>
+        <div class="skjermbunn" aria-hidden="true"><i class="hus"></i><i class="tekst">Trykk på en flis for lyd eller app</i><i class="side-nr" id="sideNr"></i><i class="vol"></i><i class="vol"></i></div>
+      </div>
+      <button class="pil h" id="pilH" onclick="blaSide(1)" aria-label="Neste side">›</button>
+    </div>
+    <div class="bredde sider" id="sider" aria-label="Alle sidene"></div>
+    <div class="bredde naa" id="naa" hidden></div>
+  </section>
+
+  <aside class="panel">
+    <section class="detalj tomt" id="detalj" aria-live="polite"></section>
+    <section class="bibliotek" aria-label="Fliser du kan legge til">
+      <div class="sok"><input type="search" id="sok" placeholder="Finn kanal, spilleliste, bok eller app" oninput="SOK=this.value;tegnBibliotek()"></div>
+      <div class="filtre" id="filtre"></div>
+      <div class="liste" id="liste"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="skuff"><form method="dialog" class="skuff" id="skuffInnhold"></form></dialog>
+<dialog id="kopiDlg"><form method="dialog" class="skuff" id="kopiInnhold" onsubmit="return false"></form></dialog>
+<div class="melding" id="melding" role="status"></div>
+
+<script>
+// ============================================================ grunnlag
+const RUTENETT = { '4x2': [4, 2], '3x2': [3, 2], '2x2': [2, 2] };
+const MALER = [['standard', 'Standard', 'Alt, flere sider'], ['familie', 'Familie', 'Det viktigste'], ['barn', 'Barn', '8 låste fliser'], ['enkel', 'Enkel XL', 'Store fliser']];
+const TYPENAVN = { app: 'App på Touch-en', resume_st: 'Fortsetter siste lydbok', resume_pc: 'Fortsetter siste podkast', nrk_live: 'NRK direkte', nrk_pod: 'NRK-podkast, nyeste episode', st_book: 'Lydbok fra Storytel', lms_fav: 'Lyrion-favoritt', lms_app: 'Åpner appen i Touch-ens meny' };
+const APPER = [['nrk', 'NRK Radio', 'Hele NRK-appen'], ['storytel', 'Storytel', 'Bokhylla'], ['pocket', 'Pocket Casts', 'Podkastene dine'], ['horespill', 'NRK Hørespill', 'Hørespill og arkiv'], ['roon', 'Roon', 'Bytt til Roon'], ['sleep', 'Sovetimer', '15 til 60 minutter'], ['alarm', 'Vekkerklokke', 'Alarmene på Touch-en']];
+const IMG_KINDS = ['resume_st', 'st_book', 'resume_pc'];
+
+let DEMO = /[?&]demo=1/.test(location.search);
+let STATE = {}, MAC = null, BRETT = null, LAGRET = '', SIDE = 0, VALGT = null;
+let HIST = [], FRAM = [];
+let BOKER = [], FAVS = [], FAVMAPPER = [], LAPPER = [], NRKSOK = [], LOGOS = new Set();
+let SOK = '', FILTER = 'alle', DRA = null;
+
+async function rpc(spiller, cmd) {
+  if (DEMO) return demoRpc(cmd);
+  const r = await fetch('/jsonrpc.js', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: 1, method: 'slim.request', params: [spiller, cmd] }) });
+  return (await r.json()).result || {};
+}
+
+async function last() {
+  try { STATE = await rpc('', ['trm', 'admin_state']); if (!STATE.players) throw 0; } catch (e) { DEMO = true; STATE = await rpc('', ['trm', 'admin_state']); }
+  document.getElementById('demoTag').hidden = !DEMO;
+  try { LOGOS = new Set(await (await fetch('logos/logos.json')).json()); } catch (e) { LOGOS = new Set(); }
+  FAVS = []; FAVMAPPER = [];
+  try {
+    const topp = (await rpc('', ['favorites', 'items', 0, 200, 'want_url:1'])).loop_loop || [];
+    FAVS = topp.filter(f => +f.isaudio === 1);
+    for (const m of topp.filter(f => +f.hasitems === 1 && +f.isaudio !== 1)) {
+      const inn = ((await rpc('', ['favorites', 'items', 0, 200, 'item_id:' + m.id, 'want_url:1'])).loop_loop || []).filter(f => +f.isaudio === 1);
+      if (inn.length) FAVMAPPER.push({ navn: m.name, inn });
+    }
+  } catch (e) {}
+  try { BOKER = (await rpc('', ['trm', 'st_books'])).books_loop || []; } catch (e) { BOKER = []; }
+  try { LAPPER = (await rpc('', ['apps', 0, 200])).appss_loop || []; } catch (e) { LAPPER = []; }
+  const touch = touchListe();
+  velgTouch((touch.find(p => (STATE.boards || {})[p.mac]) || touch[0] || {}).mac, true);
+  setInterval(naaSpilles, 10000);
+}
+
+const touchListe = () => (STATE.players || []).filter(p => +p.is_touch === 1);
+const perSide = () => { const g = RUTENETT[BRETT.grid] || RUTENETT['4x2']; return g[0] * g[1]; };
+const antallSider = () => Math.max(1, Math.ceil(BRETT.tiles.length / perSide()));
+const ulagret = () => BRETT && JSON.stringify(BRETT) !== LAGRET;
+const kopi = o => JSON.parse(JSON.stringify(o));
+
+function velgTouch(mac, forste) {
+  if (!forste && ulagret() && !confirm('Endringene på dette brettet er ikke lagret. Bytte Touch likevel?')) return;
+  MAC = mac;
+  BRETT = kopi((STATE.boards || {})[mac] || STATE.default_board || { tiles: [] });
+  BRETT.tiles = BRETT.tiles || [];
+  LAGRET = JSON.stringify(BRETT); HIST = []; FRAM = []; SIDE = 0; VALGT = null;
+  tegnAlt(); naaSpilles();
+}
+
+// Alle endringer går gjennom endre(), så de kan angres
+function endre(fn, tekst) {
+  HIST.push(JSON.stringify(BRETT)); if (HIST.length > 100) HIST.shift(); FRAM = [];
+  fn(); if (tekst) melding(tekst); tegnAlt();
+}
+function angre() { if (!HIST.length) return; FRAM.push(JSON.stringify(BRETT)); BRETT = JSON.parse(HIST.pop()); VALGT = null; tegnAlt(); melding('Angret'); }
+function gjorOm() { if (!FRAM.length) return; HIST.push(JSON.stringify(BRETT)); BRETT = JSON.parse(FRAM.pop()); VALGT = null; tegnAlt(); melding('Gjort om'); }
+
+// ============================================================ slik ser en flis ut (samme regler som Touch-en)
+function slug(s) { return String(s || '').toLowerCase().replace(/\+/g, 'pluss').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
+function imgUrl(u) { if (!u) return ''; if (/^https?:/.test(u)) return '/imageproxy/' + encodeURIComponent(u) + '/image_200x200_p.png'; return u.startsWith('/') ? u : '/' + u; }
+function logoUrl(l) { return 'logos/' + l + '.png'; }
+// Samme forkorting som Touch-en: undertittel tas bort («Bok: undertittel», «Program - del 3»)
+function kortNavn(n) { let s = String(n || ''); for (const k of [': ', ' - ', ' – ', ' | ', ' (']) { const i = s.indexOf(k, 3); if (i > 0) s = s.slice(0, i); } return s; }
+function egetOmslag(t) { return !!t.image && /^(spotify|tidal):/.test(String(t.url || '')); }
+function kortFor(t) {
+  if (t.kind === 'app' && t.ref === 'alarm') return logoUrl('_vekkerklokke');
+  const eget = [slug(t.name), slug(t.ref)].find(x => x && LOGOS.has(x));
+  const bilde = t.image && !/favorites\.png$|cover\.png$/.test(t.image) ? imgUrl(t.image) : '';
+  if (bilde && (IMG_KINDS.includes(t.kind) || egetOmslag(t))) return bilde;
+  if (eget) return logoUrl(eget);
+  if (bilde) return bilde;
+  return LOGOS.has('_k_' + t.kind) ? logoUrl('_k_' + t.kind) : '';
+}
+function merkeFor(t) {
+  const u = String(t.url || ''), eget = [slug(t.name), slug(t.ref)].some(x => x && LOGOS.has(x));
+  const omslag = t.image && IMG_KINDS.includes(t.kind);
+  if (eget && !egetOmslag(t) && !omslag) return '';
+  const m = omslag && t.kind === 'resume_pc' ? '_merke_pocketcasts' : omslag ? '_merke_storytel' : /^spotify:/.test(u) ? '_merke_spotify' : /^tidal:/.test(u) ? '_merke_tidal' : /^radioparadise:/.test(u) ? '_merke_radioparadise' : '';
+  return m && LOGOS.has(m) ? `<img class="merke" src="${logoUrl(m)}" alt="">` : '';
+}
+const bg = t => { const k = kortFor(t); return k ? `background-image:url('${esc(k)}')` : ''; };
+function beskriv(t) {
+  const u = String(t.url || '');
+  if (t.kind === 'lms_fav') return /^spotify:/.test(u) ? 'Spotify' : /^tidal:/.test(u) ? 'TIDAL' : /^radioparadise:/.test(u) ? 'Radio Paradise' : /^file:/.test(u) ? 'Lydfil på serveren' : 'Lyrion-favoritt';
+  if (t.kind === 'nrk_pod' && String(t.ref || '').startsWith('serie:')) return 'NRK-serie, nyeste episode';
+  return TYPENAVN[t.kind] || t.kind;
+}
+
+// ============================================================ tegning
+function tegnAlt() { tegnTopp(); tegnScene(); tegnDetalj(); tegnBibliotek(); }
+
+function tegnTopp() {
+  document.getElementById('spillere').innerHTML = touchListe().map(p =>
+    `<button aria-pressed="${p.mac === MAC}" onclick="velgTouch('${p.mac}')">${esc(String(p.name).replace(/^Touch\s+/, ''))}</button>`).join('')
+    || '<span class="status">Fant ingen Squeezebox Touch i Lyrion.</span>';
+  const s = document.getElementById('status');
+  s.textContent = ulagret() ? 'Ikke lagret' : 'Lagret'; s.className = 'status' + (ulagret() ? ' ulagret' : '');
+  document.getElementById('lagreKnapp').disabled = !ulagret();
+  document.getElementById('angreKnapp').disabled = !HIST.length;
+  document.getElementById('gjorKnapp').disabled = !FRAM.length;
+}
+
+function tegnScene() {
+  const p = touchListe().find(x => x.mac === MAC) || {};
+  const mal = MALER.find(m => m[0] === BRETT.profile);
+  document.getElementById('brettNavn').innerHTML = `${esc(p.name || 'Touch')}<small>${esc(mal ? mal[1] : 'Eget brett')}, ${(BRETT.grid || '4x2').replace('x', ' × ')} per side, ${BRETT.tiles.length} fliser${+BRETT.lock_menu === 1 ? ', menyen er låst' : ''}</small>`;
+  const v = [];
+  if (BRETT.profile === 'barn' && (BRETT.grid || '4x2') !== '4x2') v.push('Barneprofilen skal ha 4 × 2 fliser. Endre det under Brettinnstillinger.');
+  if (BRETT.profile === 'barn' && BRETT.tiles.length > 8) v.push('Barneprofilen har mer enn 8 fliser. Barna ser bare de 8 første.');
+  // Touch-en skjuler Pocket Casts-fliser når brettet ikke har konto (TileFavorites _flisTillatt)
+  const pcFliser = BRETT.tiles.filter(t => t.kind === 'resume_pc' || (t.kind === 'app' && t.ref === 'pocket'));
+  if (pcFliser.length && !BRETT.pocket_acc) v.push(`${pcFliser.length === 1 ? 'Pocket Casts-flisa' : pcFliser.length + ' Pocket Casts-fliser'} (${pcFliser.map(t => '«' + (t.name || 'Pocket Casts') + '»').join(', ')}) vises ikke på Touch-en fordi brettet ikke har en Pocket Casts-konto. Velg konto under Brettinnstillinger, eller fjern flisene.`);
+  document.getElementById('varsler').innerHTML = v.map(x => `<div class="varsel">${esc(x)}</div>`).join('');
+
+  const [k, r] = RUTENETT[BRETT.grid] || RUTENETT['4x2'];
+  const g = document.getElementById('rutenett');
+  g.style.gridTemplateColumns = `repeat(${k}, 1fr)`; g.style.gridTemplateRows = `repeat(${r}, 1fr)`;
+  if (SIDE > antallSider()) SIDE = antallSider();
+  const start = SIDE * perSide();
+  let html = '';
+  for (let i = start; i < start + perSide(); i++) {
+    const t = BRETT.tiles[i];
+    const slipp = `ondragover="overRute(event)" ondragleave="this.classList.remove('mal')" ondrop="slippRute(event,${i})"`;
+    html += t
+      ? `<div class="rute ${VALGT === i ? 'valgt' : ''}" draggable="true" tabindex="0" role="button" aria-label="${esc(t.name)}"
+           onclick="velg(${i})" onkeydown="if(event.key==='Enter')velg(${i})" ondragstart="DRA={fra:${i}};event.dataTransfer.setData('text/plain','');event.dataTransfer.effectAllowed='move'" ${slipp}>
+           <div class="kort" style="${bg(t)}">${merkeFor(t)}</div><div class="etikett">${esc(kortNavn(t.name))}</div></div>`
+      : `<div class="rute tom ${VALGT === i ? 'valgt' : ''}" tabindex="0" role="button" aria-label="Tom plass" onclick="velg(${i})" onkeydown="if(event.key==='Enter')velg(${i})" ${slipp}><div class="kort">+</div><div class="etikett"></div></div>`;
+  }
+  g.innerHTML = html;
+  const n = antallSider(), visSider = Math.max(n, SIDE + 1);
+  document.getElementById('sideNr').textContent = visSider > 1 ? `${SIDE + 1}/${visSider}` : '';
+  document.getElementById('pilV').disabled = SIDE === 0;
+  document.getElementById('pilH').disabled = SIDE >= n;
+
+  const per = perSide();
+  let sider = '';
+  for (let s = 0; s < visSider; s++) {
+    const mini = Array.from({ length: per }, (_, j) => { const t = BRETT.tiles[s * per + j]; return `<i style="${t ? bg(t) : ''}"></i>`; }).join('');
+    sider += `<button class="side" aria-current="${s === SIDE}" onclick="gaTilSide(${s})" ondragover="event.preventDefault();this.classList.add('mal')" ondragleave="this.classList.remove('mal')" ondrop="slippSide(event,${s})">
+      <div class="mini" style="grid-template-columns:repeat(${k},1fr)">${mini}</div><span>Side ${s + 1}</span></button>`;
+  }
+  if (visSider === n) sider += `<button class="side ny" onclick="gaTilSide(${n})" ondragover="event.preventDefault();this.classList.add('mal')" ondragleave="this.classList.remove('mal')" ondrop="slippSide(event,${n})">Ny side<br>(slipp en flis her)</button>`;
+  document.getElementById('sider').innerHTML = sider;
+}
+
+function tegnDetalj() {
+  const el = document.getElementById('detalj');
+  const t = VALGT !== null ? BRETT.tiles[VALGT] : null;
+  if (!t) {
+    el.className = 'detalj tomt';
+    el.innerHTML = VALGT !== null
+      ? '<b>Tom plass valgt</b>Klikk en flis i listen under, så havner den her.'
+      : '<b>Dra fliser fra listen inn på skjermen</b>Eller klikk en flis i listen for å legge den bakerst. Klikk en flis på skjermen for å gi den nytt navn, flytte den eller fjerne den.';
+    return;
+  }
+  el.className = 'detalj';
+  const n = antallSider();
+  const valg = Array.from({ length: n + 1 }, (_, s) => `<option value="${s}" ${Math.floor(VALGT / perSide()) === s ? 'selected' : ''}>${s < n ? 'Side ' + (s + 1) : 'Ny side'}</option>`).join('');
+  el.innerHTML = `<div class="stor" style="${bg(t)}">${merkeFor(t)}</div>
+    <h2>${esc(t.name || '')}</h2>
+    <p>${esc(beskriv(t))}</p>
+    <input type="text" value="${esc(t.name || '')}" aria-label="Navn på flisa" onchange="const v=this.value;endre(()=>{BRETT.tiles[VALGT].name=v},'Navnet er endret')">
+    <div class="handling">
+      <button class="knapp" onclick="flytt(-1)" ${VALGT === 0 ? 'disabled' : ''} title="Flytt mot venstre (pil venstre)" aria-label="Flytt mot venstre">◀</button>
+      <button class="knapp" onclick="flytt(1)" ${VALGT >= BRETT.tiles.length - 1 ? 'disabled' : ''} title="Flytt mot høyre (pil høyre)" aria-label="Flytt mot høyre">▶</button>
+      <select class="knapp" aria-label="Flytt til side" onchange="tilSide(+this.value)">${valg}</select>
+      <button class="knapp" onclick="dupliser()">Lag en kopi</button>
+      <button class="knapp fjern" onclick="fjern()" title="Fjern (Delete)">Fjern</button>
+    </div>`;
+}
+
+// ---------- biblioteket: alt du kan legge til, med ett søk på tvers av alt
+function bibliotek() {
+  const svc = STATE.services || { nrk: 1, storytel: 1, pocket: 1 };
+  const g = [];
+  const legg = (id, tittel, elementer) => { if (elementer.length) g.push({ id, tittel, elementer }); };
+  legg('apper', 'Apper på Touch-en', APPER.filter(a => (a[0] !== 'storytel' || svc.storytel) && (a[0] !== 'pocket' || svc.pocket) && (!['nrk', 'horespill'].includes(a[0]) || svc.nrk))
+    .map(a => ({ t: { kind: 'app', ref: a[0], name: a[1] }, sub: a[2] })));
+  legg('apper', 'Fortsett der du slapp', [svc.storytel && { t: { kind: 'resume_st', name: 'Fortsett lydbok' }, sub: 'Storytel' }, svc.pocket && { t: { kind: 'resume_pc', name: 'Fortsett podkast' }, sub: 'Pocket Casts' }].filter(Boolean));
+  if (svc.nrk) {
+    legg('nrk', 'Funnet i NRK', NRKSOK.map(h => ({ t: { kind: 'nrk_pod', ref: (h.kind === 'series' ? 'serie:' : '') + h.id, name: h.title }, sub: h.kind === 'series' ? 'Serie' : 'Podkast' })));
+    legg('nrk', 'Mine NRK-favoritter', (STATE.nrk_favorites || []).map(f => ({ t: { kind: f.kind, ref: f.ref, name: f.name }, sub: f.kind === 'nrk_live' ? 'Kanal' : 'Podkast eller serie' })));
+    legg('nrk', 'NRK-kanaler', (STATE.nrk_channels || []).map(c => ({ t: { kind: 'nrk_live', ref: c.id, name: c.name }, sub: 'Direkte' })));
+  }
+  const fav = f => ({ t: { kind: 'lms_fav', url: f.url, name: f.name, image: f.image }, sub: beskriv({ kind: 'lms_fav', url: f.url }) });
+  legg('fav', 'Lyrion-favoritter', FAVS.map(fav));
+  FAVMAPPER.forEach(m => legg('fav', 'Favoritter i mappen «' + m.navn + '»', m.inn.map(fav)));
+  legg('lapper', 'Apper i Lyrion', LAPPER.map(a => ({ t: { kind: 'lms_app', ref: a.cmd, name: a.name, image: a.icon }, sub: 'Åpner appen på Touch-en' })));
+  if (svc.storytel) legg('boker', 'Lydbøker i bokhylla', BOKER.map(b => ({ t: { kind: 'st_book', ref: String(b.id), name: b.title, image: b.image }, sub: b.author })));
+  return g;
+}
+
+const FILTRE = [['alle', 'Alt'], ['apper', 'Apper og fortsett'], ['nrk', 'NRK'], ['fav', 'Favoritter og Spotify'], ['lapper', 'Lyrion-apper'], ['boker', 'Lydbøker']];
+let BIB = [];
+// Filterknapper for tjenester serveren ikke har, skjules
+function synligeFiltre() {
+  const svc = STATE.services || { nrk: 1, storytel: 1, pocket: 1 };
+  return FILTRE.filter(f => (f[0] !== 'boker' || svc.storytel) && (f[0] !== 'nrk' || svc.nrk));
+}
+function tegnBibliotek() {
+  const filtre = synligeFiltre();
+  if (!filtre.some(f => f[0] === FILTER)) FILTER = 'alle';
+  document.getElementById('filtre').innerHTML = filtre.map(f => `<button aria-pressed="${FILTER === f[0]}" onclick="FILTER='${f[0]}';tegnBibliotek()">${f[1]}</button>`).join('');
+  const q = SOK.trim().toLowerCase();
+  const paaBrettet = new Set(BRETT.tiles.map(t => t.kind + '|' + (t.ref || t.url || t.name)));
+  BIB = [];
+  let html = '';
+  for (const gr of bibliotek()) {
+    if (FILTER !== 'alle' && gr.id !== FILTER) continue;
+    const el = gr.elementer.filter(e => !q || (e.t.name + ' ' + (e.sub || '')).toLowerCase().includes(q));
+    if (!el.length) continue;
+    html += `<div class="gruppe"><h3>${esc(gr.tittel)}</h3><div class="fliser">` + el.map(e => {
+      const n = BIB.push(e.t) - 1, paa = paaBrettet.has(e.t.kind + '|' + (e.t.ref || e.t.url || e.t.name));
+      return `<button class="bfl ${paa ? 'paa' : ''}" draggable="true" title="${paa ? 'Ligger allerede på brettet. Klikk for å legge til en til.' : 'Dra inn på skjermen, eller klikk for å legge til'}"
+        onclick="leggTil(BIB[${n}])" ondragstart="DRA={ny:BIB[${n}]};event.dataTransfer.setData('text/plain','');event.dataTransfer.effectAllowed='copy'">
+        <div class="kort" style="${bg(e.t)}">${merkeFor(e.t)}</div><span>${esc(e.t.name)}</span><small>${esc(e.sub || '')}</small></button>`;
+    }).join('') + '</div></div>';
+  }
+  if (!html) html = `<p class="tom-liste">Fant ingenting som heter «${esc(SOK.trim())}» her.</p>`;
+  if (q.length >= 3 && (FILTER === 'alle' || FILTER === 'nrk') && (STATE.services || {}).nrk !== 0)
+    html += `<button class="knapp nrksok" onclick="sokNrk()">Søk etter «${esc(SOK.trim())}» i NRK sine podkaster og serier</button>`;
+  document.getElementById('liste').innerHTML = html;
+}
+
+async function sokNrk() {
+  melding('Søker i NRK …');
+  try { NRKSOK = ((await rpc('', ['trm', 'nrk_search', 'q:' + SOK.trim()])).hits_loop || []).filter(h => h.kind === 'podcast' || h.kind === 'series'); }
+  catch (e) { NRKSOK = []; }
+  FILTER = 'nrk'; SOK = ''; document.getElementById('sok').value = '';
+  melding(NRKSOK.length ? `Fant ${NRKSOK.length} i NRK. De ligger øverst under NRK.` : 'Fant ingen podkast eller serie i NRK');
+  tegnBibliotek();
+}
+
+// ============================================================ handlinger
+function velg(i) { VALGT = VALGT === i ? null : i; tegnScene(); tegnDetalj(); }
+function gaTilSide(s) { SIDE = Math.max(0, Math.min(s, antallSider())); VALGT = null; tegnScene(); tegnDetalj(); }
+function blaSide(d) { gaTilSide(SIDE + d); }
+const sideFor = i => Math.floor(i / perSide());
+
+function leggTil(t, paa) {
+  let i = paa !== undefined ? paa : (VALGT !== null && !BRETT.tiles[VALGT] ? VALGT : BRETT.tiles.length);
+  i = Math.min(i, BRETT.tiles.length);
+  endre(() => { BRETT.tiles.splice(i, 0, kopi(t)); VALGT = i; SIDE = sideFor(i); }, `La til «${t.name}»`);
+}
+function flytt(d) { const j = VALGT + d; if (VALGT === null || j < 0 || j >= BRETT.tiles.length) return;
+  endre(() => { [BRETT.tiles[VALGT], BRETT.tiles[j]] = [BRETT.tiles[j], BRETT.tiles[VALGT]]; VALGT = j; SIDE = sideFor(j); }); }
+function tilSide(s) { const t = BRETT.tiles[VALGT];
+  endre(() => { BRETT.tiles.splice(VALGT, 1); const i = Math.min(s * perSide(), BRETT.tiles.length); BRETT.tiles.splice(i, 0, t); VALGT = i; SIDE = sideFor(i); }, `Flyttet til side ${s + 1}`); }
+function dupliser() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT + 1, 0, kopi(t)); VALGT++; SIDE = sideFor(VALGT); }, 'Laget en kopi'); }
+function fjern() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT, 1); VALGT = null; }, `Fjernet «${t.name}». Ctrl+Z angrer.`); }
+
+function overRute(e) { e.preventDefault(); e.currentTarget.classList.add('mal'); }
+function slippRute(e, i) {
+  e.preventDefault(); e.currentTarget.classList.remove('mal');
+  const d = DRA; DRA = null; if (!d) return;
+  if (d.ny) return leggTil(d.ny, i);
+  if (d.fra === i) return;
+  endre(() => {
+    if (i >= BRETT.tiles.length) { const t = BRETT.tiles.splice(d.fra, 1)[0]; BRETT.tiles.push(t); VALGT = BRETT.tiles.length - 1; }
+    else { [BRETT.tiles[d.fra], BRETT.tiles[i]] = [BRETT.tiles[i], BRETT.tiles[d.fra]]; VALGT = i; }
+  });
+}
+function slippSide(e, s) {
+  e.preventDefault(); e.currentTarget.classList.remove('mal');
+  const d = DRA; DRA = null; if (!d) return;
+  if (d.ny) return leggTil(d.ny, Math.min((s + 1) * perSide() - 1, BRETT.tiles.length));
+  VALGT = d.fra; tilSide(s);
+}
+
+// ---------- brettinnstillinger
+function aapneSkuff() {
+  const pc = STATE.pocketcasts_accounts || [];
+  const andre = touchListe().filter(p => p.mac !== MAC && (STATE.boards || {})[p.mac]);
+  document.getElementById('skuffInnhold').innerHTML = `
+    <h2>Brettinnstillinger</h2>
+    <div><div class="hint" style="margin-bottom:6px">Start fra en mal. Flisene byttes ut, men Ctrl+Z angrer.</div>
+      <div class="maler">${MALER.map(m => `<button type="button" aria-pressed="${BRETT.profile === m[0]}" onclick="brukMal('${m[0]}')"><b>${m[1]}</b><span>${m[2]}</span></button>`).join('')}</div></div>
+    ${andre.length ? `<label class="rad">Kopier brettet fra<select onchange="if(this.value)kopierFra(this.value)"><option value="">Velg en Touch</option>${andre.map(p => `<option value="${p.mac}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+    <div class="rad"><span>Til andre Touch-er</span><button type="button" class="knapp" onclick="aapneKopi()">Kopier et brett til flere Touch-er …</button></div>
+    <div class="rad"><span>Fliser per side</span><span class="seg">${Object.keys(RUTENETT).map(g => `<button type="button" aria-pressed="${(BRETT.grid || '4x2') === g}" onclick="settBrett('grid','${g}')">${g.replace('x', ' × ')}</button>`).join('')}</span></div>
+    <label class="rad">Høyeste volum<span style="display:flex;gap:10px;align-items:center"><input type="range" min="20" max="100" step="5" value="${BRETT.max_vol || 100}" oninput="this.nextElementSibling.textContent=this.value+' %'" onchange="settBrett('max_vol',+this.value)" style="flex:1"><span>${BRETT.max_vol || 100} %</span></span></label>
+    <label class="rad">Lås menyen<span><input type="checkbox" ${+BRETT.lock_menu === 1 ? 'checked' : ''} onchange="settBrett('lock_menu',this.checked?1:0)"> Hold huset inne i 5 sekunder for å komme inn</span></label>
+    <label class="rad">Pocket Casts-konto<select onchange="settBrett('pocket_acc',this.value)"><option value="">Ingen</option>${pc.map(a => `<option value="${esc(a.id)}" ${a.id === BRETT.pocket_acc ? 'selected' : ''}>${esc(a.label || a.id)}</option>`).join('')}</select></label>
+    <div class="hint">${(STATE.services || {}).storytel ? 'Storytel-kontoen er felles for alle. ' : ''} Innlogging gjøres under Innstillinger, Avansert i Lyrion.</div>
+    <div class="bunn"><button class="knapp hoved" value="ok">Ferdig</button></div>`;
+  const d = document.getElementById('skuff'); if (!d.open) d.showModal();
+}
+function settBrett(k, v) { endre(() => { BRETT[k] = v; }); aapneSkuff(); }
+async function brukMal(p) {
+  const ny = DEMO ? kopi(DEMO_MALER[p]) : (await rpc('', ['trm', 'admin_preset', 'mac:' + MAC, 'preset:' + p, 'dry:1'])).board;
+  if (!ny) return melding('Fant ikke malen');
+  endre(() => { const pc = BRETT.pocket_acc; BRETT = ny; BRETT.tiles = BRETT.tiles || []; if (pc && !BRETT.pocket_acc) BRETT.pocket_acc = pc; SIDE = 0; VALGT = null; }, 'Malen er lagt inn. Ctrl+Z angrer.');
+  aapneSkuff();
+}
+function kopierFra(mac) { const b = STATE.boards[mac]; endre(() => { BRETT = kopi(b); SIDE = 0; VALGT = null; }, 'Brettet er kopiert. Ctrl+Z angrer.'); document.getElementById('skuff').close(); }
+
+// ---------- kopier ett brett til flere Touch-er
+// Hver Touch beholder sin egen Pocket Casts- og Storytel-konto. Brettene som overskrives, tas vare på i nettleseren.
+const KOPI_NOKKEL = 'trmBrettKopiSikkerhet';
+let KOPI = { kilde: null, valgt: new Set(), steg: 'velg' };
+const navnPaa = mac => { const p = touchListe().find(x => x.mac === mac); return p ? String(p.name) : mac; };
+const kildeBrett = mac => mac === MAC ? BRETT : (STATE.boards || {})[mac];
+function sikkerheter() { try { return JSON.parse(localStorage.getItem(KOPI_NOKKEL) || '[]'); } catch (e) { return []; } }
+function aapneKopi() {
+  document.getElementById('skuff').close();
+  KOPI = { kilde: MAC, valgt: new Set(), steg: 'velg' };
+  tegnKopi(); document.getElementById('kopiDlg').showModal();
+}
+function tegnKopi() {
+  const el = document.getElementById('kopiInnhold');
+  const kilder = touchListe().filter(p => p.mac === MAC || (STATE.boards || {})[p.mac]);
+  const maal = touchListe().filter(p => p.mac !== KOPI.kilde);
+  for (const m of [...KOPI.valgt]) if (m === KOPI.kilde) KOPI.valgt.delete(m);
+  const alle = maal.length > 0 && maal.every(p => KOPI.valgt.has(p.mac));
+  const siste = sikkerheter()[0];
+  if (KOPI.steg === 'bekreft') {
+    const liste = maal.filter(p => KOPI.valgt.has(p.mac));
+    el.innerHTML = `<h2>Bekreft kopiering</h2>
+      <div>Brettet til <b>${esc(navnPaa(KOPI.kilde))}</b>${KOPI.kilde === MAC && JSON.stringify(BRETT) !== LAGRET ? ' (slik det ser ut nå, med endringer som ikke er lagret)' : ''} blir lagt på disse ${liste.length} Touch-ene:</div>
+      <ul>${liste.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul>
+      <div class="hint">Brettene deres blir erstattet. Hver Touch beholder sin egen Pocket Casts-${(STATE.services || {}).storytel ? ' og Storytel-' : ''}konto. De gamle brettene tas vare på, og kan legges tilbake med «Angre siste kopiering».</div>
+      <div class="bunn"><button type="button" class="knapp" onclick="KOPI.steg='velg';tegnKopi()">Tilbake</button>
+      <button type="button" class="knapp hoved" onclick="utforKopi()">Kopier til ${liste.length} Touch-er</button></div>`;
+    return;
+  }
+  el.innerHTML = `<h2>Kopier et brett til flere Touch-er</h2>
+    <label class="rad">Kopier fra<select onchange="KOPI.kilde=this.value;tegnKopi()">${kilder.map(p => `<option value="${p.mac}" ${p.mac === KOPI.kilde ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="rad"><span>Til</span><label><input type="checkbox" ${alle ? 'checked' : ''} onchange="maalAlle(this.checked)"> <b>Alle de andre</b></label></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:4px 0 10px">${maal.map(p => `<label><input type="checkbox" ${KOPI.valgt.has(p.mac) ? 'checked' : ''} onchange="maalEn('${p.mac}',this.checked)"> ${esc(p.name)}</label>`).join('')}</div>
+    ${siste ? `<div class="hint">Siste kopiering: ${esc(new Date(siste.tid).toLocaleString('nb-NO'))} til ${siste.brett.length} Touch-er. <button type="button" class="knapp" onclick="angreKopi()">Angre siste kopiering</button></div>` : ''}
+    <div class="bunn"><button type="button" class="knapp" onclick="document.getElementById('kopiDlg').close()">Avbryt</button>
+    <button type="button" class="knapp hoved" ${KOPI.valgt.size ? '' : 'disabled'} onclick="KOPI.steg='bekreft';tegnKopi()">Gå videre</button></div>`;
+}
+function maalAlle(paa) { KOPI.valgt = new Set(paa ? touchListe().filter(p => p.mac !== KOPI.kilde).map(p => p.mac) : []); tegnKopi(); }
+function maalEn(mac, paa) { if (paa) KOPI.valgt.add(mac); else KOPI.valgt.delete(mac); tegnKopi(); }
+async function utforKopi() {
+  const kilde = kildeBrett(KOPI.kilde);
+  if (!kilde) return melding('Fant ikke brettet å kopiere fra');
+  const maal = [...KOPI.valgt];
+  // Sikkerhetskopi først: brettene som blir overskrevet (null = hadde ikke eget brett)
+  const sik = { tid: Date.now(), fra: KOPI.kilde, brett: maal.map(m => ({ mac: m, navn: navnPaa(m), brett: (STATE.boards || {})[m] ? kopi(STATE.boards[m]) : null })) };
+  try { localStorage.setItem(KOPI_NOKKEL, JSON.stringify([sik, ...sikkerheter()].slice(0, 5))); }
+  catch (e) { return melding('Kunne ikke ta vare på de gamle brettene, så ingenting er kopiert'); }
+  const feil = [];
+  for (const m of maal) {
+    const ny = kopi(kilde), gml = (STATE.boards || {})[m] || {};
+    for (const k of ['pocket_acc', 'storytel_acc']) { if (gml[k]) ny[k] = gml[k]; else delete ny[k]; }
+    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + m, 'json:' + JSON.stringify(ny)]); } catch (e) {}
+    if (r.ok) { STATE.boards = STATE.boards || {}; STATE.boards[m] = ny; } else feil.push(navnPaa(m));
+  }
+  document.getElementById('kopiDlg').close();
+  if (maal.includes(MAC)) velgTouch(MAC, true);
+  melding(feil.length ? 'Kopiert, men feilet for: ' + feil.join(', ') : `Kopiert til ${maal.length} Touch-er. De viser det nye brettet neste gang forsiden åpnes.`);
+}
+async function angreKopi() {
+  const [siste, ...resten] = sikkerheter(); if (!siste) return;
+  const med = siste.brett.filter(x => x.brett), uten = siste.brett.filter(x => !x.brett);
+  if (!confirm('Legge tilbake de gamle brettene på ' + med.map(x => x.navn).join(', ') + '?' + (uten.length ? '\n\n' + uten.map(x => x.navn).join(', ') + ' hadde ikke eget brett før og blir stående som nå.' : ''))) return;
+  const feil = [];
+  for (const x of med) {
+    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + x.mac, 'json:' + JSON.stringify(x.brett)]); } catch (e) {}
+    if (r.ok) { STATE.boards[x.mac] = x.brett; } else feil.push(x.navn);
+  }
+  if (!feil.length) localStorage.setItem(KOPI_NOKKEL, JSON.stringify(resten));
+  document.getElementById('kopiDlg').close();
+  if (med.some(x => x.mac === MAC)) velgTouch(MAC, true);
+  melding(feil.length ? 'Angre feilet for: ' + feil.join(', ') : 'De gamle brettene er lagt tilbake.');
+}
+
+async function lagre() {
+  let r = {};
+  try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + MAC, 'json:' + JSON.stringify(BRETT)]); } catch (e) {}
+  if (r.ok) { LAGRET = JSON.stringify(BRETT); STATE.boards = STATE.boards || {}; STATE.boards[MAC] = kopi(BRETT); tegnTopp(); melding('Lagret. Touch-en viser det nye brettet neste gang forsiden åpnes.'); }
+  else melding('Lagringen feilet: ' + (r.error || 'Lyrion svarte ikke') + '. Prøv igjen.');
+}
+
+async function naaSpilles() {
+  const el = document.getElementById('naa');
+  if (!MAC) return;
+  let st; try { st = await rpc(MAC, ['status', '-', 1, 'tags:alcKN']); } catch (e) { el.hidden = true; return; }
+  const tr = (st.playlist_loop || [])[0];
+  el.hidden = false;
+  if (!tr || st.mode !== 'play') { el.innerHTML = '<span>Touch-en spiller ingenting akkurat nå.</span>'; return; }
+  const omslag = DEMO ? '' : (tr.artwork_url ? imgUrl(tr.artwork_url) : `/music/current/cover.jpg?player=${encodeURIComponent(MAC)}&t=${Date.now()}`);
+  el.innerHTML = `<img src="${esc(omslag)}" alt="" onerror="this.style.visibility='hidden'"><span>Spiller nå: <b>${esc(tr.title || st.current_title || '')}</b>${tr.artist ? ' med ' + esc(tr.artist) : ''}${tr.remote_title ? ' på ' + esc(tr.remote_title) : ''}</span>`;
+}
+
+// ---------- tastatur
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea') || document.getElementById('skuff').open) return;
+  const harFlis = VALGT !== null && BRETT.tiles[VALGT];
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? gjorOm() : angre(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); gjorOm(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && harFlis) { e.preventDefault(); fjern(); }
+  else if (e.key === 'ArrowLeft' && harFlis) { e.preventDefault(); flytt(-1); }
+  else if (e.key === 'ArrowRight' && harFlis) { e.preventDefault(); flytt(1); }
+  else if (e.key === 'PageDown') blaSide(1);
+  else if (e.key === 'PageUp') blaSide(-1);
+  else if (e.key === 'Escape') { VALGT = null; tegnScene(); tegnDetalj(); }
+});
+window.addEventListener('beforeunload', e => { if (ulagret()) { e.preventDefault(); e.returnValue = ''; } });
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
+function melding(m) { const t = document.getElementById('melding'); t.textContent = m; t.classList.add('vis'); clearTimeout(melding.h); melding.h = setTimeout(() => t.classList.remove('vis'), 2800); }
+
+// ============================================================ eksempeldata når siden åpnes uten Lyrion
+const T = (kind, ref, name) => ({ kind, ref, name });
+const DEMO_MALER = {
+  standard: { profile: 'standard', label: 'Standard (Komplett Touch)', grid: '4x2', max_vol: 100, lock_menu: 0, pocket_acc: 'main', tiles: [
+    T('app', 'nrk', 'NRK Radio'), T('app', 'pocket', 'Pocket Casts'), T('app', 'storytel', 'Storytel'), T('app', 'roon', 'Roon'),
+    T('resume_st', '', 'Fortsett lydbok'), T('resume_pc', '', 'Fortsett podkast'), T('nrk_live', 'p2', 'NRK P2'), T('app', 'alarm', 'Vekkerklokke'),
+    T('nrk_live', 'p1', 'NRK P1'), T('nrk_live', 'jazz', 'NRK Jazz'), T('nrk_pod', 'dagsnytt_atten', 'Dagsnytt 18'), T('app', 'sleep', 'Sovetimer')] },
+  familie: { profile: 'familie', label: 'Familie', grid: '4x2', max_vol: 90, lock_menu: 0, pocket_acc: '', tiles: [
+    T('nrk_live', 'p1', 'NRK P1'), T('nrk_live', 'p2', 'NRK P2'), T('resume_st', '', 'Fortsett lydbok'), T('app', 'nrk', 'NRK Radio'), T('app', 'storytel', 'Storytel'), T('app', 'alarm', 'Vekkerklokke')] },
+  barn: { profile: 'barn', label: 'Barn', grid: '4x2', max_vol: 60, lock_menu: 1, pocket_acc: '', tiles: [
+    T('resume_st', '', 'Fortsett lydbok'), T('app', 'storytel', 'Mine lydbøker'), T('nrk_live', 'radio_super', 'NRK Radio Super'), T('nrk_pod', 'supernytt', 'Supernytt'),
+    T('nrk_pod', 'eventyrstund', 'Eventyr'), T('nrk_live', 'mp3', 'NRK mP3'), T('nrk_live', 'p1', 'NRK P1'), T('app', 'sleep', 'Sovetimer')] },
+  enkel: { profile: 'enkel', label: 'Enkel XL', grid: '3x2', max_vol: 85, lock_menu: 1, pocket_acc: '', tiles: [
+    T('nrk_live', 'p1', 'NRK P1'), T('nrk_live', 'p1pluss', 'NRK P1+'), T('nrk_live', 'alltid_nyheter', 'NRK Alltid Nyheter'), T('resume_st', '', 'Fortsett lydbok'), T('app', 'horespill', 'NRK Hørespill'), T('app', 'alarm', 'Vekkerklokke')] },
+};
+const DEMO_FAVS = [{ name: 'NRK P2', url: 'https://example/p2', isaudio: 1 }];
+function demoRpc(cmd) {
+  const k = cmd[0] === 'trm' ? cmd[1] : cmd[0];
+  const svar = {
+    admin_state: () => ({
+      players: [{ mac: '00:04:20:00:00:01', name: 'Touch Living Room', is_touch: 1 }, { mac: '00:04:20:00:00:02', name: 'Touch Lounge', is_touch: 1 },
+                { mac: '00:04:20:00:00:03', name: 'Touch Hallway', is_touch: 1 }, { mac: '00:04:20:00:00:04', name: 'Touch Kids', is_touch: 1 }],
+      boards: { '00:04:20:00:00:01': kopi(DEMO_MALER.standard) }, default_board: DEMO_MALER.familie,
+      pocketcasts_accounts: [{ id: 'main', label: 'Main' }], storytel_accounts: [{ id: 'main', label: 'Main' }], services: { nrk: 1, storytel: 1, pocket: 1 },
+      nrk_channels: [['p1', 'NRK P1 Riks'], ['p2', 'NRK P2'], ['p3', 'NRK P3'], ['p1pluss', 'NRK P1+'], ['alltid_nyheter', 'NRK Alltid Nyheter'], ['radio_super', 'NRK Radio Super'], ['klassisk', 'NRK Klassisk'], ['jazz', 'NRK Jazz'], ['mp3', 'NRK mP3'], ['sport', 'NRK Sport'], ['sapmi', 'NRK Sápmi']].map(c => ({ id: c[0], name: c[1] })),
+      nrk_favorites: [{ kind: 'nrk_pod', ref: 'dagsnytt_atten', name: 'Dagsnytt 18' }, { kind: 'nrk_pod', ref: 'serie:felbergs-loft', name: 'Felbergs loft' }],
+    }),
+    st_books: () => ({ books_loop: [{ id: 1, title: 'The Fearless Organization', author: 'Amy C. Edmondson' }] }),
+    apps: () => ({ appss_loop: [{ name: 'Spotty', cmd: 'spotty' }, { name: 'Radio Paradise', cmd: 'radioparadise' }, { name: 'TIDAL', cmd: 'tidal' }] }),
+    favorites: () => (cmd.some(x => String(x).startsWith('item_id:')) ? { loop_loop: [] } : { loop_loop: DEMO_FAVS }),
+    nrk_search: () => ({ hits_loop: [{ kind: 'podcast', id: 'abels_taarn', title: 'Abels tårn' }] }),
+    status: () => ({ mode: 'play', playlist_loop: [{ title: 'Dagsnytt 18', remote_title: 'NRK P2' }] }),
+    admin_save_board: () => ({ ok: 1 }),
+  };
+  return Promise.resolve(svar[k] ? svar[k]() : {});
+}
+
+last();
+</script>
+</body>
+</html>

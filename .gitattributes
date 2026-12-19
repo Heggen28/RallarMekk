@@ -1,0 +1,2 @@
+# Same line endings everywhere: the --sjekk scripts and the players need LF
+* text=auto eol=lf
