@@ -27,7 +27,9 @@ use Slim::Control::Request;
 use Slim::Player::Client;
 use Slim::Utils::Log;
 use Slim::Utils::Misc;
+use Slim::Utils::Network;
 use Slim::Utils::Prefs;
+use Slim::Web::HTTP;
 use Slim::Utils::Timers;
 use Slim::Utils::Alarm;
 use Slim::Utils::Favorites;
@@ -72,6 +74,284 @@ sub neutral {
 
 my @FIELDS = keys %{ neutral() };
 
+sub _alarmMappe {
+	my $dir = $prefs->get('alarm_dir');
+	return (defined($dir) && length($dir)) ? $dir : ALARM_MAPPE;
+}
+
+# Sjekker om spilleren har minst én aktiv begrensning sammenlignet med neutral()
+sub hasRestrictions {
+	my ($r) = @_;
+	return 0 unless ref($r) eq 'HASH';
+	return 1 if ($r->{max_vol_day}   // 100) < 100;
+	return 1 if ($r->{max_vol_night} // 100) < 100;
+	return 1 if $r->{window_on} || $r->{lock_menu} || $r->{hide_settings} || $r->{block_favs} || $r->{alarm_restrict};
+	return 1 if exists($r->{app_nrkradio})    && !$r->{app_nrkradio};
+	return 1 if exists($r->{app_storytel})    && !$r->{app_storytel};
+	return 1 if exists($r->{app_pocketcasts}) && !$r->{app_pocketcasts};
+	return 0;
+}
+
+my $csrfToken = '';
+my $rngCounter = 0;
+my %hostIpCache;
+my @kernelRoutesCache;
+my $kernelRoutesAt = 0;
+
+sub _trim {
+	my $s = shift // '';
+	$s =~ s/^\s+|\s+$//g;
+	return $s;
+}
+
+sub _randHex16 {
+	my $bytes = '';
+	if (open(my $ur, '<:raw', '/dev/urandom')) {
+		my $n = read($ur, $bytes, 16);
+		close $ur;
+		return unpack('H*', $bytes) if defined($n) && $n == 16;
+	}
+	my $prng = eval { require Crypt::PRNG; Crypt::PRNG::random_bytes_hex(16) };
+	return lc($prng) if defined($prng) && $prng =~ /^[0-9a-f]{32}$/i;
+	# Kryssplattform fallback for Windows Lyrion uten /dev/urandom (aldri die i WebUI)
+	require Digest::SHA;
+	require Time::HiRes;
+	$rngCounter++;
+	my $tick = eval { require Win32; Win32::GetTickCount() } // 0;
+	my $seed = join(':', Time::HiRes::time(), $$, $rngCounter, $tick, rand(), rand(), \$csrfToken);
+	return substr(Digest::SHA::hmac_sha256_hex($seed, "TRM-CSRF-$^O-$$"), 0, 32);
+}
+
+sub _constTimeEq {
+	my ($a, $b) = @_;
+	return 0 unless defined $a && defined $b;
+	return 0 unless length($a) == length($b) && length($a) > 0;
+	my $diff = 0;
+	for my $i (0 .. length($a) - 1) {
+		$diff |= ord(substr($a, $i, 1)) ^ ord(substr($b, $i, 1));
+	}
+	return $diff == 0 ? 1 : 0;
+}
+
+sub hentCsrfToken {
+	if (!length($csrfToken)) {
+		$csrfToken = _randHex16() . _randHex16();
+	}
+	return $csrfToken;
+}
+
+sub verifiserCsrfToken {
+	my ($cand) = @_;
+	return 0 unless length($csrfToken);
+	return _constTimeEq(_trim($cand), $csrfToken);
+}
+
+sub _cleanIp {
+	my ($ip) = @_;
+	$ip //= '';
+	$ip =~ s/^\s+|\s+$//g;
+	$ip =~ s/^::ffff://i;
+	$ip = $1 if $ip =~ /^(\d+\.\d+\.\d+\.\d+):\d+$/;
+	return $ip;
+}
+
+sub _isLoopbackIp {
+	my ($ip) = @_;
+	$ip = _cleanIp($ip);
+	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0;
+}
+
+sub _hasSshTunnelExposure {
+	return 1 if -d '/usr/local/etc/ssh/tunnel' || -d '/etc/trm-ssh-tunnel' || -f '/usr/local/sbin/trm-tunnel-nokkel.sh';
+	my $devs = eval { preferences('plugin.trmmobilserver')->get('devices') };
+	return 1 if ref($devs) eq 'HASH' && scalar(keys %$devs) > 0;
+	my $ute = eval { preferences('plugin.trmmobilserver')->get('ute') };
+	return 1 if ref($ute) eq 'ARRAY' && scalar(@$ute) > 0;
+	return 1 if !ref($ute) && defined($ute) && length(_trim($ute)) > 0;
+	return 0;
+}
+
+sub _extractHttpPeerIp {
+	my ($httpClient) = @_;
+	return '' unless defined $httpClient;
+	my $peer;
+	$peer = eval { $httpClient->peerhost } if ref($httpClient);
+	$peer = $Slim::Web::HTTP::peeraddr{$httpClient} if !defined($peer) || !length($peer);
+	return _cleanIp($peer);
+}
+
+sub _extractRpcPeerIp {
+	my ($request) = @_;
+	my $conn = $request->connectionID;
+	return '' unless defined $conn;
+	return _extractHttpPeerIp($conn);
+}
+
+sub _isPrivateLanIpv4 {
+	my ($ip) = @_;
+	return 0 unless defined $ip && $ip =~ /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+	my ($a, $b, $c, $d) = (int($1), int($2), int($3), int($4));
+	return 0 if $a > 255 || $b > 255 || $c > 255 || $d > 255;
+	return 0 if $a == 127 || $a == 0;
+	return 0 if $d < 1 || $d > 254;
+	return 1 if $a == 10;
+	return 1 if $a == 192 && $b == 168;
+	return 1 if $a == 172 && $b >= 16 && $b <= 31;
+	return 0;
+}
+
+sub _ipv4ToU32 {
+	my ($ip) = @_;
+	return undef unless _isPrivateLanIpv4($ip);
+	my ($a, $b, $c, $d) = map { int($_) } split(/\./, $ip);
+	return ($a << 24) | ($b << 16) | ($c << 8) | $d;
+}
+
+sub _peerMatchesLocalKernelSubnet {
+	my ($peerIp, $serverIp) = @_;
+	my $peerU32 = _ipv4ToU32($peerIp);
+	return undef unless defined $peerU32;
+	my $now = time();
+	if ($now - $kernelRoutesAt >= 60) {
+		@kernelRoutesCache = ();
+		$kernelRoutesAt = $now;
+		if (open(my $rfh, '<', '/proc/net/route')) {
+			while (my $line = <$rfh>) {
+				next if $line =~ /^Iface\b/;
+				my ($iface, $destHex, $gwHex, undef, undef, undef, undef, $maskHex) = split(/\s+/, $line);
+				next unless defined $maskHex && $gwHex eq '00000000';
+				next if $iface =~ /^(?:lo|tun|tap|wg|tailscale|docker|br-|veth|virbr|cni)/i;
+				next unless $destHex =~ /^[0-9A-Fa-f]{8}$/ && $maskHex =~ /^[0-9A-Fa-f]{8}$/;
+				my $destU32 = unpack('N', pack('V', hex($destHex)));
+				my $maskU32 = unpack('N', pack('V', hex($maskHex)));
+				next if $maskU32 == 0 || $maskU32 == 0xFFFFFFFF;
+				push @kernelRoutesCache, [$destU32, $maskU32];
+			}
+			close $rfh;
+		}
+	}
+	return undef unless @kernelRoutesCache;
+	my $srvU32 = defined($serverIp) ? _ipv4ToU32($serverIp) : undef;
+	if (defined $srvU32) {
+		for my $rt (@kernelRoutesCache) {
+			my ($d, $m) = @$rt;
+			if (($srvU32 & $m) == ($d & $m)) {
+				return (($peerU32 & $m) == ($d & $m)) ? 1 : 0;
+			}
+		}
+	}
+	for my $rt (@kernelRoutesCache) {
+		my ($d, $m) = @$rt;
+		return 1 if ($peerU32 & $m) == ($d & $m);
+	}
+	return 0;
+}
+
+sub _resolveHostIpv4 {
+	my ($host) = @_;
+	$host = _trim($host);
+	return undef unless length $host;
+	return $host if _isPrivateLanIpv4($host);
+	my $now = time();
+	if (exists $hostIpCache{$host} && ($now - ($hostIpCache{$host}{ts} // 0)) < 60) {
+		return $hostIpCache{$host}{ip};
+	}
+	my $packed = eval { (gethostbyname($host))[4] };
+	my $ip;
+	if (defined $packed && length($packed) == 4) {
+		my $cand = join('.', unpack('C4', $packed));
+		$ip = $cand if _isPrivateLanIpv4($cand);
+	}
+	%hostIpCache = () if scalar(keys %hostIpCache) > 32;
+	$hostIpCache{$host} = { ip => $ip, ts => $now };
+	return $ip;
+}
+
+sub _isLanPeer {
+	my ($peer) = @_;
+	$peer = _cleanIp($peer);
+	if (_isLoopbackIp($peer)) {
+		# På en lokal PC/Mac/Linux uten oppsatt SSH-tunnel skal http://localhost:9000 fungere normalt.
+		# På piCorePlayer/Linux med SSH-tunnel sperres 127.0.0.1 strengt.
+		return _hasSshTunnelExposure() ? 0 : 1;
+	}
+	return 0 if $peer eq '0.0.0.0';
+	return 0 unless _isPrivateLanIpv4($peer);
+
+	my $mobilLanHost = eval { _trim(preferences('plugin.trmmobilserver')->get('lan_host')) } // '';
+	my $srvAddr = eval { _trim(Slim::Utils::Network::serverAddr()) } // '';
+	my $lanIp = _resolveHostIpv4($mobilLanHost) || _resolveHostIpv4($srvAddr);
+
+	my $kernelMatch = _peerMatchesLocalKernelSubnet($peer, $lanIp);
+	return $kernelMatch if defined $kernelMatch;
+
+	if (defined $lanIp && $lanIp =~ /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/) {
+		my $prefix = "$1.";
+		return ($peer =~ /^\Q$prefix\E(\d{1,3})$/ && int($1) >= 1 && int($1) <= 254) ? 1 : 0;
+	}
+	# Fallback når serverens eget vertsnavn løses til 127.0.1.1 (Debian/Windows uten TrmMobilServer)
+	return 1;
+}
+
+sub _isAllowedOriginOrHostValue {
+	my ($rawHost) = @_;
+	$rawHost = lc(_trim($rawHost));
+	return 0 unless length $rawHost;
+	my $h;
+	if ($rawHost =~ /^\[([0-9a-f:]+)\](?::\d+)?$/i) {
+		$h = "[$1]";
+	} elsif ($rawHost =~ /^([^:]+)(?::\d+)?$/) {
+		$h = $1;
+	} else {
+		return 0;
+	}
+	return 1 if $h eq '127.0.0.1' || $h eq 'localhost' || $h eq '[::1]';
+	return 1 if _isPrivateLanIpv4($h);
+	my $mobilLanHost = eval { lc(_trim(preferences('plugin.trmmobilserver')->get('lan_host'))) } // '';
+	my $srvAddr = eval { lc(_trim(Slim::Utils::Network::serverAddr())) } // '';
+	return 1 if length($mobilLanHost) && $h eq $mobilLanHost;
+	return 1 if length($srvAddr) && $h eq $srvAddr;
+	return 0;
+}
+
+sub _isValidLocalHostHeader {
+	my ($req) = @_;
+	return 0 unless defined $req;
+
+	my $secFetch = lc(_trim(eval { $req->header('Sec-Fetch-Site') } // ''));
+	return 0 if $secFetch eq 'cross-site';
+
+	my $host = eval { $req->header('Host') };
+	return 0 unless _isAllowedOriginOrHostValue($host);
+
+	my $origin = lc(_trim(eval { $req->header('Origin') } // ''));
+	if (length $origin) {
+		return 0 if $origin eq 'null';
+		return 0 unless $origin =~ m{^https?://([^/]+)};
+		return 0 unless _isAllowedOriginOrHostValue($1);
+	}
+	return 1;
+}
+
+sub kreverAdminPin {
+	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
+	return $fn->() if $fn && _hasSshTunnelExposure();
+	return 0 if !_hasSshTunnelExposure();
+	return preferences('server')->get('authorize') ? 0 : 1;
+}
+
+sub verifiserAdminPin {
+	my ($peer, $pin) = @_;
+	return (1, undef) if !_hasSshTunnelExposure();
+	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
+	if ($fn) {
+		return $fn->($peer, $pin);
+	}
+	return (1, undef) if preferences('server')->get('authorize');
+	return (0, 'Aktiver Lyrion-passord (Authorize) eller RallarMekk Mobilserver Admin-PIN før endring.');
+}
+
 # Spillere der vekkerklokka ringer akkurat nå (mac => 1)
 my %alarming;
 
@@ -113,6 +393,7 @@ my $origGetPlaylists;
 sub postinitPlugin {
 	$origFav{add}      = Slim::Control::Request::addDispatch(['favorites', 'add'],      [0, 0, 1, \&_favAdd]);
 	$origFav{addlevel} = Slim::Control::Request::addDispatch(['favorites', 'addlevel'], [0, 0, 1, \&_favAdd]);
+	$origFav{delete}   = Slim::Control::Request::addDispatch(['favorites', 'delete'],   [0, 0, 1, \&_favAdd]);
 	$origFav{jive}     = Slim::Control::Request::addDispatch(['jivefavorites', '_cmd'], [1, 0, 1, \&_jiveFav]);
 
 	# Lydvalget for alarmen: Lyrion bygger lista i Slim::Utils::Alarm->getPlaylists, som brukes av
@@ -137,6 +418,7 @@ sub shutdownPlugin {
 	}
 	Slim::Control::Request::addDispatch(['favorites', 'add'],      [0, 0, 1, $origFav{add}])      if $origFav{add};
 	Slim::Control::Request::addDispatch(['favorites', 'addlevel'], [0, 0, 1, $origFav{addlevel}]) if $origFav{addlevel};
+	Slim::Control::Request::addDispatch(['favorites', 'delete'],   [0, 0, 1, $origFav{delete}])   if $origFav{delete};
 	Slim::Control::Request::addDispatch(['jivefavorites', '_cmd'], [1, 0, 1, $origFav{jive}])     if $origFav{jive};
 }
 
@@ -161,7 +443,8 @@ sub _favAdd {
 		eval { $client->showBriefly({ line => [FAV_BLOCKED], jive => { type => 'popupplay', text => [FAV_BLOCKED] } }) };
 		return $request->setStatusDone();
 	}
-	my $orig = $origFav{$which eq 'addlevel' ? 'addlevel' : 'add'}
+	my $favKey = $which eq 'addlevel' ? 'addlevel' : ($which eq 'delete' ? 'delete' : 'add');
+	my $orig = $origFav{$favKey}
 		or return $request->setStatusBadDispatch();
 	return $orig->($request, @_);
 }
@@ -170,7 +453,7 @@ sub _jiveFav {
 	my $request = shift;
 	my $client  = $request->client;
 	my $cmd     = $request->getParam('_cmd') || '';
-	if ($cmd eq 'add' && _favBlocked($client)) {
+	if (($cmd eq 'add' || $cmd eq 'delete') && _favBlocked($client)) {
 		$log->warn('TRM: ' . $client->name . ': jivefavorites add avvist (sperret)');
 		$request->addResult('offset', 0);
 		$request->addResult('count', 1);
@@ -269,7 +552,9 @@ sub _alarmActive {
 sub capFor {
 	my ($client) = @_;
 	my $r = get($client->id);
-	return ALARM_MAX if _alarmActive($client);
+	if (_alarmActive($client)) {
+		return hasRestrictions($r) ? ALARM_MAX : 100;
+	}
 	return isNight($r) ? $r->{max_vol_night} : $r->{max_vol_day};
 }
 
@@ -352,7 +637,8 @@ sub _alarmBegrenset {
 sub _alarmTillatt {
 	my ($r, $url) = @_;
 	return 0 unless defined $url && length $url;           # «gjeldende spilleliste» er ikke tillatt
-	return 1 if index($url, ALARM_MAPPE) == 0 || $url eq ALARM_RESERVE;
+	my $am = _alarmMappe();
+	return 1 if index($url, $am) == 0 || $url eq ALARM_RESERVE;
 	return scalar grep { $_->{url} eq $url } @{ $r->{alarm_allowed} || [] };
 }
 
@@ -363,7 +649,7 @@ sub _vekkerlyder {
 	eval {
 		my $f = Slim::Utils::Favorites->new($client);
 		@l = map { +{ title => $_->{title}, url => $_->{url} } }
-		     grep { defined $_->{url} && index($_->{url}, ALARM_MAPPE) == 0 } @{ $f->all || [] };
+		     grep { defined $_->{url} && index($_->{url}, _alarmMappe()) == 0 } @{ $f->all || [] };
 		1;
 	};
 	return \@l;
@@ -389,6 +675,8 @@ sub _sjekkAlarmer {
 	# Alle spillere: alarmvolumet lagres aldri over 65, så alarmen starter på 65 og ikke høyere
 	# (vekkerklokka har uansett maks 65; uten dette ble volumet først satt høyt og så klemt ned)
 	# Lyrion bruker standard alarmvolum for de fleste alarmer; er det over 65, får alarmen eget volum 65
+	my $r = get($client->id);
+	return unless hasRestrictions($r);
 	for my $alarm (Slim::Utils::Alarm->getAlarms($client)) {
 		my $v = $alarm->volume;
 		next unless defined $v && $v > ALARM_MAX;
@@ -397,7 +685,6 @@ sub _sjekkAlarmer {
 		$alarm->save(0);
 	}
 	return unless _alarmBegrenset($client);
-	my $r = get($client->id);
 	for my $alarm (Slim::Utils::Alarm->getAlarms($client)) {
 		next if _alarmTillatt($r, $alarm->playlist);
 		my ($url, $tittel) = _standardLyd($client);
@@ -486,7 +773,7 @@ sub rightsQuery {
 	$request->addResult('cap',       capFor($client));
 	$request->addResult('night',     isNight($r) ? 1 : 0);
 	$request->addResult('inside',    insideWindow($r) ? 1 : 0);
-	$request->addResult('alarm_max', ALARM_MAX);
+	$request->addResult('alarm_max', hasRestrictions($r) ? ALARM_MAX : 100);
 	$request->addResult('server_id', _serverId());
 	$request->setStatusDone();
 }
@@ -503,8 +790,29 @@ sub rightsAllQuery {
 	$request->setStatusDone();
 }
 
+sub _authorizeRpcMutation {
+	my ($request) = @_;
+	my $src = $request->source // '';
+	return (1, undef) if !length($src) && !defined($request->connectionID);
+	my $peer = _extractRpcPeerIp($request);
+	if (!_isLanPeer($peer)) {
+		$log->warn("TRM Rettigheter: avviste ekstern/tunnel endring fra '$peer'");
+		return (0, 'Rettighetsendring tillates ikke over SSH-tunnel');
+	}
+	if (kreverAdminPin()) {
+		my ($ok, $err) = verifiserAdminPin($peer, $request->getParam('pin'));
+		return (0, $err) unless $ok;
+	}
+	return (1, undef);
+}
+
 sub rightsSaveCmd {
 	my $request = shift;
+	my ($authOk, $authErr) = _authorizeRpcMutation($request);
+	if (!$authOk) {
+		$request->addResult('error', $authErr);
+		return $request->setStatusDone();
+	}
 	my $mac = lc($request->getParam('mac') || '');
 	my $raw = $request->getParam('json') || '';
 	my $r   = eval { from_json($raw) };
@@ -547,6 +855,11 @@ sub copySetup {
 
 sub rightsCopyCmd {
 	my $request = shift;
+	my ($authOk, $authErr) = _authorizeRpcMutation($request);
+	if (!$authOk) {
+		$request->addResult('error', $authErr);
+		return $request->setStatusDone();
+	}
 	my $err = copySetup($request->getParam('from'), $request->getParam('to'));
 	$request->addResult($err ? ('error', $err) : ('ok', 1));
 	$request->setStatusDone();

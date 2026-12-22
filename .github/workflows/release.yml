@@ -51,9 +51,9 @@ jobs:
 
       - name: Build plugin archives & Lyrion repo.xml
         run: |
-          TAG="${GITHUB_REF_NAME:-v0.9.0-beta.1}"
+          TAG="${GITHUB_REF_NAME:-v0.9.0-beta.2}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            TAG="v0.9.0-beta.1"
+            TAG="v0.9.0-beta.2"
           fi
           python tools/build_lyrion_repo.py --repo-slug "${GITHUB_REPOSITORY}" --tag "${TAG}"
 

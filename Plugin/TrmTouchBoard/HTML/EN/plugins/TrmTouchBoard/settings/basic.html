@@ -1,4 +1,7 @@
 [% PROCESS settings/header.html %]
+	<input type="hidden" name="trm_csrf" value="[% trm_csrf | html %]">
+	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
+	[% IF !er_lan_klient %]<div style="margin:0 0 10px 0;color:#991b1b"><b>Skrivebeskyttet modus:</b> Lagring av Roon-adresse er sperret over SSH-tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>[% END %]
 	[% IF svc.st_books; trm_kontosider = "RallarMekk Storytel og RallarMekk Pocket Casts"; ELSE; trm_kontosider = "RallarMekk Pocket Casts"; END %]
 	[% WRAPPER setting title="Layout for flisbrett" desc="Fliser, profiler og sider for hver Touch lages p&#229; layoutsiden. Kontoer og innlogging gj&#248;res p&#229; sidene til ${trm_kontosider}." %]
 		<a href="/plugins/TrmTouchBoard/html/layout.html?v=20261219b" target="_blank"
@@ -14,5 +17,6 @@
 	[% END %]
 	[% WRAPPER setting title="Roon-server" desc="Adressen Roon-knappen p&#229; Touch-ene kobler til." %]
 		<input type="text" name="pref_roon_ip" value="[% prefs.pref_roon_ip | html %]" size="18">
+		[% IF er_lan_klient && krever_admin_pin %]<div style="margin-top:6px"><label for="trm_admin_pin"><b>Admin-PIN:</b> </label><input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="Fra RallarMekk Mobilserver"></div>[% END %]
 	[% END %]
 [% PROCESS settings/footer.html %]

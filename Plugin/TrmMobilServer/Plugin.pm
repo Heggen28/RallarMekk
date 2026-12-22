@@ -158,17 +158,26 @@ sub _ryddTokens {
 	}
 }
 
+my $rngCounter = 0;
+my %hostIpCache;
+my @kernelRoutesCache;
+my $kernelRoutesAt = 0;
+
 sub _randHex16 {
 	my $bytes = '';
 	if (open(my $ur, '<:raw', '/dev/urandom')) {
-		read($ur, $bytes, 16);
+		my $n = read($ur, $bytes, 16);
 		close $ur;
+		return unpack('H*', $bytes) if defined($n) && $n == 16;
 	}
-	if (length($bytes) == 16) {
-		return unpack('H*', $bytes);
-	}
-	$log->error("TrmMobilServer: kritisk feil – kunne ikke lese 16 bytes fra /dev/urandom");
-	die "Kunne ikke lese 16 bytes fra /dev/urandom\n";
+	my $prng = eval { require Crypt::PRNG; Crypt::PRNG::random_bytes_hex(16) };
+	return lc($prng) if defined($prng) && $prng =~ /^[0-9a-f]{32}$/i;
+	# Kryssplattform fallback for Windows Lyrion uten /dev/urandom (aldri die i WebUI)
+	require Time::HiRes;
+	$rngCounter++;
+	my $tick = eval { require Win32; Win32::GetTickCount() } // 0;
+	my $seed = join(':', Time::HiRes::time(), $$, $rngCounter, $tick, rand(), rand(), \$csrfToken);
+	return substr(hmac_sha256_hex($seed, "TRM-MS-$^O-$$"), 0, 32);
 }
 
 sub _constTimeEq {
@@ -208,15 +217,12 @@ sub _pbkdf2Hex {
 	utf8::encode($saltUtf8) if utf8::is_utf8($saltUtf8);
 
 	my $u = hmac_sha256($saltUtf8 . pack('N', 1), $passUtf8);
-	my @acc = unpack('N8', $u);
+	my $acc = $u;
 	for (my $i = 2; $i <= $iters; $i++) {
 		$u = hmac_sha256($u, $passUtf8);
-		my @w = unpack('N8', $u);
-		for my $idx (0 .. 7) {
-			$acc[$idx] ^= $w[$idx];
-		}
+		$acc ^= $u;
 	}
-	return unpack('H*', pack('N8', @acc));
+	return unpack('H*', $acc);
 }
 
 sub harAdminPin {
@@ -450,30 +456,109 @@ sub _isPrivateLanIpv4 {
 	return 0;
 }
 
+sub _isLoopbackIp {
+	my ($ip) = @_;
+	$ip = _cleanPeerIp($ip);
+	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0;
+}
+
+sub _hasSshTunnelExposure {
+	return 1 if -d '/usr/local/etc/ssh/tunnel' || -d '/etc/trm-ssh-tunnel' || -f '/usr/local/sbin/trm-tunnel-nokkel.sh';
+	my $devs = $prefs->get('devices');
+	return 1 if ref($devs) eq 'HASH' && scalar(keys %$devs) > 0;
+	my $ute = $prefs->get('ute');
+	return 1 if ref($ute) eq 'ARRAY' && scalar(@$ute) > 0;
+	return 1 if !ref($ute) && defined($ute) && length(_trim($ute)) > 0;
+	return 0;
+}
+
+sub _ipv4ToU32 {
+	my ($ip) = @_;
+	return undef unless _isPrivateLanIpv4($ip);
+	my ($a, $b, $c, $d) = map { int($_) } split(/\./, $ip);
+	return ($a << 24) | ($b << 16) | ($c << 8) | $d;
+}
+
+sub _peerMatchesLocalKernelSubnet {
+	my ($peerIp, $serverIp) = @_;
+	my $peerU32 = _ipv4ToU32($peerIp);
+	return undef unless defined $peerU32;
+	my $now = time();
+	if ($now - $kernelRoutesAt >= 60) {
+		@kernelRoutesCache = ();
+		$kernelRoutesAt = $now;
+		if (open(my $rfh, '<', '/proc/net/route')) {
+			while (my $line = <$rfh>) {
+				next if $line =~ /^Iface\b/;
+				my ($iface, $destHex, $gwHex, undef, undef, undef, undef, $maskHex) = split(/\s+/, $line);
+				next unless defined $maskHex && $gwHex eq '00000000';
+				next if $iface =~ /^(?:lo|tun|tap|wg|tailscale|docker|br-|veth|virbr|cni)/i;
+				next unless $destHex =~ /^[0-9A-Fa-f]{8}$/ && $maskHex =~ /^[0-9A-Fa-f]{8}$/;
+				my $destU32 = unpack('N', pack('V', hex($destHex)));
+				my $maskU32 = unpack('N', pack('V', hex($maskHex)));
+				next if $maskU32 == 0 || $maskU32 == 0xFFFFFFFF;
+				push @kernelRoutesCache, [$destU32, $maskU32];
+			}
+			close $rfh;
+		}
+	}
+	return undef unless @kernelRoutesCache;
+	my $srvU32 = defined($serverIp) ? _ipv4ToU32($serverIp) : undef;
+	if (defined $srvU32) {
+		for my $rt (@kernelRoutesCache) {
+			my ($d, $m) = @$rt;
+			if (($srvU32 & $m) == ($d & $m)) {
+				return (($peerU32 & $m) == ($d & $m)) ? 1 : 0;
+			}
+		}
+	}
+	for my $rt (@kernelRoutesCache) {
+		my ($d, $m) = @$rt;
+		return 1 if ($peerU32 & $m) == ($d & $m);
+	}
+	return 0;
+}
+
 sub _resolveHostIpv4 {
 	my ($host) = @_;
 	$host = _trim($host);
 	return undef unless length $host;
 	return $host if _isPrivateLanIpv4($host);
+	my $now = time();
+	if (exists $hostIpCache{$host} && ($now - ($hostIpCache{$host}{ts} // 0)) < 60) {
+		return $hostIpCache{$host}{ip};
+	}
 	my $packed = eval { (gethostbyname($host))[4] };
-	return undef unless defined $packed && length($packed) == 4;
-	my $ip = join('.', unpack('C4', $packed));
-	return _isPrivateLanIpv4($ip) ? $ip : undef;
+	my $ip;
+	if (defined $packed && length($packed) == 4) {
+		my $cand = join('.', unpack('C4', $packed));
+		$ip = $cand if _isPrivateLanIpv4($cand);
+	}
+	%hostIpCache = () if scalar(keys %hostIpCache) > 32;
+	$hostIpCache{$host} = { ip => $ip, ts => $now };
+	return $ip;
 }
 
 sub _isLanPeer {
 	my ($peer) = @_;
-	return 0 unless defined $peer && length $peer;
-	return 0 if $peer eq '127.0.0.1' || $peer eq '::1' || $peer =~ /^127\./ || $peer eq '0.0.0.0';
+	$peer = _cleanPeerIp($peer);
+	if (_isLoopbackIp($peer)) {
+		return _hasSshTunnelExposure() ? 0 : 1;
+	}
+	return 0 if $peer eq '0.0.0.0';
 	return 0 unless _isPrivateLanIpv4($peer);
 
 	my $lanHost = _trim($prefs->get('lan_host')) || _defaultLanHost();
 	my $lanIp = _resolveHostIpv4($lanHost) || _resolveHostIpv4(_defaultLanHost());
+	my $kernelMatch = _peerMatchesLocalKernelSubnet($peer, $lanIp);
+	return $kernelMatch if defined $kernelMatch;
+
 	if (defined $lanIp && $lanIp =~ /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/) {
 		my $prefix = "$1.";
 		return ($peer =~ /^\Q$prefix\E(\d{1,3})$/ && int($1) >= 1 && int($1) <= 254) ? 1 : 0;
 	}
-	return 0;
+	return 1;
 }
 
 sub _isAllowedOriginOrHostValue {

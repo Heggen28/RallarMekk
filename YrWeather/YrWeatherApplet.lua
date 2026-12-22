@@ -138,7 +138,12 @@ function _tekst(self, screen, x, y, txt, size, farge, fet, just)
 	local k = size .. (fet and "b" or "r") .. farge .. "|" .. txt
 	local s = self.tekster[k]
 	if not s then
-		if self.antTekst > 80 then self.tekster, self.antTekst = {}, 0 end
+		if self.antTekst > 80 then
+			for _, gammel in pairs(self.tekster) do
+				pcall(function() gammel:release() end)
+			end
+			self.tekster, self.antTekst = {}, 0
+		end
 		s = Surface:drawText(self:_font(size, fet), farge, txt)
 		self.tekster[k] = s
 		self.antTekst = self.antTekst + 1

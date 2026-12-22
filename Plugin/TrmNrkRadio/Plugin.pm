@@ -52,7 +52,7 @@ sub _nokkel {
 	return "ice:$1" if $u =~ m{/(?:nrk_radio_)?([a-z0-9_]+_mp3_h)\b};
 	return $u;
 }
-my $META_RE = qr{(?#TrmNrkRadio)\A(?(?{ exists $urlMeta{ _nokkel($_) } })|(*FAIL))};
+my $META_RE = eval { no warnings 'regexp'; use re 'eval'; qr{(?#TrmNrkRadio)\A(?(?{ exists $urlMeta{ _nokkel($_) } })|(*FAIL))} };
 
 sub _metaProvider {
 	my ($client, $url) = @_;
@@ -171,7 +171,16 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'nrk_search'], [0, 1, 1, \&nrkSearchQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'nrk_favs'], [0, 1, 0, \&favsQuery]);
 
-	Slim::Formats::RemoteMetadata->registerProvider(match => $META_RE, func => \&_metaProvider);
+	my $metaOk = $META_RE && eval {
+		Slim::Formats::RemoteMetadata->registerProvider(match => $META_RE, func => \&_metaProvider);
+		1;
+	};
+	if (!$metaOk) {
+		$log->warn("TRM: kunne ikke registrere RemoteMetadata-mønster på denne Perl-versjonen: " . ($@ || 'ukjent'));
+		if (Slim::Formats::RemoteMetadata->can('registerDefaultProvider')) {
+			eval { Slim::Formats::RemoteMetadata->registerDefaultProvider(\&_metaProvider) };
+		}
+	}
 
 	# Felles signal mellom TRM-pluginene: hvem startet sist noe på en spiller
 	Slim::Control::Request::addDispatch(['trm', 'playbegin'], [1, 0, 1, \&_noop]);

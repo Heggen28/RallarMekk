@@ -13,7 +13,40 @@ sub page  { 'plugins/TrmTouchBoard/settings/basic.html' }
 sub prefs { return ($prefs, qw(roon_ip)) }
 
 sub handler {
-	my ($class, $client, $params) = @_;
+	my ($class, $client, $params, @rest) = @_;
+	my ($callback, $httpClient, $response) = @rest;
+	my $req = defined $response ? eval { $response->request } : undef;
+	if (defined $req && !Plugins::TrmTouchBoard::Plugin::_isValidLocalHostHeader($req)) {
+		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).';
+		$params->{er_lan_klient} = 0;
+		$params->{krever_admin_pin} = Plugins::TrmTouchBoard::Plugin::kreverAdminPin();
+		delete $params->{saveSettings};
+	} else {
+		my $peer = defined $httpClient ? Plugins::TrmTouchBoard::Plugin::_extractHttpPeerIp($httpClient) : '';
+		my $erLan = (!defined($httpClient) && !Plugins::TrmTouchBoard::Plugin::_hasSshTunnelExposure()) ? 1 : (Plugins::TrmTouchBoard::Plugin::_isLanPeer($peer) ? 1 : 0);
+		my $erPost = (!defined($req) || uc($req->method // '') eq 'POST') ? 1 : 0;
+		$params->{er_lan_klient} = $erLan;
+		$params->{krever_admin_pin} = Plugins::TrmTouchBoard::Plugin::kreverAdminPin();
+		if ($params->{saveSettings}) {
+			if (!$erPost) {
+				$params->{feil} = 'Handling krever HTTP POST.';
+				delete $params->{saveSettings};
+			} elsif (!$erLan) {
+				$params->{feil} = 'Sikkerhetssperre: endring av Roon-adresse tillates ikke over SSH-tunnel.';
+				delete $params->{saveSettings};
+			} elsif (!Plugins::TrmTouchBoard::Plugin::verifiserCsrfToken($params->{trm_csrf})) {
+				$params->{feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+				delete $params->{saveSettings};
+			} elsif (Plugins::TrmTouchBoard::Plugin::kreverAdminPin()) {
+				my ($pinOk, $pinFeil) = Plugins::TrmTouchBoard::Plugin::verifiserAdminPin($peer, $params->{trm_admin_pin});
+				if (!$pinOk) {
+					$params->{feil} = $pinFeil;
+					delete $params->{saveSettings};
+				}
+			}
+		}
+		$params->{trm_csrf} = $erLan ? Plugins::TrmTouchBoard::Plugin::hentCsrfToken() : '';
+	}
 	my %can;
 	for my $c (qw(nrk_live st_books pc_list)) {
 		my $r = Slim::Control::Request::executeRequest(undef, ['can', 'trm', $c, '?']);
@@ -21,7 +54,7 @@ sub handler {
 	}
 	$params->{svc} = \%can;
 	$params->{board_count} = scalar keys %{ $prefs->get('boards') || {} };
-	return $class->SUPER::handler($client, $params);
+	return $class->SUPER::handler($client, $params, @rest);
 }
 
 1;

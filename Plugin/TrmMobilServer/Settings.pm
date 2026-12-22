@@ -112,21 +112,27 @@ sub handler {
 					my ($d, $act) = @$deviceActionKey;
 					my $mac = $d->{mac};
 					my $label = "$d->{name} ($d->{sshUser})";
+					my ($feil, $okTekst);
 					if ($act eq 'sperr') {
-						my $feil = $P->can('sperrMobil')->($mac);
-						$params->{mobil_melding} = $feil || "$label: nøkkelen er sperret og aktive tunneler er brutt.";
+						$feil = $P->can('sperrMobil')->($mac);
+						$okTekst = "$label: nøkkelen er sperret og aktive tunneler er brutt.";
 					} elsif ($act eq 'tillat') {
-						my $feil = $P->can('tillatMobil')->($mac);
-						$params->{mobil_melding} = $feil || "$label: nøkkelen er tillatt igjen.";
+						$feil = $P->can('tillatMobil')->($mac);
+						$okTekst = "$label: nøkkelen er tillatt igjen.";
 					} elsif ($act eq 'modus_9000') {
-						my $feil = $P->can('byttMobilModus')->($mac, '9000');
-						$params->{mobil_melding} = $feil || "$label: endret til kun fjernkontroll (9000).";
+						$feil = $P->can('byttMobilModus')->($mac, '9000');
+						$okTekst = "$label: endret til kun fjernkontroll (9000).";
 					} elsif ($act eq 'modus_3483') {
-						my $feil = $P->can('byttMobilModus')->($mac, '3483+9000');
-						$params->{mobil_melding} = $feil || "$label: endret til fjernkontroll + lokal spiller (3483+9000).";
+						$feil = $P->can('byttMobilModus')->($mac, '3483+9000');
+						$okTekst = "$label: endret til fjernkontroll + lokal spiller (3483+9000).";
 					} elsif ($act eq 'slett') {
-						my $feil = $P->can('slettMobil')->($mac);
-						$params->{mobil_melding} = $feil || "$label: enheten og nøkkelen er slettet.";
+						$feil = $P->can('slettMobil')->($mac);
+						$okTekst = "$label: enheten og nøkkelen er slettet.";
+					}
+					if ($feil) {
+						$params->{mobil_feil} = $feil;
+					} elsif ($okTekst) {
+						$params->{mobil_melding} = $okTekst;
 					}
 				}
 

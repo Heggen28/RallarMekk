@@ -483,8 +483,10 @@ end
 
 function _midt(self, screen, font, txt, x, y)
 	local s = Surface:drawText(font, HVIT, txt)
+	if not s then return end
 	local w = s:getSize()
 	s:blit(screen, x - math.floor(w / 2), y)
+	s:release()
 end
 
 function _tegn(self, screen, sw, sh)

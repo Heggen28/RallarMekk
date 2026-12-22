@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_TRMMOBILSERVER</name>
 	<module>Plugins::TrmMobilServer::Plugin</module>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 	<description>PLUGIN_TRMMOBILSERVER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>

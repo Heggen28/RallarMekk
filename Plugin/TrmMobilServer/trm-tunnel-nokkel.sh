@@ -352,7 +352,8 @@ case "$CMD" in
         MAC="$1"
         validate_touch_mac "$MAC"
         update_touch_key_state "$MAC" 1
-        kill_user_procs "$TOUCH_USER"
+        # Alle fysiske Touch-er deler systembrukeren touchtunnel (Spor A).
+        # Ikke drep hele UID-en her, sa andre Touch-er pa reise beholder forbindelsen.
         trigger_backup
         ;;
 

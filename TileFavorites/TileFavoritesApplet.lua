@@ -155,10 +155,24 @@ local _fitCache = setmetatable({}, { __mode = "k" })
 local function _sized(img, w, h)
 	local iw, ih = img:getSize()
 	if iw == w and ih == h then return img end
-	local c = _fitCache[img]
-	if c and c.w == w and c.h == h then return c.s end
-	local s = img:zoom(w / iw, h / ih, 1)
-	_fitCache[img] = { w = w, h = h, s = s }
+	local bySize = _fitCache[img]
+	if not bySize then
+		bySize = {}
+		_fitCache[img] = bySize
+	end
+	local key = w .. "x" .. h
+	local s = bySize[key]
+	if s then return s end
+	local ant = 0
+	for _ in pairs(bySize) do ant = ant + 1 end
+	if ant >= 4 then
+		for k, oldSurf in pairs(bySize) do
+			pcall(function() oldSurf:release() end)
+			bySize[k] = nil
+		end
+	end
+	s = img:zoom(w / iw, h / ih, 1)
+	bySize[key] = s
 	return s
 end
 
@@ -201,12 +215,26 @@ function init(self)
 	self.trmActive  = false
 end
 
+local function _frigjorEgneFlisFlater(liste)
+	for _, g in ipairs(liste or {}) do
+		for _, felt in ipairs({ "tagSurf", "letterSurf", "subSurf", "labelSurf", "fylt" }) do
+			if g[felt] then
+				pcall(function() g[felt]:release() end)
+				g[felt] = nil
+			end
+		end
+	end
+end
+
 function free(self)
 	jnt:unsubscribe(self)
 	if self.pollTimer then self.pollTimer:stop() end
 	if self.favTimer then self.favTimer:stop() end
 	if self.barnTimer then self.barnTimer:stop() end
 	if self.brettIgjen then self.brettIgjen:stop(); self.brettIgjen = nil end
+	_frigjorEgneFlisFlater(self.allTiles)
+	self.allTiles, self.tiles = {}, {}
+	if self.statusSurf then pcall(function() self.statusSurf:release() end); self.statusSurf = nil end
 	self.window = nil
 	return true
 end
@@ -777,7 +805,9 @@ function _onTrmBoard(self, server, d)
 		table.insert(built, t)
 	end
 
+	local gamleFliser = self.allTiles
 	self.allTiles = built
+	_frigjorEgneFlisFlater(gamleFliser)
 	self:_sliceCurrentPage()
 	self:_applyBarLayout()
 	self:_matchPlaying()
@@ -834,7 +864,9 @@ function _setLegacyTiles(self, server, items)
 			table.insert(out, t)
 		end
 	end
+	local gamleFliser = self.allTiles
 	self.allTiles   = out
+	_frigjorEgneFlisFlater(gamleFliser)
 	self.totalPages = 1
 	self.page       = 0
 	self.tiles      = out
@@ -980,6 +1012,7 @@ function _setStatusText(self, text, playing)
 		local narrow = maxw < 155
 		local font = narrow and self.fontLabel or self.fontStatus
 		self.statusNarrow = narrow
+		if self.statusSurf then pcall(function() self.statusSurf:release() end); self.statusSurf = nil end
 		self.statusSurf = Surface:drawText(font, C_TEXT,
 			_fit(font, text, maxw - ((playing and not narrow) and 22 or 0)))
 	end
@@ -1274,6 +1307,7 @@ function _drawTile(self, screen, i, t, r)
 		local img = t.img
 		local iw, ih = img:getSize()
 		if not t.fylt or t.fyltFra ~= img or t.fyltFor ~= cw then
+			if t.fylt then pcall(function() t.fylt:release() end) end
 			local s = math.max((cw + 1) / iw, (ch + 1) / ih)
 			t.fylt, t.fyltFra, t.fyltFor = img:zoom(s, s, 1), img, cw
 		end

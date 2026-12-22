@@ -150,7 +150,11 @@ function _hentVisning(self, server, e)
 	local runde = self.runde
 	self.venterBilde = os.time()
 	local function vis(a, b)
-		if runde ~= self.runde then return end   -- svaret kom for sent
+		if runde ~= self.runde then
+			if a and a ~= self.bilde and a ~= self.bilde2 then pcall(function() a:release() end) end
+			if b and b ~= a and b ~= self.bilde and b ~= self.bilde2 then pcall(function() b:release() end) end
+			return
+		end   -- svaret kom for sent
 		self.venterBilde = nil
 		if not a then a, b = b, nil end
 		if not a then
@@ -162,7 +166,10 @@ function _hentVisning(self, server, e)
 				self.plass = self.plass - 1
 			end
 		else
+			local g1, g2 = self.bilde, self.bilde2
 			self.bilde, self.bilde2 = a, b
+			if g1 and g1 ~= a and g1 ~= b then pcall(function() g1:release() end) end
+			if g2 and g2 ~= a and g2 ~= b and g2 ~= g1 then pcall(function() g2:release() end) end
 			if self.window then self.window:reDraw() end
 		end
 	end
@@ -277,9 +284,16 @@ end
 -- hvit tekst med svart skygge, så den synes på alle bilder
 function _skygge(self, screen, font, txt, x, y)
 	local s = Surface:drawText(font, SVART, txt)
-	s:blit(screen, x + 2, y + 2)
-	s:blit(screen, x - 1, y - 1)
-	Surface:drawText(font, HVIT, txt):blit(screen, x, y)
+	if s then
+		s:blit(screen, x + 2, y + 2)
+		s:blit(screen, x - 1, y - 1)
+		s:release()
+	end
+	local h = Surface:drawText(font, HVIT, txt)
+	if h then
+		h:blit(screen, x, y)
+		h:release()
+	end
 end
 
 function _tegn(self, screen, sw, sh)
@@ -294,7 +308,11 @@ function _tegn(self, screen, sw, sh)
 			self.bilde:blit(screen, math.floor((sw - w) / 2), math.floor((sh - h) / 2))
 		end
 	else
-		Surface:drawText(self.fontLiten, GRAA, "Henter bilder …"):blit(screen, 16, 16)
+		local vent = Surface:drawText(self.fontLiten, GRAA, "Henter bilder …")
+		if vent then
+			vent:blit(screen, 16, 16)
+			vent:release()
+		end
 	end
 	local kl = os.date("%H:%M")
 	local w = self.fontStor:width(kl)
@@ -303,5 +321,9 @@ end
 
 function free(self)
 	self.window = nil
+	local b1, b2 = self.bilde, self.bilde2
+	self.bilde, self.bilde2 = nil, nil
+	if b1 then pcall(function() b1:release() end) end
+	if b2 and b2 ~= b1 then pcall(function() b2:release() end) end
 	return false
 end

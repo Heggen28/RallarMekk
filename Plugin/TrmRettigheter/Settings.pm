@@ -14,7 +14,22 @@ sub name { 'PLUGIN_TRMRETTIGHETER' }
 sub page { 'plugins/TrmRettigheter/settings/basic.html' }
 
 sub handler {
-	my ($class, $client, $params) = @_;
+	my ($class, $client, $params, @rest) = @_;
+	my ($callback, $httpClient, $response) = @rest;
+	my $req = defined $response ? eval { $response->request } : undef;
+	if (defined $req && !Plugins::TrmRettigheter::Plugin::_isValidLocalHostHeader($req)) {
+		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).';
+		$params->{er_lan_klient} = 0;
+		$params->{krever_admin_pin} = Plugins::TrmRettigheter::Plugin::kreverAdminPin();
+		$params->{rows} = [];
+		$params->{alarm_choices} = [];
+		return $class->SUPER::handler($client, $params, @rest);
+	}
+	my $peer = defined $httpClient ? Plugins::TrmRettigheter::Plugin::_extractHttpPeerIp($httpClient) : '';
+	my $erLan = (!defined($httpClient) && !Plugins::TrmRettigheter::Plugin::_hasSshTunnelExposure()) ? 1 : (Plugins::TrmRettigheter::Plugin::_isLanPeer($peer) ? 1 : 0);
+	my $erPost = (!defined($req) || uc($req->method // '') eq 'POST') ? 1 : 0;
+	$params->{er_lan_klient} = $erLan;
+	$params->{krever_admin_pin} = Plugins::TrmRettigheter::Plugin::kreverAdminPin();
 	my @clients = sort { lc($a->name) cmp lc($b->name) } Slim::Player::Client::clients();
 	# Alle alarmkilder Lyrion tilbyr, til nedtrekkslistene for godkjente vekkerlyder
 	my $valg  = Plugins::TrmRettigheter::Plugin::alarmChoices($clients[0]);
@@ -25,7 +40,27 @@ sub handler {
 	my $har_storytel = ($can && $can->getResult('_can')) ? 1 : 0;
 	$params->{har_storytel} = $har_storytel;
 
-	if ($params->{saveSettings} || $params->{copy_go}) {
+	my $wantsMutation = ($params->{saveSettings} || $params->{copy_go}) ? 1 : 0;
+	my $mutationAllowed = 1;
+	if ($wantsMutation) {
+		if (!$erPost) {
+			$params->{feil} = 'Handling krever HTTP POST.';
+			$mutationAllowed = 0;
+		} elsif (!$erLan) {
+			$params->{feil} = 'Sikkerhetssperre: endring av rettigheter tillates ikke over SSH-tunnel.';
+			$mutationAllowed = 0;
+		} elsif (!Plugins::TrmRettigheter::Plugin::verifiserCsrfToken($params->{trm_csrf})) {
+			$params->{feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+			$mutationAllowed = 0;
+		} elsif (Plugins::TrmRettigheter::Plugin::kreverAdminPin()) {
+			my ($pinOk, $pinFeil) = Plugins::TrmRettigheter::Plugin::verifiserAdminPin($peer, $params->{trm_admin_pin});
+			if (!$pinOk) {
+				$params->{feil} = $pinFeil;
+				$mutationAllowed = 0;
+			}
+		}
+	}
+	if ($wantsMutation && $mutationAllowed) {
 		my $all = { %{ $prefs->get('rights') || {} } };
 		my $n = Plugins::TrmRettigheter::Plugin::neutral();
 		for my $c (@clients) {
@@ -43,25 +78,32 @@ sub handler {
 			my %gammel = map {; $_->{url} => $_->{title} } @{ Plugins::TrmRettigheter::Plugin::get($id)->{alarm_allowed} };
 			$r{alarm_allowed} = [ map { +{ url => $_, title => $tittel{$_} // $gammel{$_} // $_ } }
 			                      grep { defined && length } map { $params->{"r_${k}_alarm_url_$_"} } 1 .. 5 ];
-			$all->{$id} = Plugins::TrmRettigheter::Plugin::_clean(\%r);
+			my $cleaned = Plugins::TrmRettigheter::Plugin::_clean(\%r);
+			if (Plugins::TrmRettigheter::Plugin::hasRestrictions($cleaned)) {
+				$all->{$id} = $cleaned;
+			} else {
+				delete $all->{$id};
+			}
+			Plugins::TrmRettigheter::Plugin::_clamp($c);
 		}
 		$prefs->set('rights', $all);
+		if ($params->{copy_go}) {
+			my $err = Plugins::TrmRettigheter::Plugin::copySetup($params->{copy_from}, $params->{copy_to});
+			$params->{copy_msg} = $err || 'Oppsettet er kopiert.';
+		}
 	}
-	if ($params->{copy_go}) {
-		my $err = Plugins::TrmRettigheter::Plugin::copySetup($params->{copy_from}, $params->{copy_to});
-		$params->{copy_msg} = $err || 'Oppsettet er kopiert.';
-	}
+	$params->{trm_csrf} = $erLan ? Plugins::TrmRettigheter::Plugin::hentCsrfToken() : '';
 
 	my @rows;
 	for my $c (@clients) {
 		(my $k = lc($c->id)) =~ s/[^0-9a-f]//g;
-		my $known = exists(($prefs->get('rights') || {})->{ lc($c->id) });
+		my $known = Plugins::TrmRettigheter::Plugin::hasRestrictions(Plugins::TrmRettigheter::Plugin::get($c->id));
 		push @rows, { key => $k, mac => lc($c->id), name => $c->name, model => $c->model,
 		              known => $known ? 1 : 0, r => Plugins::TrmRettigheter::Plugin::get($c->id) };
 	}
 	$params->{rows} = \@rows;
 	$params->{alarm_choices} = $valg;
-	return $class->SUPER::handler($client, $params);
+	return $class->SUPER::handler($client, $params, @rest);
 }
 
 1;

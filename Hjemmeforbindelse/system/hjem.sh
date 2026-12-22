@@ -72,13 +72,14 @@ aapne_ssh_hjemme() {
 kjor() {  # $1 = adresse:port, $2 = status ved oppkobling
   h=${1%:*}; p=${1##*:}
   logg "kobler til $1"
-  HOME=$H dbclient -N -K 10 -o ExitOnForwardFailure=yes -o BatchMode=yes -i $H/id_hjem -p $p \
-    -L 3483:127.0.0.1:3483 -L 9000:127.0.0.1:9000 $BRUKER@$h >> $LOG 2>&1 &
+  jp="${JSONPORT:-9000}"
+  HOME="$H" dbclient -N -K 10 -o ExitOnForwardFailure=yes -o BatchMode=yes -i "$H/id_hjem" -p "$p" \
+    -L 3483:127.0.0.1:3483 -L "${jp}:127.0.0.1:${jp}" "$BRUKER@$h" >> "$LOG" 2>&1 &
   DB=$!
   i=0
   while [ $i -lt 15 ]; do
     kill -0 $DB 2>/dev/null || { logg "dbclient avsluttet"; DB=; return 1; }
-    netstat -ltn 2>/dev/null | grep -q "127.0.0.1:9000 " && break
+    netstat -ltn 2>/dev/null | grep -q "127.0.0.1:${jp} " && break
     sleep 1; i=$((i+1))
   done
   [ $i -ge 15 ] && { logg "ingen videresending etter 15 s"; stopp_db; return 1; }

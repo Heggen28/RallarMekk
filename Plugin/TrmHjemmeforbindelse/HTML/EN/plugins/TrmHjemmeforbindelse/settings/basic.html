@@ -12,7 +12,7 @@
 	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
 	[% IF melding %]<div style="margin:0 0 10px 0;color:#0f5132"><b>[% melding | html %]</b></div>[% END %]
 	[% IF !er_lan_klient %]
-	<div class="trm-card" style="color:#991b1b"><b>Skrivebeskyttet modus:</b> Endring av hjemmeforbindelse og n&#248;kkelstatus er sperret fordi siden ikke er &#229;pnet direkte fra hjemme-LAN.</div>
+	<div class="trm-card" style="color:#991b1b"><b>Skrivebeskyttet modus:</b> Endring av hjemmeforbindelse og n&#248;kkelstatus er sperret fordi siden er &#229;pnet via tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
 	[% ELSIF krever_admin_pin %]
 	<div class="trm-card">
 		<div class="trm-row">

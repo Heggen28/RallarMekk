@@ -8,7 +8,14 @@
 .trm-row input[type=number]{width:52px}
 .trm-row input[type=time]{width:90px}
 </style>
-[% WRAPPER setting title="Rettigheter per spiller" desc="Grensene gjelder uansett om Touch-en, Orange Squeeze eller nettleseren styrer. Vekkerklokka virker alltid, med maks volum 65. Spillere uten eget oppsett er n&#248;ytrale: ingen grenser og ingen l&#229;ser." %]
+[% WRAPPER setting title="Rettigheter per spiller" desc="Grensene gjelder uansett om Touch-en, Orange Squeeze eller nettleseren styrer. Spillere med aktive grenser har maks volum 65 p&#229; vekkerklokka. Spillere med n&#248;ytralt oppsett har ingen grenser og ingen l&#229;ser." %]
+	<input type="hidden" name="trm_csrf" value="[% trm_csrf | html %]">
+	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
+	[% IF !er_lan_klient %]
+	<div class="trm-card" style="color:#991b1b"><b>Skrivebeskyttet modus:</b> Endring av rettigheter er sperret over SSH-tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
+	[% ELSIF krever_admin_pin %]
+	<div class="trm-card"><div class="trm-row"><label for="trm_admin_pin"><b>Admin-PIN:</b></label><input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="Fra RallarMekk Mobilserver"></div></div>
+	[% END %]
 	[% FOREACH p IN rows %]
 	<div class="trm-card">
 		<h3>[% p.name | html %] <span style="color:#777;font-weight:normal;font-size:12px">[% p.model %] &#183; [% p.mac %]</span>

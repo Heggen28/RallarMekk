@@ -115,12 +115,32 @@ function _bytt(self, ip)
 	if self.sistBytte and naa - self.sistBytte < 20 then return end
 	self.sistBytte = naa
 	log:info("Hjemmeforbindelse: flytter spilleren til ", ip)
-	pcall(function()
+	local okTrm = pcall(function()
 		local trm = appletManager:loadApplet("TrmApp")
-		trm:_switchLocalPlayerToIp(ip, function(ok, melding)
-			log:info("Hjemmeforbindelse: ", tostring(melding))
-		end)
+		if trm and trm._switchLocalPlayerToIp then
+			trm:_switchLocalPlayerToIp(ip, function(ok, melding)
+				log:info("Hjemmeforbindelse: ", tostring(melding))
+			end)
+		else
+			error("TrmApp mangler")
+		end
 	end)
+	if not okTrm then
+		pcall(function()
+			local lp = Player:getLocalPlayer()
+			local sd = appletManager:loadApplet("SlimDiscovery")
+			local srv
+			if sd and sd.iterateServers then
+				for _, s in sd:iterateServers() do
+					if s and s:getIpPort() == ip then srv = s; break end
+				end
+			end
+			if lp and srv and lp.connectToServer then
+				lp:connectToServer(srv)
+			end
+			_lagreServer(ip)
+		end)
+	end
 end
 
 -- Når spilleren står der den skal: sørg for at begge innstillingsfilene (Playback.lua og

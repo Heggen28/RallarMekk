@@ -12,7 +12,7 @@ Installer and serves the zip over plain HTTP from Lyrion, because SqueezePlay ca
 from GitHub (no HTTPS). It is therefore not listed as an <applet> in repo.xml.
 
 Usage:
-  python tools/build_lyrion_repo.py [--repo-slug owner/rallarmekk] [--tag v0.9.0-beta.1]
+  python tools/build_lyrion_repo.py [--repo-slug owner/rallarmekk] [--tag v0.9.0-beta.2]
 """
 import argparse
 import gzip
@@ -147,24 +147,40 @@ def build_touch_package(version: str, zip_path: Path) -> str:
 
 
 def package_plugin(plugin_dir: Path, zip_path: Path, extra: dict[str, bytes] | None = None) -> tuple[str, str]:
+    files_to_pack: list[tuple[str, bytes, bool]] = []
+    dirs_to_pack: set[str] = {f"{plugin_dir.name}/"}
+
+    def _register_parents(arcname: str) -> None:
+        parts = arcname.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            dirs_to_pack.add("/".join(parts[:i]) + "/")
+
+    for file_path in sorted(plugin_dir.rglob("*")):
+        if not file_path.is_file():
+            continue
+        if file_path.suffix.lower() in EXCLUDED_SUFFIXES or "__pycache__" in file_path.parts:
+            continue
+        arcname = f"{plugin_dir.name}/{file_path.relative_to(plugin_dir).as_posix()}"
+        _register_parents(arcname)
+        data = file_path.read_bytes()
+        if file_path.suffix.lower() in TEXT_EXTENSIONS:
+            data = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        files_to_pack.append((arcname, data, file_path.suffix == ".sh"))
+
+    for rel, data in sorted((extra or {}).items()):
+        arcname = f"{plugin_dir.name}/{rel.replace(chr(92), '/')}"
+        _register_parents(arcname)
+        files_to_pack.append((arcname, data, False))
+
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for file_path in sorted(plugin_dir.rglob("*")):
-            if not file_path.is_file():
-                continue
-            if file_path.suffix.lower() in EXCLUDED_SUFFIXES or "__pycache__" in file_path.parts:
-                continue
-            arcname = f"{plugin_dir.name}/{file_path.relative_to(plugin_dir).as_posix()}"
-            data = file_path.read_bytes()
-            if file_path.suffix.lower() in TEXT_EXTENSIONS:
-                data = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-            zi = zipfile.ZipInfo(arcname, date_time=(2026, 12, 19, 12, 0, 0))
-            is_exec = file_path.suffix == ".sh"
+        for dir_arc in sorted(dirs_to_pack):
+            zdir = zipfile.ZipInfo(dir_arc, date_time=ZIP_DATE)
+            zdir.external_attr = (0o040755 << 16) | 0x10
+            zdir.compress_type = zipfile.ZIP_STORED
+            zf.writestr(zdir, b"")
+        for arcname, data, is_exec in files_to_pack:
+            zi = zipfile.ZipInfo(arcname, date_time=ZIP_DATE)
             zi.external_attr = (0o100755 if is_exec else 0o100644) << 16
-            zi.compress_type = zipfile.ZIP_DEFLATED
-            zf.writestr(zi, data)
-        for rel, data in sorted((extra or {}).items()):
-            zi = zipfile.ZipInfo(f"{plugin_dir.name}/{rel}", date_time=ZIP_DATE)
-            zi.external_attr = 0o100644 << 16
             zi.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(zi, data)
 
@@ -189,7 +205,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--tag",
-        default=os.environ.get("GITHUB_REF_NAME", "v0.9.0-beta.1"),
+        default=os.environ.get("GITHUB_REF_NAME", "v0.9.0-beta.2"),
         help="Release tag used in release download URLs",
     )
     args = parser.parse_args()
