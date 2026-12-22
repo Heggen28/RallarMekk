@@ -69,7 +69,13 @@ sub handler {
 	}
 
 	if ($wantsMutation && $mutationAllowed) {
-		if ($params->{sett_admin_pin}) {
+		my $autoSetFirstPin = (
+			!$params->{sett_admin_pin}
+			&& !$P->can('harAdminPin')->()
+			&& (length($params->{ny_admin_pin} // '') || length($params->{gjenta_admin_pin} // ''))
+		) ? 1 : 0;
+
+		if ($params->{sett_admin_pin} || $autoSetFirstPin) {
 			my $feil = $P->can('settAdminPin')->(
 				$peer,
 				$params->{ny_admin_pin},
@@ -80,10 +86,13 @@ sub handler {
 				$params->{mobil_feil} = $feil;
 			} else {
 				$params->{mobil_melding} = 'Admin-PIN er lagret. Den kreves nå for nye QR-koder og nøkkelendringer.';
+				$params->{trm_admin_pin} = $params->{ny_admin_pin} if $autoSetFirstPin;
 			}
 			$params->{har_admin_pin} = $P->can('harAdminPin')->();
 			$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
-		} else {
+		}
+
+		if (!$params->{sett_admin_pin} && !($autoSetFirstPin && $params->{mobil_feil})) {
 			my $pinOk = 1;
 			if ($P->can('kreverAdminPin')->()) {
 				my ($ok, $pinFeil) = $P->can('verifiserAdminPin')->($peer, $params->{trm_admin_pin});

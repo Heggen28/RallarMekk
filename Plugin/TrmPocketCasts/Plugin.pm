@@ -216,6 +216,23 @@ sub _onPlayerEvent {
 	my $request = shift;
 	my $client  = $request->client or return;
 	my $cmd     = $request->getRequest(0) || '';
+	my $subcmd  = $request->getRequest(1) || '';
+	if ($cmd eq 'playlist' && ($subcmd eq 'stop' || $subcmd eq 'newsong')) {
+		my $cid = $client->id;
+		my $sess = $sessions{$cid};
+		if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
+			my $dur = int($sess->{duration} || 0);
+			my $pos = int(eval { Slim::Player::Source::songTime($client) } || $sess->{last_pos} || 0);
+			$pos = int($sess->{last_pos} || 0) if $pos < 3 && ($sess->{last_pos} || 0) > 15;
+			if ($dur >= 60 && $pos >= $dur - 20) {
+				Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3);
+				delete $sessions{$cid};
+				return;
+			}
+		}
+		_syncClientSession($client, 1) if $subcmd eq 'stop';
+		return;
+	}
 	_syncClientSession($client, 1) if $cmd eq 'pause' || $cmd eq 'stop';
 }
 
@@ -263,6 +280,7 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_onPlayBegin, [['trm'], ['playbegin']]);
 
 	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['pause', 'stop']]);
+	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['playlist'], ['newsong', 'stop']]);
 	Slim::Utils::Timers::setTimer(undef, time() + 30, \&_periodicSync);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
@@ -434,7 +452,8 @@ sub _cleanIp {
 sub _isLoopbackIp {
 	my ($ip) = @_;
 	$ip = _cleanIp($ip);
-	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0 unless length($ip);
+	return 1 if $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
 	return 0;
 }
 
@@ -547,6 +566,7 @@ sub _resolveHostIpv4 {
 sub _isLanPeer {
 	my ($peer) = @_;
 	$peer = _cleanIp($peer);
+	return 0 unless length($peer);
 	if (_isLoopbackIp($peer)) {
 		# På en lokal PC/Mac/Linux uten oppsatt SSH-tunnel skal http://localhost:9000 fungere normalt.
 		# På piCorePlayer/Linux med SSH-tunnel sperres 127.0.0.1 strengt.
@@ -611,6 +631,8 @@ sub _isValidLocalHostHeader {
 }
 
 sub kreverAdminPin {
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	return 1 if $harPinFn && $harPinFn->();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
 	return $fn->() if $fn && _hasSshTunnelExposure();
 	return 0 if !_hasSshTunnelExposure();
@@ -619,7 +641,9 @@ sub kreverAdminPin {
 
 sub verifiserAdminPin {
 	my ($peer, $pin) = @_;
-	return (1, undef) if !_hasSshTunnelExposure();
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	my $pinSat = ($harPinFn && $harPinFn->()) ? 1 : 0;
+	return (1, undef) if !$pinSat && !_hasSshTunnelExposure();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
 	if ($fn) {
 		return $fn->($peer, $pin);
@@ -698,6 +722,8 @@ sub adminDelAccountCmd {
 	my $all = { %{ $prefs->get('accounts_pocketcasts') || {} } };
 	delete $all->{$id};
 	$prefs->set('accounts_pocketcasts', $all);
+	Plugins::TrmPocketCasts::Api::clear_account_cache($id);
+	eval { Plugins::TrmPocketCasts::App::clear_account_cache($id) };
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
 }
@@ -757,6 +783,7 @@ sub pcPlayCmd {
 		my ($ep) = @_;
 		return _superseded($request) unless _isCurrentPlay($client, $seq);
 		return _fail($request, 'Mangler lydadresse for episoden') unless $ep && $ep->{url};
+		return _fail($request, 'Ugyldig lydadresse for episoden') unless $ep->{url} =~ m{^https?://\S+$}i;
 		my $pos = int($ep->{pos} || 0);
 		my $dur = int($ep->{duration} || 0);
 		$pos = 0 if $dur > 60 && $pos >= $dur - 10;

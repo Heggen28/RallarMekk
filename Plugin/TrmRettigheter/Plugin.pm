@@ -158,7 +158,8 @@ sub _cleanIp {
 sub _isLoopbackIp {
 	my ($ip) = @_;
 	$ip = _cleanIp($ip);
-	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0 unless length($ip);
+	return 1 if $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
 	return 0;
 }
 
@@ -271,6 +272,7 @@ sub _resolveHostIpv4 {
 sub _isLanPeer {
 	my ($peer) = @_;
 	$peer = _cleanIp($peer);
+	return 0 unless length($peer);
 	if (_isLoopbackIp($peer)) {
 		# På en lokal PC/Mac/Linux uten oppsatt SSH-tunnel skal http://localhost:9000 fungere normalt.
 		# På piCorePlayer/Linux med SSH-tunnel sperres 127.0.0.1 strengt.
@@ -335,6 +337,8 @@ sub _isValidLocalHostHeader {
 }
 
 sub kreverAdminPin {
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	return 1 if $harPinFn && $harPinFn->();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
 	return $fn->() if $fn && _hasSshTunnelExposure();
 	return 0 if !_hasSshTunnelExposure();
@@ -343,7 +347,9 @@ sub kreverAdminPin {
 
 sub verifiserAdminPin {
 	my ($peer, $pin) = @_;
-	return (1, undef) if !_hasSshTunnelExposure();
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	my $pinSat = ($harPinFn && $harPinFn->()) ? 1 : 0;
+	return (1, undef) if !$pinSat && !_hasSshTunnelExposure();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
 	if ($fn) {
 		return $fn->($peer, $pin);
@@ -677,8 +683,14 @@ sub _sjekkAlarmer {
 	# Lyrion bruker standard alarmvolum for de fleste alarmer; er det over 65, får alarmen eget volum 65
 	my $r = get($client->id);
 	return unless hasRestrictions($r);
+	my $srvPrefs = preferences('server');
+	my $cDef = $srvPrefs->client($client)->get('alarmDefaultVolume');
+	if (defined $cDef && $cDef > ALARM_MAX) {
+		$srvPrefs->client($client)->set('alarmDefaultVolume', ALARM_MAX);
+	}
+	my $effDef = $srvPrefs->client($client)->get('alarmDefaultVolume') // $srvPrefs->get('alarmDefaultVolume') // 50;
 	for my $alarm (Slim::Utils::Alarm->getAlarms($client)) {
-		my $v = $alarm->volume;
+		my $v = $alarm->volume // $effDef;
 		next unless defined $v && $v > ALARM_MAX;
 		$log->warn(sprintf('TRM: %s alarm %s: volum %d satt ned til %d', $client->name, $alarm->id, $v, ALARM_MAX));
 		$alarm->volume(ALARM_MAX);

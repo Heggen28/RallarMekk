@@ -108,7 +108,7 @@ sub _get {
 			my $raw = $_[0]->content // '';
 			$raw =~ s/^\xef\xbb\xbf//; # fjern ev. UTF-8 BOM
 			my $d = eval { from_json($raw) };
-			if (!$d) {
+			if (!ref($d) || (ref($d) ne 'HASH' && ref($d) ne 'ARRAY')) {
 				return $fail->('NRK: uleselig JSON');
 			}
 			if ($ttl) {
@@ -249,7 +249,7 @@ sub resolve_live_channel {
 				lag       => $lag,
 				raw_cover => $raw_cov,
 				image     => $raw_cov ? Slim::Web::ImageProxy::proxiedImage($raw_cov) : undef,
-				($prog_title ? () : (meta_at => ($start_epoch || time()))),
+				meta_at   => ($start_epoch || time()),
 			});
 		};
 

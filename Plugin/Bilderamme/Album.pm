@@ -18,13 +18,26 @@ our $RPC = 'https://photos.google.com/u/0/_/PhotosUi/data/batchexecute';
 
 sub validUrl {
 	my $u = shift;
-	return defined $u && $u =~ m{^https://(?:photos\.app\.goo\.gl/[A-Za-z0-9_-]+|photos\.google\.com/share/[A-Za-z0-9_-]+\?key=[A-Za-z0-9_-]+)$};
+	return defined $u && $u =~ m{^https://(?:photos\.app\.goo\.gl/[A-Za-z0-9_-]+(?:\?[A-Za-z0-9_=&%-]*)?|photos\.google\.com/share/[A-Za-z0-9_-]+\?(?:[A-Za-z0-9_=&%-]*&)?key=[A-Za-z0-9_-]+(?:&[A-Za-z0-9_=&%-]*)?)$};
 }
 
 # (albumnøkkel, tilgangsnøkkel)
 sub albumKeys {
-	my $html = shift;
-	return $html =~ /snAcKc[^}]*?request:\s*\[\s*"([A-Za-z0-9_-]+)"\s*,\s*null\s*,\s*null\s*,\s*"([A-Za-z0-9_-]+)"/s ? ($1, $2) : ();
+	my ($html, $finalUrl) = @_;
+	$html //= '';
+	if ($html =~ /snAcKc[^}]*?request:\s*\[\s*"([A-Za-z0-9_-]+)"\s*,\s*null\s*,\s*null\s*,\s*"([A-Za-z0-9_-]+)"/s) {
+		return ($1, $2);
+	}
+	if ($html =~ /"snAcKc"\s*,\s*"\[\s*\\?"([A-Za-z0-9_-]+)\\?"\s*,\s*null\s*,\s*null\s*,\s*\\?"([A-Za-z0-9_-]+)\\?"/s) {
+		return ($1, $2);
+	}
+	for my $cand ($finalUrl, $html) {
+		next unless defined $cand && length $cand;
+		if ($cand =~ m{photos\.google\.com/share/([A-Za-z0-9_-]+)\?(?:[^"'\s<>]*?(?:&|&amp;))?key=([A-Za-z0-9_-]+)}) {
+			return ($1, $2);
+		}
+	}
+	return ();
 }
 
 # (adresse, skjemainnhold) for én side
@@ -41,10 +54,30 @@ sub parsePage {
 	my $body = shift;
 	utf8::encode($body) if utf8::is_utf8($body);
 	$body =~ s/^\s*\)\]\}'\s*//;
-	my ($line) = grep { /^\s*\[\[/ } split /\n/, $body;
-	die "ukjent svar\n" unless defined $line;
-	my $outer = $J->decode($line);
-	my ($e) = grep { ref $_ eq 'ARRAY' && ($_->[0] || '') eq 'wrb.fr' } @$outer;
+	my @candidates;
+	for my $chunk (split /(?:^|\r?\n)\d+\r?\n/, $body) {
+		$chunk =~ s/^\s+|\s+$//g;
+		push @candidates, $chunk if $chunk =~ /^\[\[/;
+	}
+	for my $line (split /\r?\n/, $body) {
+		push @candidates, $line if $line =~ /^\s*\[\[/;
+	}
+	my ($e, $fallback);
+	for my $cand (@candidates) {
+		my $outer = eval { $J->decode($cand) };
+		next unless ref($outer) eq 'ARRAY';
+		for my $row (@$outer) {
+			next unless ref($row) eq 'ARRAY' && ($row->[0] || '') eq 'wrb.fr';
+			next unless defined $row->[2] && !ref $row->[2];
+			if (($row->[1] || '') eq 'snAcKc') {
+				$e = $row;
+				last;
+			}
+			$fallback ||= $row;
+		}
+		last if $e;
+	}
+	$e ||= $fallback;
 	die "ukjent svar\n" unless $e && defined $e->[2] && !ref $e->[2];
 	my $d = $T->decode($e->[2]);
 	die "ukjent innhold\n" unless ref $d eq 'ARRAY' && (!defined $d->[1] || ref $d->[1] eq 'ARRAY');
@@ -55,7 +88,7 @@ sub parsePage {
 		next if _hasKey($r, 0);
 		my ($url, $w, $h) = @{ $r->[1] };
 		next unless defined $r->[0] && $r->[0] =~ /^[A-Za-z0-9_-]+$/;
-		next unless defined $url && $url =~ m{^https://lh\d\.googleusercontent\.com/[A-Za-z0-9_/-]+$};
+		next unless defined $url && $url =~ m{^https://lh\d+\.(?:googleusercontent|ggpht)\.com/[A-Za-z0-9_/-]+$};
 		push @items, { id => $r->[0], url => $url, w => $w || 0, h => $h || 0 };
 	}
 	my $next = $d->[2];

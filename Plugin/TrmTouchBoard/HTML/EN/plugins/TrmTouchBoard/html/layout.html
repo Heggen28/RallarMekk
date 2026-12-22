@@ -204,7 +204,25 @@ let DEMO = /[?&]demo=1/.test(location.search);
 let STATE = {}, MAC = null, BRETT = null, LAGRET = '', SIDE = 0, VALGT = null;
 let HIST = [], FRAM = [];
 let BOKER = [], FAVS = [], FAVMAPPER = [], LAPPER = [], NRKSOK = [], LOGOS = new Set();
-let SOK = '', FILTER = 'alle', DRA = null;
+let SOK = '', FILTER = 'alle', DRA = null, ADMIN_PIN = '';
+
+function safeCssUrl(u) {
+  return String(u || '').replace(/['"()\\\r\n]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+}
+
+function hentAdminAuthArgs() {
+  const args = [];
+  if (STATE.trm_csrf) args.push('csrf:' + STATE.trm_csrf);
+  if (+STATE.krever_admin_pin === 1 && !DEMO) {
+    if (!ADMIN_PIN) {
+      const p = prompt('Skriv inn Admin-PIN (fra RallarMekk Mobilserver) for å lagre brettet:');
+      if (p === null) return null;
+      ADMIN_PIN = String(p).trim();
+    }
+    if (ADMIN_PIN) args.push('pin:' + ADMIN_PIN);
+  }
+  return args;
+}
 
 async function rpc(spiller, cmd) {
   if (DEMO) return demoRpc(cmd);
@@ -277,9 +295,9 @@ function merkeFor(t) {
   const omslag = t.image && IMG_KINDS.includes(t.kind);
   if (eget && !egetOmslag(t) && !omslag) return '';
   const m = omslag && t.kind === 'resume_pc' ? '_merke_pocketcasts' : omslag ? '_merke_storytel' : /^spotify:/.test(u) ? '_merke_spotify' : /^tidal:/.test(u) ? '_merke_tidal' : /^radioparadise:/.test(u) ? '_merke_radioparadise' : '';
-  return m && LOGOS.has(m) ? `<img class="merke" src="${logoUrl(m)}" alt="">` : '';
+  return m && LOGOS.has(m) ? `<img class="merke" src="${esc(logoUrl(m))}" alt="">` : '';
 }
-const bg = t => { const k = kortFor(t); return k ? `background-image:url('${esc(k)}')` : ''; };
+const bg = t => { const k = kortFor(t); return k ? `background-image:url("${safeCssUrl(k)}")` : ''; };
 function beskriv(t) {
   const u = String(t.url || '');
   if (t.kind === 'lms_fav') return /^spotify:/.test(u) ? 'Spotify' : /^tidal:/.test(u) ? 'TIDAL' : /^radioparadise:/.test(u) ? 'Radio Paradise' : /^file:/.test(u) ? 'Lydfil på serveren' : 'Lyrion-favoritt';
@@ -543,12 +561,14 @@ async function utforKopi() {
   const sik = { tid: Date.now(), fra: KOPI.kilde, brett: maal.map(m => ({ mac: m, navn: navnPaa(m), brett: (STATE.boards || {})[m] ? kopi(STATE.boards[m]) : null })) };
   try { localStorage.setItem(KOPI_NOKKEL, JSON.stringify([sik, ...sikkerheter()].slice(0, 5))); }
   catch (e) { return melding('Kunne ikke ta vare på de gamle brettene, så ingenting er kopiert'); }
+  const authArgs = hentAdminAuthArgs();
+  if (!authArgs) return melding('Lagring avbrutt');
   const feil = [];
   for (const m of maal) {
     const ny = kopi(kilde), gml = (STATE.boards || {})[m] || {};
     for (const k of ['pocket_acc', 'storytel_acc']) { if (gml[k]) ny[k] = gml[k]; else delete ny[k]; }
-    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + m, 'json:' + JSON.stringify(ny)]); } catch (e) {}
-    if (r.ok) { STATE.boards = STATE.boards || {}; STATE.boards[m] = ny; } else feil.push(navnPaa(m));
+    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + m, 'json:' + JSON.stringify(ny), ...authArgs]); } catch (e) {}
+    if (r.ok) { STATE.boards = STATE.boards || {}; STATE.boards[m] = ny; } else { if (/PIN/i.test(r.error || '')) ADMIN_PIN = ''; feil.push(navnPaa(m)); }
   }
   document.getElementById('kopiDlg').close();
   if (maal.includes(MAC)) velgTouch(MAC, true);
@@ -558,10 +578,12 @@ async function angreKopi() {
   const [siste, ...resten] = sikkerheter(); if (!siste) return;
   const med = siste.brett.filter(x => x.brett), uten = siste.brett.filter(x => !x.brett);
   if (!confirm('Legge tilbake de gamle brettene på ' + med.map(x => x.navn).join(', ') + '?' + (uten.length ? '\n\n' + uten.map(x => x.navn).join(', ') + ' hadde ikke eget brett før og blir stående som nå.' : ''))) return;
+  const authArgs = hentAdminAuthArgs();
+  if (!authArgs) return melding('Angring avbrutt');
   const feil = [];
   for (const x of med) {
-    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + x.mac, 'json:' + JSON.stringify(x.brett)]); } catch (e) {}
-    if (r.ok) { STATE.boards[x.mac] = x.brett; } else feil.push(x.navn);
+    let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + x.mac, 'json:' + JSON.stringify(x.brett), ...authArgs]); } catch (e) {}
+    if (r.ok) { STATE.boards[x.mac] = x.brett; } else { if (/PIN/i.test(r.error || '')) ADMIN_PIN = ''; feil.push(x.navn); }
   }
   if (!feil.length) localStorage.setItem(KOPI_NOKKEL, JSON.stringify(resten));
   document.getElementById('kopiDlg').close();
@@ -570,10 +592,18 @@ async function angreKopi() {
 }
 
 async function lagre() {
+  if (!DEMO && STATE.er_lan_klient === 0) {
+    return melding('Skrivebeskyttet over SSH-tunnel/localhost. Åpne via serverens LAN-IP for å lagre.');
+  }
+  const authArgs = hentAdminAuthArgs();
+  if (!authArgs) return melding('Lagring avbrutt');
   let r = {};
-  try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + MAC, 'json:' + JSON.stringify(BRETT)]); } catch (e) {}
+  try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + MAC, 'json:' + JSON.stringify(BRETT), ...authArgs]); } catch (e) {}
   if (r.ok) { LAGRET = JSON.stringify(BRETT); STATE.boards = STATE.boards || {}; STATE.boards[MAC] = kopi(BRETT); tegnTopp(); melding('Lagret. Touch-en viser det nye brettet neste gang forsiden åpnes.'); }
-  else melding('Lagringen feilet: ' + (r.error || 'Lyrion svarte ikke') + '. Prøv igjen.');
+  else {
+    if (/PIN/i.test(r.error || '')) ADMIN_PIN = '';
+    melding('Lagringen feilet: ' + (r.error || 'Lyrion svarte ikke') + '. Prøv igjen.');
+  }
 }
 
 async function naaSpilles() {

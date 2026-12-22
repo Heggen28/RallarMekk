@@ -118,7 +118,8 @@ sub _ringer {
 		return;
 	}
 	delete @$h{qw(ny venter)};
-	$h->{vol}  = $alarm->volume;
+	my $defVol = $prefs->client($c)->get('alarmDefaultVolume') // $prefs->get('alarmDefaultVolume');
+	$h->{vol}  = $alarm->volume // $defVol;
 	$h->{orig} = $alarm->{_originalVolume};
 	$h->{vakt} = time() + 60;
 	Slim::Utils::Timers::killTimers($c, \&_vaktVolum);
@@ -139,7 +140,7 @@ sub _vaktVolum {
 	my $h = $husk{ $c->id } or return;
 	return if !$alarm->{_active} || time() > $h->{vakt};
 	my $v = $prefs->client($c)->get('volume');
-	if (defined $h->{orig} && $h->{orig} > $h->{vol} && $v == $h->{orig}) {
+	if (defined $h->{orig} && defined $h->{vol} && $h->{orig} > $h->{vol} && defined $v && $v == $h->{orig}) {
 		$log->warn($c->name . ": volumet hoppet til $v, satt tilbake til $h->{vol}");
 		$c->execute(['mixer', 'volume', $h->{vol}]);
 	}
@@ -166,7 +167,7 @@ sub _tilbake {
 
 	# Lyrion lar volumet stå hvis det ikke var helt likt alarmvolumet
 	my $v = $prefs->client($c)->get('volume');
-	$c->execute(['mixer', 'volume', $h->{orig}]) if defined $h->{orig} && $v == $h->{vol} && $v != $h->{orig};
+	$c->execute(['mixer', 'volume', $h->{orig}]) if defined $h->{orig} && defined $h->{vol} && defined $v && $v == $h->{vol} && $v != $h->{orig};
 
 	Slim::Player::Playlist::stopAndClear($c);
 	return _meld($c) unless @{ $h->{spor} };

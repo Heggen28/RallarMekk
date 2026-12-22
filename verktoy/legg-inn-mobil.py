@@ -63,6 +63,10 @@ FASE1_REQUIRED = [
 ]
 
 FASE2_FILES = [
+    "Plugin.pm",
+    "Settings.pm",
+    "install.xml",
+    "HTML/EN/plugins/TrmTouchBoard/html/layout.html",
     "HTML/EN/plugins/TrmTouchBoard/html/fjern.html",
     "HTML/EN/plugins/TrmTouchBoard/settings/basic.html",
 ]
@@ -144,7 +148,7 @@ def build_packages():
                 setattr(
                     t,
                     "mode",
-                    (t.mode | 0o755) if (t.isdir() or t.name.endswith("trm-tunnel-nokkel.sh")) else (t.mode | 0o644),
+                    0o755 if (t.isdir() or t.name.endswith("trm-tunnel-nokkel.sh")) else 0o644,
                 ),
                 t,
             )[1],
@@ -157,7 +161,7 @@ def build_packages():
             tar.add(
                 str(f),
                 arcname=f"{BOARD_NAVN}/{rel}",
-                filter=lambda t: (setattr(t, "mode", t.mode | 0o644), t)[1],
+                filter=lambda t: (setattr(t, "mode", 0o755 if t.isdir() else 0o644), t)[1],
             )
     return buf_f1.getvalue(), buf_f2.getvalue()
 
@@ -715,6 +719,10 @@ def main():
         f"[ -d {D}/{NAVN} ] && sudo cp -r {D}/{NAVN} $K/; "
         f"[ -f {ROTSKRIPT_DEST} ] && sudo cp -p {ROTSKRIPT_DEST} $K/; "
         f"sudo mkdir -p $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings; "
+        f"[ -f {D}/{BOARD_NAVN}/Plugin.pm ] && sudo cp -p {D}/{BOARD_NAVN}/Plugin.pm $K/{BOARD_NAVN}/; "
+        f"[ -f {D}/{BOARD_NAVN}/Settings.pm ] && sudo cp -p {D}/{BOARD_NAVN}/Settings.pm $K/{BOARD_NAVN}/; "
+        f"[ -f {D}/{BOARD_NAVN}/install.xml ] && sudo cp -p {D}/{BOARD_NAVN}/install.xml $K/{BOARD_NAVN}/; "
+        f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/layout.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/layout.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/; "
         f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/fjern.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/fjern.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/; "
         f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/basic.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/basic.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/; "
         f"TMPD=$(mktemp -d /tmp/trm.XXXXXX); chmod 700 \"$TMPD\"; trap 'rm -rf \"$TMPD\"' EXIT; "

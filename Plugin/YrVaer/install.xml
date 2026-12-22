@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_YRVAER</name>
 	<module>Plugins::YrVaer::Plugin</module>
-	<version>1.4</version>
+	<version>1.4.1</version>
 	<description>PLUGIN_YRVAER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>

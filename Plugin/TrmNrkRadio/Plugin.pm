@@ -64,7 +64,17 @@ sub _metaProvider {
 sub _rememberUrlMeta {
 	my ($url, $meta) = @_;
 	return unless $url;
-	%urlMeta = () if scalar(keys %urlMeta) > 300;
+	if (scalar(keys %urlMeta) > 300) {
+		my %keep;
+		for my $s (values %sessions) {
+			next unless ref($s) eq 'HASH';
+			$keep{ _nokkel($s->{url}) } = 1 if $s->{url};
+			$keep{ _nokkel($s->{redirect_url}) } = 1 if $s->{redirect_url};
+		}
+		for my $k (keys %urlMeta) {
+			delete $urlMeta{$k} unless $keep{$k};
+		}
+	}
 	$urlMeta{ _nokkel($url) } = $meta;
 }
 

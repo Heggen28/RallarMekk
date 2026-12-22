@@ -9,7 +9,7 @@ TRM Hjemmeforbindelse
   flyttes til 127.0.0.1 hvis den står direkte mot Lyrion. Når den er av: vanlig søk og direkte mot Lyrion.
 - Roon-modus i TrmApp får være i fred.
 --]]
-local io, os, string, tostring, tonumber, pcall, pairs, type = io, os, string, tostring, tonumber, pcall, pairs, type
+local error, io, os, string, tostring, tonumber, pcall, pairs, type = error, io, os, string, tostring, tonumber, pcall, pairs, type
 
 local oo            = require("loop.simple")
 local Applet        = require("jive.Applet")

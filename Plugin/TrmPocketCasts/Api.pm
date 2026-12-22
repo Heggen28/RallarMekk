@@ -41,6 +41,47 @@ sub save_account {
 	$prefs->set('accounts_pocketcasts', $all);
 }
 
+sub clear_account_cache {
+	my ($accId) = @_;
+	return unless defined $accId && length $accId;
+	delete $listCache{$_} for grep { /^\Q$accId\E:/ } keys %listCache;
+}
+
+sub _refresh_token_if_possible {
+	my ($accId, $cb) = @_;
+	my $acc = get_account($accId);
+	my $rt = ($acc && $acc->{refresh_token}) || '';
+	return $cb->(0) unless length $rt;
+	my $body = to_json({
+		grantType    => 'refresh_token',
+		refreshToken => $rt,
+		scope        => 'webplayer',
+	});
+	Slim::Networking::SimpleAsyncHTTP->new(
+		sub {
+			my $d = eval { from_json($_[0]->content) };
+			$d = {} unless ref($d) eq 'HASH';
+			my $tok = $d->{accessToken} || $d->{token} || '';
+			if ($tok) {
+				save_account($accId, {
+					token         => $tok,
+					refresh_token => $d->{refreshToken} || $d->{refresh_token} || $rt,
+				});
+				return $cb->(1);
+			}
+			$cb->(0);
+		},
+		sub { $cb->(0) },
+		{ timeout => 12 },
+	)->post(
+		'https://api.pocketcasts.com/user/token',
+		'Accept-Encoding' => 'identity',
+		'Content-Type'    => 'application/json',
+		'User-Agent'      => $UA,
+		$body,
+	);
+}
+
 sub _pod_jpg {
 	my ($podUuid) = @_;
 	return undef unless $podUuid && $podUuid =~ /^[0-9a-f-]+$/i;
@@ -63,15 +104,17 @@ sub login {
 
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
-			my $d = eval { from_json($_[0]->content) } || {};
+			my $d = eval { from_json($_[0]->content) };
+			$d = {} unless ref($d) eq 'HASH';
 			if (!$d->{token}) {
 				return $fail->($d->{message} || 'Pocket Casts-innlogging feilet');
 			}
 			save_account($accId, {
-				label => $label || $accId,
-				email => $email,
-				token => $d->{token},
-				uuid  => $d->{uuid} || '',
+				label         => $label || $accId,
+				email         => $email,
+				token         => $d->{token},
+				refresh_token => $d->{refreshToken} || $d->{refresh_token} || '',
+				uuid          => $d->{uuid} || '',
 			});
 			$ok->(get_account($accId));
 		},
@@ -107,7 +150,7 @@ sub _parse_episode {
 }
 
 sub fetch_tab {
-	my ($accId, $tab, $force, $ok, $fail) = @_;
+	my ($accId, $tab, $force, $ok, $fail, $retried) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? "Fant ikke Pocket Casts-kontoen '$accId'" : 'Ingen Pocket Casts-konto for denne profilen. Logg inn med egen bruker på innstillingssiden til RallarMekk Pocket Casts i Lyrion.');
 	my $aid = $acc->{id} || $accId || 'default';
@@ -135,7 +178,8 @@ sub fetch_tab {
 
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
-			my $d = eval { from_json($_[0]->content) } || {};
+			my $d = eval { from_json($_[0]->content) };
+			$d = {} unless ref($d) eq 'HASH';
 			my @items;
 			if ($tab eq 'subs') {
 				for my $p (@{ $d->{podcasts} || [] }) {
@@ -167,7 +211,16 @@ sub fetch_tab {
 			$listCache{$ckey} = { time => time(), items => \@items };
 			$ok->(\@items, $acc);
 		},
-		sub { $fail->("Pocket Casts-feil ($tab): $_[1]") },
+		sub {
+			my $err = $_[1] // '';
+			if (!$retried && $err =~ /\b401\b/) {
+				return _refresh_token_if_possible($aid, sub {
+					return fetch_tab($accId, $tab, 1, $ok, $fail, 1) if $_[0];
+					$fail->("Pocket Casts-feil ($tab): $err");
+				});
+			}
+			$fail->("Pocket Casts-feil ($tab): $err");
+		},
 		{ timeout => 14 },
 	)->post(
 		"https://api.pocketcasts.com$path",
@@ -251,8 +304,9 @@ sub podcast_episodes {
 				}
 				$raw = $out if defined $out;
 			}
-			my $d = eval { from_json($raw) } || {};
-			my $p = $d->{podcast} || {};
+			my $d = eval { from_json($raw) };
+			$d = {} unless ref($d) eq 'HASH';
+			my $p = ref($d->{podcast}) eq 'HASH' ? $d->{podcast} : {};
 			my $ptitle = $p->{title} || 'Podkast';
 			my @eps;
 			for my $e (@{ $p->{episodes} || [] }) {
@@ -282,7 +336,7 @@ sub podcast_episodes {
 
 # status: 2 = IN_PROGRESS, 3 = PLAYED
 sub update_progress {
-	my ($accId, $epUuid, $podUuid, $posSec, $status, $cb) = @_;
+	my ($accId, $epUuid, $podUuid, $posSec, $status, $cb, $retried) = @_;
 	my $acc = get_account($accId) or return ($cb && $cb->(0));
 	my $aid = $acc->{id} || $accId || 'default';
 	$posSec = int($posSec || 0);
@@ -309,7 +363,15 @@ sub update_progress {
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub { $cb->(1) if $cb },
 		sub {
-			$log->warn("Pocket Casts synk feilet: $_[1]");
+			my $err = $_[1] // '';
+			if (!$retried && $err =~ /\b401\b/) {
+				return _refresh_token_if_possible($aid, sub {
+					return update_progress($accId, $epUuid, $podUuid, $posSec, $status, $cb, 1) if $_[0];
+					$log->warn("Pocket Casts synk feilet: $err");
+					$cb->(0) if $cb;
+				});
+			}
+			$log->warn("Pocket Casts synk feilet: $err");
 			$cb->(0) if $cb;
 		},
 		{ timeout => 10 },

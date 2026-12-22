@@ -25,7 +25,13 @@ my $P   = 'Plugins::TrmPocketCasts::Plugin';
 my $SCHEME = 'trmpc';
 
 my %itemMeta;   # trmpc://-adresse => { title, artist, cover }
-my %epCache;    # episode-uuid => episode fra siste liste (lydfil og posisjon)
+my %epCache;    # "$acc:$ep_uuid" => episode fra siste liste (lydfil og posisjon)
+
+sub clear_account_cache {
+	my ($acc) = @_;
+	return unless defined $acc && length $acc;
+	delete $epCache{$_} for grep { /^\Q$acc\E:/ } keys %epCache;
+}
 
 sub getDisplayName { 'PLUGIN_TRMPOCKETCASTS_APP' }
 
@@ -113,7 +119,7 @@ sub _fmtTime {
 sub _epItem {
 	my ($acc, $ep, $withPod) = @_;
 	%epCache = () if scalar(keys %epCache) > 3000;
-	$epCache{ $ep->{uuid} } = $ep;
+	$epCache{ "$acc:$ep->{uuid}" } = $ep;
 	my $url = _url($acc, 'ep', $ep->{podcast_uuid}, $ep->{uuid});
 	_remember($url, { title => $ep->{title}, artist => $ep->{podcast_title}, cover => $ep->{image} });
 	my @l2;
@@ -255,9 +261,9 @@ sub resolve {
 	Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $podUuid, sub {
 		my $d = shift || {};
 		my ($ep) = grep { $_->{uuid} eq $epUuid } @{ $d->{episodes} || [] };
-		$play_ep->($ep || $epCache{$epUuid});
+		$play_ep->($ep || $epCache{"$acc:$epUuid"});
 	}, sub {
-		return $play_ep->($epCache{$epUuid}) if $epCache{$epUuid};
+		return $play_ep->($epCache{"$acc:$epUuid"}) if $epCache{"$acc:$epUuid"};
 		$fail->($_[0]);
 	});
 }

@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_TRMRETTIGHETER</name>
 	<module>Plugins::TrmRettigheter::Plugin</module>
-	<version>1.2.5</version>
+	<version>1.2.6</version>
 	<description>PLUGIN_TRMRETTIGHETER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>

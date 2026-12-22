@@ -18,6 +18,7 @@ use base qw(Slim::Plugin::Base);
 use Digest::MD5 qw(md5_hex);
 use File::Spec::Functions qw(catdir catfile);
 use List::Util qw(shuffle);
+use Time::HiRes ();
 
 use Slim::Control::Jive;
 use Slim::Control::Request;
@@ -36,9 +37,15 @@ my $log = Slim::Utils::Log->addLogCategory({
 my $prefs = preferences('plugin.bilderamme');
 $prefs->init({ albums => '', hours => 6, max => 1000, seconds => 10 });
 
-my @UA = ('User-Agent' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+my @UA = (
+	'User-Agent'      => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+	'Accept-Language' => 'nb-NO,nb;q=0.9,en;q=0.8',
+	'Accept-Encoding' => 'identity',
+	'Cookie'          => 'SOCS=CAISHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAm5vIAEaBgiAo_CmBg',
+);
 my $BUNKE = 60;    # bilder per liste til Touch-en
 my $run   = 0;     # løpenummer; en ny runde avbryter den forrige
+my $startupRetryDone = 0;
 our $status = '';
 our ($ferdig, $totalt) = (0, 0);    # fremdrift for hentingen; totalt 0 = henter ikke
 
@@ -195,8 +202,14 @@ sub _albums {
 		if (!@$items) {
 			$status = $fail ? 'kunne ikke lese albumene; viser lagrede bilder' : 'fant ingen bilder i albumene; viser lagrede bilder';
 			$log->error($status);
+			if ($fail && !$startupRetryDone) {
+				$startupRetryDone = 1;
+				Slim::Utils::Timers::killTimers(undef, \&refresh);
+				Slim::Utils::Timers::setTimer(undef, time() + 120, \&refresh);
+			}
 			return;
 		}
+		$startupRetryDone = 1;
 		return _download($r, $items, $fail);
 	}
 	my $url = shift @$urls;
@@ -206,7 +219,9 @@ sub _albums {
 	};
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
-			my ($album, $auth) = Plugins::Bilderamme::Album::albumKeys(shift->content);
+			my $http = shift;
+			my $finalUrl = eval { $http->url } || $url;
+			my ($album, $auth) = Plugins::Bilderamme::Album::albumKeys($http->content, $finalUrl);
 			return $bad->('fant ikke albumnøkkelen') unless $album;
 			my $nr = scalar @$urls;
 			_page($r, $album, $auth, undef, [], 1, sub { $_->{album} = $nr for @{ $_[0] }; _albums($r, $urls, [@$items, @{ $_[0] }], $fail) }, $bad);
@@ -269,7 +284,7 @@ sub _fetch {
 	}
 	my $again = sub {
 		my ($wait, $e) = @_;
-		Slim::Utils::Timers::setTimer(undef, time() + $wait, sub { _fetch($r, $names, $todo, $err + $e, $fail) });
+		Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + $wait, sub { _fetch($r, $names, $todo, $err + $e, $fail) });
 	};
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
@@ -307,7 +322,11 @@ sub _write {
 	open my $fh, '>:raw', "$p.tmp" or return 0;
 	my $ok = print {$fh} $content;
 	$ok = close($fh) && $ok;
-	return $ok && rename("$p.tmp", $p);
+	if (!$ok || !rename("$p.tmp", $p)) {
+		unlink("$p.tmp");
+		return 0;
+	}
+	return 1;
 }
 
 # skriver lista og fjerner bilder som ikke lenger er med

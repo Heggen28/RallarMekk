@@ -16,7 +16,7 @@ use warnings;
 use utf8;
 use base qw(Slim::Plugin::Base);
 
-use Digest::SHA qw(sha256_hex hmac_sha256);
+use Digest::SHA qw(sha256_hex hmac_sha256 hmac_sha256_hex);
 use HTTP::Status qw(RC_OK RC_FORBIDDEN RC_METHOD_NOT_ALLOWED);
 use JSON::XS::VersionOneAndTwo;
 use Slim::Control::Request;
@@ -177,7 +177,7 @@ sub _randHex16 {
 	$rngCounter++;
 	my $tick = eval { require Win32; Win32::GetTickCount() } // 0;
 	my $seed = join(':', Time::HiRes::time(), $$, $rngCounter, $tick, rand(), rand(), \$csrfToken);
-	return substr(hmac_sha256_hex($seed, "TRM-MS-$^O-$$"), 0, 32);
+	return substr(Digest::SHA::hmac_sha256_hex($seed, "TRM-MS-$^O-$$"), 0, 32);
 }
 
 sub _constTimeEq {
@@ -354,7 +354,9 @@ sub qrPayload {
 
 sub qrJson {
 	my ($token) = @_;
-	return to_json(qrPayload($token));
+	my $json = eval { to_json(qrPayload($token)) } // '{}';
+	utf8::decode($json) unless utf8::is_utf8($json);
+	return $json;
 }
 
 sub hentQrPrefs {
@@ -459,7 +461,8 @@ sub _isPrivateLanIpv4 {
 sub _isLoopbackIp {
 	my ($ip) = @_;
 	$ip = _cleanPeerIp($ip);
-	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0 unless length($ip);
+	return 1 if $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
 	return 0;
 }
 
@@ -543,6 +546,7 @@ sub _resolveHostIpv4 {
 sub _isLanPeer {
 	my ($peer) = @_;
 	$peer = _cleanPeerIp($peer);
+	return 0 unless length($peer);
 	if (_isLoopbackIp($peer)) {
 		return _hasSshTunnelExposure() ? 0 : 1;
 	}
@@ -747,6 +751,7 @@ sub handleRegisterHttp {
 	}
 
 	my $raw = $req->content // '';
+	utf8::encode($raw) if utf8::is_utf8($raw);
 	my $body = eval { from_json($raw) };
 	if ($@ || ref($body) ne 'HASH') {
 		return _sendJsonHttp($httpClient, $response, RC_OK, {

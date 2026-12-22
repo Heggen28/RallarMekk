@@ -158,7 +158,8 @@ sub _isPrivateLanIpv4 {
 sub _isLoopbackIp {
 	my ($ip) = @_;
 	$ip = _cleanIp($ip);
-	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0 unless length($ip);
+	return 1 if $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
 	return 0;
 }
 
@@ -242,6 +243,7 @@ sub _resolveHostIpv4 {
 sub _isLanPeer {
 	my ($peer) = @_;
 	$peer = _cleanIp($peer);
+	return 0 unless length($peer);
 	if (_isLoopbackIp($peer)) {
 		return _hasSshTunnelExposure() ? 0 : 1;
 	}
@@ -302,6 +304,8 @@ sub _isValidLocalHostHeader {
 }
 
 sub kreverAdminPin {
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	return 1 if $harPinFn && $harPinFn->();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
 	return $fn->() if $fn && _hasSshTunnelExposure();
 	return 0 if !_hasSshTunnelExposure();
@@ -310,7 +314,9 @@ sub kreverAdminPin {
 
 sub verifiserAdminPin {
 	my ($peer, $pin) = @_;
-	return (1, undef) if !_hasSshTunnelExposure();
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	my $pinSat = ($harPinFn && $harPinFn->()) ? 1 : 0;
+	return (1, undef) if !$pinSat && !_hasSshTunnelExposure();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
 	if ($fn) {
 		return $fn->($peer, $pin);
@@ -321,8 +327,10 @@ sub verifiserAdminPin {
 
 sub _canSetAktiv {
 	my ($request, $client) = @_;
-	return 1 if ($request->source // '') ne 'JSONRPC';
-	my $conn = $request->connectionID or return 0;
+	my $src = $request->source // '';
+	my $conn = $request->connectionID;
+	return 1 if !length($src) && !defined($conn);
+	return 0 unless defined $conn;
 	my $peer;
 	$peer = eval { $conn->peerhost } if ref($conn);
 	$peer = $Slim::Web::HTTP::peeraddr{$conn} if !defined($peer) || !length($peer);
@@ -375,6 +383,7 @@ sub settNokkel {
 	my $subcmd = $sperr ? 'touch-sperr' : 'touch-tillat';
 	my $feil = system('sudo', ROTSKRIPT, $subcmd, $mac);
 	return 'Kunne ikke oppdatere nøkkelfilen via låst rotskript (sudo)' if $feil != 0;
+	settAktiv($mac, 0) if $sperr;
 	$log->warn("Hjemmeforbindelse: nøkkel for $mac " . ($sperr ? 'sperret' : 'tillatt'));
 	return undef;
 }

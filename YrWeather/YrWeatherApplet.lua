@@ -6,7 +6,7 @@
 YrWeather - skjermsparer: klokke, været nå og 6 dagers varsel.
 Værdata fra MET Norway / Yr (CC BY 4.0). Hentes én gang i timen.
 --]]
-local ipairs, pcall, tonumber, tostring, type = ipairs, pcall, tonumber, tostring, type
+local ipairs, pairs, pcall, tonumber, tostring, type = ipairs, pairs, pcall, tonumber, tostring, type
 
 local oo            = require("loop.simple")
 local math          = require("math")

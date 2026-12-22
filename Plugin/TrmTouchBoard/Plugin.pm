@@ -189,7 +189,8 @@ sub _cleanIp {
 sub _isLoopbackIp {
 	my ($ip) = @_;
 	$ip = _cleanIp($ip);
-	return 1 if !length($ip) || $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
+	return 0 unless length($ip);
+	return 1 if $ip eq '127.0.0.1' || $ip eq '::1' || $ip =~ /^127\./;
 	return 0;
 }
 
@@ -302,6 +303,7 @@ sub _resolveHostIpv4 {
 sub _isLanPeer {
 	my ($peer) = @_;
 	$peer = _cleanIp($peer);
+	return 0 unless length($peer);
 	if (_isLoopbackIp($peer)) {
 		# På en lokal PC/Mac/Linux uten oppsatt SSH-tunnel skal http://localhost:9000 fungere normalt.
 		# På piCorePlayer/Linux med SSH-tunnel sperres 127.0.0.1 strengt.
@@ -366,6 +368,8 @@ sub _isValidLocalHostHeader {
 }
 
 sub kreverAdminPin {
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	return 1 if $harPinFn && $harPinFn->();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
 	return $fn->() if $fn && _hasSshTunnelExposure();
 	return 0 if !_hasSshTunnelExposure();
@@ -374,7 +378,9 @@ sub kreverAdminPin {
 
 sub verifiserAdminPin {
 	my ($peer, $pin) = @_;
-	return (1, undef) if !_hasSshTunnelExposure();
+	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
+	my $pinSat = ($harPinFn && $harPinFn->()) ? 1 : 0;
+	return (1, undef) if !$pinSat && !_hasSshTunnelExposure();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
 	if ($fn) {
 		return $fn->($peer, $pin);
@@ -391,19 +397,31 @@ sub _isDirectLanMutationAllowed {
 	return _isLanPeer($peer) ? 1 : 0;
 }
 
+sub _isSecretCredentialPref {
+	my ($name) = @_;
+	$name = lc(_trim($name));
+	return 0 unless length $name;
+	return 1 if $name =~ /^plugin\.trmmobilserver:(?:admin_pin_hash|admin_pin_salt|devices)$/;
+	return 1 if $name =~ /^plugin\.trmpocketcasts:accounts/;
+	return 1 if $name =~ /^plugin\.trmstorytel:accounts/;
+	return 1 if $name =~ /(?:^|:)(?:password|securitysecret)$/;
+	return 0;
+}
+
 sub _isProtectedTrmPref {
 	my ($name, $isWrite) = @_;
 	$name = lc(_trim($name));
 	return 0 unless length $name;
 	return 1 if $name =~ /^plugin\.trm(?:mobilserver|hjemmeforbindelse|pocketcasts|storytel|rettigheter):/;
 	return 1 if $name =~ /(?:^|:)(?:authorize|password|username|securitysecret)$/;
-	return 1 if $isWrite && $name =~ /^plugin\.(?:trmtouchboard|extensions):/;
+	return 1 if $isWrite && $name =~ /^plugin\.(?:trmtouchboard|trmnrkradio|trmvekker|bilderamme|yrvaer|extensions|state):/;
 	return 0;
 }
 
 sub _guardedRequestExecute {
 	my $request = $_[0];
-	if (ref($request) && ($request->getRequest(0) // '') eq 'pref') {
+	my $cmd0 = ref($request) ? ($request->getRequest(0) // '') : '';
+	if ($cmd0 eq 'pref' || $cmd0 eq 'playerpref') {
 		my $r1 = $request->getRequest(1) // '';
 		my $isValidate = ($r1 eq 'validate') ? 1 : 0;
 		my $prefName = $request->getParam('_prefname')
@@ -415,6 +433,13 @@ sub _guardedRequestExecute {
 			// $request->getParam('_value')
 			// ($isValidate ? $request->getRequest(3) : $request->getRequest(2));
 		my $isWrite = ($isValidate || !$request->isQuery() || (defined($newVal) && $newVal ne '?')) ? 1 : 0;
+		my $isExternal = (length($request->source // '') || defined($request->connectionID)) ? 1 : 0;
+		if ($isExternal && _isSecretCredentialPref($prefName)) {
+			$log->warn("TRM: avviste ekstern RPC-tilgang til hemmelig innstilling '$prefName'");
+			$request->addResult('error', 'Tilgang til hemmelige kontodata tillates ikke via RPC');
+			$request->setStatusDone();
+			return;
+		}
 		if (_isProtectedTrmPref($prefName, $isWrite) && !_isDirectLanMutationAllowed($request)) {
 			$log->warn("TRM: avviste tilgang til beskyttet innstilling '$prefName' fra ikke-LAN/tunnel");
 			$request->addResult('error', 'Tilgang til denne innstillingen tillates ikke over SSH-tunnel');
@@ -838,15 +863,27 @@ sub syncNowCmd {
 	$request->setStatusDone();
 }
 
+sub _authorizeBoardAdminRpc {
+	my ($request, $tunnelMsg) = @_;
+	my $src = $request->source // '';
+	return (1, undef) if !length($src) && !defined($request->connectionID);
+	if (!_isDirectLanMutationAllowed($request)) {
+		return (0, $tunnelMsg || 'Endring tillates ikke over SSH-tunnel');
+	}
+	if (!verifiserCsrfToken($request->getParam('csrf'))) {
+		return (0, 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.');
+	}
+	if (kreverAdminPin()) {
+		my ($ok, $err) = verifiserAdminPin(_extractRpcPeerIp($request), $request->getParam('pin'));
+		return (0, $err) unless $ok;
+	}
+	return (1, undef);
+}
+
 sub adminForwardCmd {
 	my $request = shift;
-	if (!_isDirectLanMutationAllowed($request)) {
-		return _fail($request, 'Kontoendring tillates ikke over SSH-tunnel');
-	}
-	if (kreverAdminPin() && (length($request->source // '') || defined($request->connectionID))) {
-		my ($ok, $err) = verifiserAdminPin(_extractRpcPeerIp($request), $request->getParam('pin'));
-		return _fail($request, $err) unless $ok;
-	}
+	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Kontoendring tillates ikke over SSH-tunnel');
+	return _fail($request, $authErr) unless $authOk;
 	my $svc  = $request->getParam('service') || '';
 	my $pre  = $svc eq 'storytel' ? 'st' : $svc eq 'pocketcasts' ? 'pc' : '';
 	return _fail($request, "Ukjent tjeneste: $svc") unless $pre;
@@ -894,14 +931,17 @@ sub adminStateQuery {
 		nrk      => _can('nrk_live')   ? 1 : 0,
 	});
 	$request->addResult('default_board',       _preset_board('standard'));
+	my $erLan = _isDirectLanMutationAllowed($request) ? 1 : 0;
+	$request->addResult('er_lan_klient',       $erLan);
+	$request->addResult('krever_admin_pin',    kreverAdminPin() ? 1 : 0);
+	$request->addResult('trm_csrf',            $erLan ? hentCsrfToken() : '');
 	$request->setStatusDone();
 }
 
 sub adminSaveBoardCmd {
 	my $request = shift;
-	if (!_isDirectLanMutationAllowed($request)) {
-		return _fail($request, 'Lagring av brett tillates ikke over SSH-tunnel');
-	}
+	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Lagring av brett tillates ikke over SSH-tunnel');
+	return _fail($request, $authErr) unless $authOk;
 	my $mac     = lc($request->getParam('mac')  || '') or return _fail($request, 'Mangler MAC');
 	my $raw     = $request->getParam('json') || ''     or return _fail($request, 'Mangler JSON');
 	my $board   = eval { from_json($raw) };
@@ -916,8 +956,9 @@ sub adminSaveBoardCmd {
 
 sub adminPresetCmd {
 	my $request = shift;
-	if (!$request->getParam('dry') && !_isDirectLanMutationAllowed($request)) {
-		return _fail($request, 'Lagring av brettmal tillates ikke over SSH-tunnel');
+	if (!$request->getParam('dry')) {
+		my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Lagring av brettmal tillates ikke over SSH-tunnel');
+		return _fail($request, $authErr) unless $authOk;
 	}
 	my $mac     = lc($request->getParam('mac') || '') or return _fail($request, 'Mangler MAC');
 	my $preset  = $request->getParam('preset') || 'standard';
@@ -932,10 +973,13 @@ sub _cacheDir {
 	return preferences('server')->get('cachedir') || Slim::Utils::OSDetect::dirsFor('cache') || '/tmp';
 }
 
+my $lastListenLaterRefresh = 0;
+
 sub listenLaterQuery {
 	my $request = shift;
 	my $bridgeSync = '/mnt/mmcblk0p2/roon-bridge/sync-cron.sh';
-	if ($request->getParam('refresh') && -x $bridgeSync) {
+	if ($request->getParam('refresh') && -x $bridgeSync && (time() - $lastListenLaterRefresh) >= 15) {
+		$lastListenLaterRefresh = time();
 		system($bridgeSync . ' >/dev/null 2>&1 </dev/null &');
 		$request->addResult('refresh_started', 1);
 	}

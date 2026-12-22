@@ -30,7 +30,10 @@ my $log = Slim::Utils::Log->addLogCategory({
 });
 
 my $prefs = preferences('plugin.yrvaer');
-my @UA = ('User-Agent' => 'RallarMekk-Vaer/1.3 (+https://github.com/Heggen28/RallarMekk)');
+my @UA = (
+	'User-Agent'      => 'RallarMekk-Vaer/1.4 (+https://github.com/Heggen28/RallarMekk)',
+	'Accept-Encoding' => 'identity',
+);
 my %cache;
 my %funnet;       # søketekst => treff
 my $sisteSok = 0;
@@ -49,6 +52,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['yrvaer', 'weather'], [0, 1, 1, \&weatherQuery]);
 	Slim::Control::Request::addDispatch(['yrvaer', 'search'],  [0, 1, 1, \&searchQuery]);
 	Slim::Control::Request::addDispatch(['yrvaer', 'places'],  [0, 1, 0, \&placesQuery]);
+	$prefs->setChange(\&_refresh, 'place', 'lat', 'lon', 'place2', 'lat2', 'lon2', 'place3', 'lat3', 'lon3', 'minutes');
 	$class->SUPER::initPlugin(@_);
 
 	# ha varselet klart før noen spør
@@ -176,8 +180,8 @@ sub searchQuery {
 			my $d = eval { from_json($_[0]->content) };
 			return $feil->('Uleselig svar fra stedssøket') unless ref $d eq 'ARRAY';
 			# byer og postnummer før hele kommuner og land
-			my @t = sort { ($a->{type} eq 'administrative') <=> ($b->{type} eq 'administrative') }
-				grep { $_->{lat} && $_->{lon} && $_->{display_name} } @$d;
+			my @t = sort { (($a->{type} // '') eq 'administrative') <=> (($b->{type} // '') eq 'administrative') }
+				grep { ref($_) eq 'HASH' && $_->{lat} && $_->{lon} && $_->{display_name} } @$d;
 			my @ut = map { {
 				name => _stedsnavn($_),
 				full => $_->{display_name},
@@ -190,8 +194,7 @@ sub searchQuery {
 		},
 		sub { $feil->("Stedssøket svarte ikke: $_[1]") },
 		{ timeout => 15 },
-	)->get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=nb&q=' . uri_escape_utf8($q),
-		'User-Agent' => 'RallarMekk-Vaer/1.3 (+https://github.com/Heggen28/RallarMekk)');
+	)->get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=nb&q=' . uri_escape_utf8($q), @UA);
 }
 
 sub placesQuery {
@@ -209,8 +212,10 @@ sub placesQuery {
 
 sub _rows {
 	my $d = shift;
+	return undef unless ref($d) eq 'HASH' && ref($d->{properties}) eq 'HASH' && ref($d->{properties}{timeseries}) eq 'ARRAY';
 	my @rows;
 	for my $e (@{ $d->{properties}{timeseries} }) {
+		next unless ref($e) eq 'HASH' && ref($e->{data}) eq 'HASH';
 		my $dt = $e->{data};
 		my ($n1, $n6, $n12) = @$dt{qw(next_1_hours next_6_hours next_12_hours)};
 		push @rows, {

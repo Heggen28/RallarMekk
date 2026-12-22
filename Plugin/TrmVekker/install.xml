@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_TRMVEKKER</name>
 	<module>Plugins::TrmVekker::Plugin</module>
-	<version>1.0.1</version>
+	<version>1.0.2</version>
 	<description>PLUGIN_TRMVEKKER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
