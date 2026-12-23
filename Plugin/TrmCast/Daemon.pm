@@ -81,7 +81,7 @@ sub detectPlatform {
 	my $os = (ref($osOverride) eq 'HASH') ? $osOverride : Slim::Utils::OSDetect::details();
 	my $osId   = $os->{os}     || '';
 	my $osName = $os->{osName} || '';
-	my $osArch = $os->{osArch} || '';
+	(my $osArch = $os->{osArch} || '') =~ s/-.*//;	# Perl says "aarch64-linux", "amd64-freebsd"
 	my $binArch = $os->{binArch} || '';
 
 	my $unameMachine = '';
@@ -100,7 +100,8 @@ sub detectPlatform {
 	}
 
 	if ($osId eq 'Linux') {
-		my $machine = $osArch || $unameMachine || '';
+		# $osArch is the machine Perl was built on. The kernel knows the one we run on.
+		my $machine = $unameMachine || $osArch;
 		my $labelArch = $machine || $binArch || 'unknown';
 		return ('Linux', $labelArch, 'trmcast-linux-aarch64') if $machine =~ /^(?:aarch64|arm64)$/i;
 		return ('Linux', $labelArch, 'trmcast-linux-x86_64')  if $machine =~ /^(?:x86_64|amd64)$/i;
@@ -128,7 +129,7 @@ sub detectPlatform {
 	}
 
 	if ($osId eq 'FreeBSD' || ($osId eq 'Unix' && $osName =~ /freebsd/i)) {
-		my $machine = $osArch || $unameMachine || '';
+		my $machine = $unameMachine || $osArch;
 		my $labelArch = $machine || $binArch || 'unknown';
 		return ('FreeBSD', $labelArch, 'trmcast-freebsd-x86_64') if $machine =~ /^(?:amd64|x86_64)$/i;
 		return ('FreeBSD', $labelArch, 'trmcast-freebsd-x86_64') if $machine eq '' && $binArch =~ /\b(?:amd64|x86_64)\b/i;

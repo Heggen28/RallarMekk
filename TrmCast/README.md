@@ -13,6 +13,12 @@
 
 ---
 
+## Kjent problem
+
+Nest Hub-skjermer kan henge seg slik at port `8009` slutter å svare, og da virker ikke Cast før skjermen er startet på nytt. TrmCast har fjernet tilkoblingene i tomgang, som er en mistenkt årsak, men det er ikke vist at det hjelper. TrmCast kan ikke vekke en skjerm som henger.
+
+---
+
 ## Støttede miljøer
 
 Byggeskriptet lager statiske (`CGO_ENABLED=0`) binærfiler uten eksterne bibliotekavhengigheter for 9 miljøer. På miljøer som ikke støttes, faller ikke pluginen tilbake til en tilfeldig binærfil — den logger og viser en tydelig feilmelding på innstillingssiden i Lyrion.
@@ -53,6 +59,7 @@ Tjenesten ligger i `TrmCast/daemon`, selve pluginen i `Plugin/TrmCast`. Fra rotm
 
 ```sh
 (cd TrmCast/daemon && go test ./...)
+perl TrmCast/test/platform.pl
 python tools/build_lyrion_repo.py
 ```
 
@@ -60,18 +67,18 @@ Skriptet bygger alle 9 binærfiler, kontrollerer dem mot `TrmCast/Bin.sha256` og
 
 ---
 
-## Hva som faktisk er prøvd (teststatus for v0.2.2)
+## Hva som faktisk er prøvd (teststatus for v0.2.2.c1)
 
 Oversikten under skiller tydelig mellom miljøer der **selve binærfilen er startet og testet med oppstart, avspilling, stopp og foreldrevakt**, og miljøer der binærfilen foreløpig bare er krysskompilert og kontrollert statisk.
 
-| Miljø | Binærfil | Oppstart / avspilling / stopp | Status i v0.2.2 |
+| Miljø | Binærfil | Oppstart / avspilling / stopp | Status |
 |---|---|---|---|
-| **Windows 11 (x86_64)** | `trmcast.exe` | **Prøvd live** (`e2e_binary_test.go` + alle Go-tester) | Kompilert `trmcast.exe` startet mot simulert Lyrion (Slimproto + HTTP) og TLS Cast-mottaker: bekreftet 0 tomgangskoblinger til port `8009`, full lydstrøm byte-for-byte, `STOP` og avslutning ved drept foreldreprosess. |
-| **Linux aarch64** | `trmcast-linux-aarch64` | Tidligere prøvd på Raspberry Pi 5 / piCorePlayer (Lyrion 9.1.1) i `0.2.1.c5`; `v0.2.2` ikke installert på Pi ennå | Krysskompilert (`CGO_ENABLED=0`), `go vet` + testbinær kompilert, ELF64 `EM_AARCH64` statisk bekreftet. |
-| **Linux x86_64** | `trmcast-linux-x86_64` | Tidligere prøvd mot ekte Lyrion 9.1.1 + simulerte Cast-enheter i `0.2.1.c5`; `v0.2.2` ikke kjørt live på Linux ennå | Krysskompilert (`CGO_ENABLED=0`), `go vet` + testbinær kompilert, ELF64 `EM_X86_64` statisk bekreftet. |
-| **Linux ARMv7 (`GOARM=7`)** | `trmcast-linux-armv7` | Ikke kjørt på ekte ARMv7-maskinvare ennå | Krysskompilert (`GOARM=7`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=7` buildinfo bekreftet. |
-| **Linux ARMv6 (`GOARM=6`)** | `trmcast-linux-armv6` | Ikke kjørt på ekte ARMv6-maskinvare ennå | Krysskompilert (`GOARM=6`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=6` buildinfo bekreftet. |
-| **Linux x86 (`386`)** | `trmcast-linux-x86` | Ikke kjørt på ekte 32-bit x86 Linux ennå | Krysskompilert (`GOARCH=386`), `go vet` + testbinær kompilert, ELF32 `EM_386` statisk bekreftet. |
+| **Windows 11 (x86_64)** | `trmcast.exe` | **Prøvd live i 0.2.2** (`e2e_binary_test.go` + alle Go-tester) | Kompilert `trmcast.exe` startet mot simulert Lyrion (Slimproto + HTTP) og TLS Cast-mottaker: bekreftet 0 tomgangskoblinger til port `8009`, full lydstrøm byte-for-byte, `STOP` og avslutning ved drept foreldreprosess. |
+| **Linux aarch64** | `trmcast-linux-aarch64` | **Prøvd live** på Raspberry Pi 5 / piCorePlayer (Lyrion 9.1.1) | Avspilling på en ekte Cast-enhet, følgeskjerm på en Nest Hub og 0 koblinger til port `8009` i ett minutts tomgang. |
+| **Linux x86_64** | `trmcast-linux-x86_64` | **Prøvd live** mot ekte Lyrion 9.1 og simulerte Cast-enheter | 46 feiltester, 21 tester av følgeskjermen og alle Go-tester bestått. |
+| **Linux ARMv7 (`GOARM=7`)** | `trmcast-linux-armv7` | Bare oppstart i emulator (QEMU), ikke kjørt på ekte ARMv7-maskinvare | Krysskompilert (`GOARM=7`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=7` buildinfo bekreftet. |
+| **Linux ARMv6 (`GOARM=6`)** | `trmcast-linux-armv6` | Bare oppstart i emulator (QEMU), ikke kjørt på ekte ARMv6-maskinvare | Krysskompilert (`GOARM=6`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=6` buildinfo bekreftet. |
+| **Linux x86 (`386`)** | `trmcast-linux-x86` | Bare oppstart på 64-bit Linux, ikke kjørt på et ekte 32-bit system | Krysskompilert (`GOARCH=386`), `go vet` + testbinær kompilert, ELF32 `EM_386` statisk bekreftet. |
 | **macOS Apple Silicon (`arm64`)** | `trmcast-macos-arm64` | Ikke kjørt på ekte Mac ennå | Krysskompilert, `go vet` + testbinær kompilert, Mach-O 64-bit `ARM64` med innebygd ad-hoc `LC_CODE_SIGNATURE` (`0x1d`) bekreftet. `kqueue`-foreldrevakt kompilert og sjekket. |
 | **macOS Intel (`x86_64`)** | `trmcast-macos-x86_64` | Ikke kjørt på ekte Mac ennå | Krysskompilert, `go vet` + testbinær kompilert, Mach-O 64-bit `X86_64` bekreftet. `kqueue`-foreldrevakt kompilert og sjekket. |
 | **FreeBSD (`amd64`)** | `trmcast-freebsd-x86_64` | Ikke kjørt på ekte FreeBSD ennå | Krysskompilert, `go vet` + testbinær kompilert, ELF64 `ELFOSABI_FREEBSD` statisk bekreftet. `kqueue`-foreldrevakt kompilert og sjekket. |

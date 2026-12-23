@@ -3,7 +3,7 @@
   <name>PLUGIN_TRMCAST</name>
   <description>PLUGIN_TRMCAST_DESC</description>
   <creator>RallarMekk</creator>
-  <version>0.2.2</version>
+  <version>0.2.2.c1</version>
   <defaultState>enabled</defaultState>
   <module>Plugins::TrmCast::Plugin</module>
   <icon>plugins/TrmCast/html/images/plugin-ikon.png</icon>

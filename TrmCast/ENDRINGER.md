@@ -1,3 +1,13 @@
+# TrmCast 0.2.2.c1
+
+Bygger på kildekoden til 0.2.2. Go-koden er den samme, bortsett fra versjonsnummeret.
+
+- **0.2.2 startet ikke på vanlig Linux, heller ikke på piCorePlayer** (`plugin/TrmCast/Daemon.pm`). Lyrion oppgir arkitekturen som `aarch64-linux` eller `x86_64-linux`, mens 0.2.2 krevde nøyaktig `aarch64` eller `x86_64`. Derfor meldte pluginen «støtter ikke dette miljøet». Det samme gjaldt FreeBSD (`amd64-freebsd`).
+- På Linux og FreeBSD spørres nå kjernen først. Verdien fra Lyrion er maskinen Perl ble bygget på, og det kan være en annen.
+- Ny test med verdiene Lyrion oppgir: `perl TrmCast/test/platform.pl`.
+
+---
+
 # TrmCast 0.2.2
 
 Bygger på kildekoden til 0.2.1.c5. Bygging og testing er beskrevet i `README.md`.

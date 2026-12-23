@@ -42,7 +42,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | Pocket Casts, TIDAL, Spotify | Your own account. TIDAL and Spotify also need their own Lyrion plugins |
 | Photo frame | A Google Photos album shared with a link |
 | Alarm sounds in `TrmRettigheter` | piCorePlayer, with your own sound files in `/mnt/mmcblk0p2/Vekkerklokkelyder/` |
-| Chromecast bridge (`TrmCast`) | Any other Chromecast bridge in Lyrion, such as CastBridge, switched off. MP3 output needs LAME on the server, FLAC does not |
+| Chromecast bridge (`TrmCast`) | Any other Chromecast bridge in Lyrion, such as CastBridge, switched off. MP3 output needs LAME on the server, FLAC does not. Tested on piCorePlayer (Raspberry Pi 5) and 64-bit Linux, and partly on Windows. **Not tested** on a real Mac, FreeBSD or 32-bit system. Google Nest Hub screens can stop responding to Cast until they are restarted. The cause is not known, and TrmCast cannot wake them |
 | Applets on the Touch | Lyrion **without** an HTTP password, because the Touch fetches the package from Lyrion |
 | Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
 | Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta.** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
