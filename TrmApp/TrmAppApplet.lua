@@ -1392,7 +1392,11 @@ function _switchLocalPlayerToIp(self, targetIp, onResult)
 					lp:connectToServer(srv)
 				end
 			end)
-			pcall(function() Player:setCurrentPlayer(lp) end)
+			-- Bevar valgt fjernspiller (f.eks. Touch -> Boom) når lokal SlimProto flyttes
+			local cp = Player:getCurrentPlayer()
+			if not cp or cp == lp then
+				pcall(function() Player:setCurrentPlayer(lp) end)
+			end
 			if onResult then onResult(ok, ok and ("Koblet til " .. targetIp) or "Kunne ikke bytte server") end
 			return
 		end

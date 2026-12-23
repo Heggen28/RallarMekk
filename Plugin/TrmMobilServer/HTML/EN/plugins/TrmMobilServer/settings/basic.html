@@ -28,33 +28,37 @@
 		[% IF !er_lan_klient %]
 		<div style="color:#991b1b"><b>Skrivebeskyttet modus:</b> QR-opprettelse og n&#248;kkelendringer er sperret fordi siden er &#229;pnet via tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
 		[% ELSIF !har_admin_pin %]
-		<div class="trm-gra" style="margin-bottom:8px">Lyrion kj&#248;rer uten globalt passord eller mangler Admin-PIN. Opprett en Admin-PIN (minst 8 tegn) her f&#248;r du lager QR-kode eller endrer n&#248;kler.</div>
-		<div class="trm-grid">
-			<label for="ny_admin_pin">Ny Admin-PIN:</label>
-			<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="new-password">
+		<div class="trm-gra">Ingen Admin-PIN er satt (valgfritt p&#229; hjemme-LAN &ndash; SSH-tunnel p&#229; <code>127.0.0.1</code> er alltid sperret).</div>
+		<details style="margin-top:6px">
+			<summary class="trm-gra" style="cursor:pointer">Valgfritt: Opprett Admin-PIN for hjemme-LAN (8+ tegn)</summary>
+			<div class="trm-grid" style="margin-top:6px">
+				<label for="ny_admin_pin">Ny Admin-PIN:</label>
+				<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="off">
 
-			<label for="gjenta_admin_pin">Gjenta Admin-PIN:</label>
-			<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="new-password">
-		</div>
-		<div class="trm-row" style="margin-top:8px">
-			<input type="submit" name="sett_admin_pin" value="Lagre Admin-PIN">
-		</div>
+				<label for="gjenta_admin_pin">Gjenta Admin-PIN:</label>
+				<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="off">
+			</div>
+			<div class="trm-row" style="margin-top:8px">
+				<input type="submit" name="sett_admin_pin" value="Lagre Admin-PIN">
+			</div>
+		</details>
 		[% ELSE %]
 		<div class="trm-grid">
 			<label for="trm_admin_pin">Admin-PIN:</label>
 			<input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="P&#229;krevd ved QR-kode, lagring og n&#248;kkelendringer">
 		</div>
 		<details style="margin-top:8px">
-			<summary class="trm-gra" style="cursor:pointer">Bytt Admin-PIN</summary>
+			<summary class="trm-gra" style="cursor:pointer">Bytt eller fjern Admin-PIN</summary>
 			<div class="trm-grid" style="margin-top:6px">
 				<label for="ny_admin_pin">Ny Admin-PIN (8+ tegn):</label>
-				<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="new-password">
+				<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="off">
 
 				<label for="gjenta_admin_pin">Gjenta ny PIN:</label>
-				<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="new-password">
+				<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="off">
 			</div>
 			<div class="trm-row" style="margin-top:6px">
 				<input type="submit" name="sett_admin_pin" value="Oppdater Admin-PIN">
+				<input type="submit" name="fjern_admin_pin" value="Fjern Admin-PIN">
 			</div>
 		</details>
 		[% END %]

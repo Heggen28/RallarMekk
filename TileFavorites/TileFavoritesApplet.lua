@@ -677,7 +677,7 @@ function _egenMac()
 end
 
 function _server(self)
-	self.player = self.player or Player:getCurrentPlayer()
+	self.player = Player:getCurrentPlayer() or self.player
 	local s = self.player and self.player:getSlimServer()
 	-- Ingen kall mens Lyrion starter på nytt eller forbindelsen er borte (punkt 6)
 	if s and s.isConnected and not s:isConnected() then return nil end
@@ -1027,6 +1027,12 @@ function notify_playerTrackChange(self, player)
 end
 function notify_playerPlaylistChange(self, player)
 	if player == self.player then self:_requestStatus() end
+end
+function notify_playerCurrent(self, player)
+	if player and player ~= self.player then
+		self.player = player
+		self:_requestStatus()
+	end
 end
 
 ------------------------------------------------------------------------

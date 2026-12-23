@@ -297,7 +297,7 @@ function merkeFor(t) {
   const m = omslag && t.kind === 'resume_pc' ? '_merke_pocketcasts' : omslag ? '_merke_storytel' : /^spotify:/.test(u) ? '_merke_spotify' : /^tidal:/.test(u) ? '_merke_tidal' : /^radioparadise:/.test(u) ? '_merke_radioparadise' : '';
   return m && LOGOS.has(m) ? `<img class="merke" src="${esc(logoUrl(m))}" alt="">` : '';
 }
-const bg = t => { const k = kortFor(t); return k ? `background-image:url("${safeCssUrl(k)}")` : ''; };
+const bg = t => { const k = kortFor(t); return k ? `background-image:url('${esc(safeCssUrl(k))}')` : ''; };
 function beskriv(t) {
   const u = String(t.url || '');
   if (t.kind === 'lms_fav') return /^spotify:/.test(u) ? 'Spotify' : /^tidal:/.test(u) ? 'TIDAL' : /^radioparadise:/.test(u) ? 'Radio Paradise' : /^file:/.test(u) ? 'Lydfil på serveren' : 'Lyrion-favoritt';

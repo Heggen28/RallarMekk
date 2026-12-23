@@ -369,24 +369,16 @@ sub _isValidLocalHostHeader {
 
 sub kreverAdminPin {
 	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
-	return 1 if $harPinFn && $harPinFn->();
-	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'kreverAdminPin');
-	return $fn->() if $fn && _hasSshTunnelExposure();
-	return 0 if !_hasSshTunnelExposure();
-	return preferences('server')->get('authorize') ? 0 : 1;
+	return ($harPinFn && $harPinFn->()) ? 1 : 0;
 }
 
 sub verifiserAdminPin {
 	my ($peer, $pin) = @_;
 	my $harPinFn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'harAdminPin');
-	my $pinSat = ($harPinFn && $harPinFn->()) ? 1 : 0;
-	return (1, undef) if !$pinSat && !_hasSshTunnelExposure();
+	return (1, undef) unless $harPinFn && $harPinFn->();
 	my $fn = UNIVERSAL::can('Plugins::TrmMobilServer::Plugin', 'verifiserAdminPin');
-	if ($fn) {
-		return $fn->($peer, $pin);
-	}
-	return (1, undef) if preferences('server')->get('authorize');
-	return (0, 'Aktiver Lyrion-passord (Authorize) eller RallarMekk Mobilserver Admin-PIN før endring.');
+	return $fn->($peer, $pin) if $fn;
+	return (1, undef);
 }
 
 sub _isDirectLanMutationAllowed {
