@@ -1,0 +1,143 @@
+[% PROCESS settings/header.html %]
+
+<input type="hidden" name="trmcast_csrf" value="[% trmcast_csrf | html %]">
+
+[% IF unsupported_msg %]
+	<div style="padding:8px 12px;margin-bottom:12px;background:#991b1b;color:#fff;border-radius:4px;font-weight:bold;">
+		[% unsupported_msg | html %]
+	</div>
+[% END %]
+
+[% IF trmcast_msg %]
+	<div style="padding:8px 12px;margin-bottom:12px;background:#1e3a5f;color:#fff;border-radius:4px;">
+		[% trmcast_msg | html %]
+	</div>
+[% END %]
+
+[% IF lame_missing %]
+	<div style="padding:8px 12px;margin-bottom:12px;background:#7c2d12;color:#fff;border-radius:4px;">
+		[% "PLUGIN_TRMCAST_LAME_MISSING" | string %]
+	</div>
+[% ELSIF lame_not_installed %]
+	<div style="padding:8px 12px;margin-bottom:12px;background:#4b3621;color:#fff;border-radius:4px;">
+		[% "PLUGIN_TRMCAST_LAME_NOTICE" | string %]
+	</div>
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_TRMCAST_STATUS" desc="PLUGIN_TRMCAST_STATUS_DESC" %]
+	<input type="checkbox" name="autorun" value="1" [% IF autorun %]checked[% END %]>
+	[% "PLUGIN_TRMCAST_AUTORUN" | string %]
+	&nbsp;&nbsp;
+	[% IF running %]
+		<strong style="color:#16a34a;">[% "PLUGIN_TRMCAST_RUNNING" | string %]</strong>
+	[% ELSE %]
+		<strong style="color:#dc2626;">[% "PLUGIN_TRMCAST_STOPPED" | string %]</strong>
+	[% END %]
+	&nbsp;&nbsp;
+	<input type="submit" name="restartDaemon" value="[% "PLUGIN_TRMCAST_BTN_RESTART" | string %]">
+	&nbsp;
+	<input type="submit" name="purgeOffline" value="[% "PLUGIN_TRMCAST_BTN_PURGE_OFFLINE" | string %]">
+	[% IF has_castbridge_xml %]
+		&nbsp;
+		<input type="submit" name="importCastBridge" value="[% "PLUGIN_TRMCAST_BTN_IMPORT_CB" | string %]">
+	[% END %]
+[% END %]
+
+[% WRAPPER setting title="PLUGIN_TRMCAST_DEVICES" desc="PLUGIN_TRMCAST_DEVICES_DESC" %]
+	<table style="border-collapse:collapse;width:100%;max-width:1240px;">
+		<thead>
+			<tr style="text-align:left;border-bottom:1px solid #666;">
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_ON" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_NAME" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_MODEL" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_FORMAT" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_FOLLOW" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_HEALTH" | string %]</th>
+				<th style="padding:5px 8px;">[% "PLUGIN_TRMCAST_COL_TLS" | string %]</th>
+				<th style="padding:5px 8px;text-align:right;">[% "PLUGIN_TRMCAST_COL_REMOVE" | string %]</th>
+			</tr>
+		</thead>
+		<tbody>
+		[% FOREACH d IN device_rows %]
+			<tr style="border-bottom:1px solid #333;">
+				<td style="padding:5px 8px;">
+					<input type="checkbox" name="dev_enabled_[% d.norm | html %]" value="1" [% IF d.enabled %]checked[% END %]>
+				</td>
+				<td style="padding:5px 8px;">
+					<input type="text" class="stdedit" name="dev_name_[% d.norm | html %]" value="[% d.name | html %]" size="20">
+				</td>
+				<td style="padding:5px 8px;">[% d.model | html %]<br><small>[% d.ip_port | html %] &middot; <code>[% d.mac | html %]</code></small></td>
+				<td style="padding:5px 8px;">
+					<select class="stdedit" name="dev_audiomode_[% d.norm | html %]">
+						<option value="auto" [% IF d.audio_mode == 'auto' %]selected[% END %]>[% "PLUGIN_TRMCAST_FMT_AUTO" | string %]</option>
+						<option value="flac48" [% IF d.audio_mode == 'flac48' %]selected[% END %]>[% "PLUGIN_TRMCAST_FMT_FLAC48" | string %]</option>
+						<option value="mp3" [% IF d.audio_mode == 'mp3' %]selected[% END %]>[% "PLUGIN_TRMCAST_FMT_MP3" | string %]</option>
+					</select>
+				</td>
+				<td style="padding:5px 8px;">
+					[% IF d.players %]
+					<select class="stdedit" name="dev_follow_[% d.norm | html %]">
+						<option value="">[% "PLUGIN_TRMCAST_FOLLOW_NONE" | string %]</option>
+						[% FOREACH p IN d.players %]
+							<option value="[% p.mac | html %]" [% IF p.mac == d.follow %]selected[% END %]>[% p.name | html %]</option>
+						[% END %]
+					</select>
+					[% END %]
+				</td>
+				<td style="padding:5px 8px;">
+					[% IF d.health_state == 'ready' %]
+						<span style="color:#16a34a;font-weight:bold;">[% d.health_label | html %]</span>
+					[% ELSIF d.health_state == 'port_wedged' %]
+						<span style="color:#d97706;font-weight:bold;">[% d.health_label | html %]</span>
+					[% ELSE %]
+						<span style="color:#888;">[% d.health_label | html %]</span>
+					[% END %]
+				</td>
+				<td style="padding:5px 8px;">[% IF d.tls_active %][% "PLUGIN_TRMCAST_TLS_ACTIVE" | string %][% ELSE %][% "PLUGIN_TRMCAST_TLS_IDLE" | string %][% END %] &middot; [% d.cast_state | html %]</td>
+				<td style="padding:5px 8px;text-align:right;">
+					<input type="submit" name="delete_dev_[% d.norm | html %]" value="[% "PLUGIN_TRMCAST_BTN_REMOVE" | string %]">
+				</td>
+			</tr>
+		[% END %]
+		</tbody>
+	</table>
+[% END %]
+
+[% IF ignored_count %]
+<details style="margin-top:10px;padding:8px 12px;border:1px solid #444;border-radius:4px;">
+	<summary style="cursor:pointer;">[% "PLUGIN_TRMCAST_HIDDEN_SUMMARY" | string %] ([% ignored_count %])</summary>
+	<div style="margin-top:8px;">
+		[% FOREACH ig IN ignored_rows %]
+			<div style="margin-bottom:4px;">
+				<strong>[% ig.name | html %]</strong> ([% ig.model | html %]) &nbsp;
+				<input type="submit" name="unignore_dev_[% ig.norm | html %]" value="[% "PLUGIN_TRMCAST_BTN_RESTORE" | string %]">
+			</div>
+		[% END %]
+	</div>
+</details>
+[% END %]
+
+<details style="margin-top:14px;padding:8px 12px;border:1px solid #444;border-radius:4px;">
+	<summary style="cursor:pointer;font-weight:bold;">[% "PLUGIN_TRMCAST_ADVANCED_SUMMARY" | string %]</summary>
+	<div style="margin-top:10px;">
+		[% WRAPPER setting title="PLUGIN_TRMCAST_HTTP_PORT" desc="PLUGIN_TRMCAST_HTTP_PORT_DESC" %]
+			<input type="text" class="stdedit" name="http_port" value="[% http_port | html %]" size="6">
+			&nbsp;<small>[% "PLUGIN_TRMCAST_BINARY_LABEL" | string %] <code>[% binary | html %]</code></small>
+		[% END %]
+
+		[% WRAPPER setting title="PLUGIN_TRMCAST_IDLE_TLS" desc="PLUGIN_TRMCAST_IDLE_TLS_DESC" %]
+			<input type="text" class="stdedit" name="idle_disconnect_sec" value="[% idle_disconnect_sec | html %]" size="5">
+			&nbsp;
+			<label><input type="checkbox" name="stop_receiver_on_stop" value="1" [% IF stop_receiver_on_stop %]checked[% END %]> [% "PLUGIN_TRMCAST_STOP_RECEIVER" | string %]</label>
+		[% END %]
+
+		[% WRAPPER setting title="PLUGIN_TRMCAST_VOLUME_MODE" desc="PLUGIN_TRMCAST_VOLUME_MODE_DESC" %]
+			<select class="stdedit" name="volume_mode">
+				<option value="bidirectional" [% IF volume_mode == 'bidirectional' %]selected[% END %]>[% "PLUGIN_TRMCAST_VOL_BIDIR" | string %]</option>
+				<option value="lms_only" [% IF volume_mode == 'lms_only' %]selected[% END %]>[% "PLUGIN_TRMCAST_VOL_LMS_ONLY" | string %]</option>
+			</select>
+		[% END %]
+	</div>
+</details>
+
+[% PROCESS settings/footer.html %]

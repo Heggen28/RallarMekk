@@ -1,8 +1,8 @@
 # RallarMekk
 
-> **Beta (v0.9.0-beta.2).** This is an early public test version. Expect rough edges, and take a backup before you install.
+> **Beta (v0.9.0-beta.4).** This is an early public test version. Expect rough edges, and take a backup before you install.
 
-RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of nine server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, and a secure connection home when you travel.
+RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of ten server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, a Chromecast bridge, and a secure connection home when you travel.
 
 The companion Android app, [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil), has its own repository.
 
@@ -42,6 +42,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | Pocket Casts, TIDAL, Spotify | Your own account. TIDAL and Spotify also need their own Lyrion plugins |
 | Photo frame | A Google Photos album shared with a link |
 | Alarm sounds in `TrmRettigheter` | piCorePlayer, with your own sound files in `/mnt/mmcblk0p2/Vekkerklokkelyder/` |
+| Chromecast bridge (`TrmCast`) | Any other Chromecast bridge in Lyrion, such as CastBridge, switched off. MP3 output needs LAME on the server, FLAC does not |
 | Applets on the Touch | Lyrion **without** an HTTP password, because the Touch fetches the package from Lyrion |
 | Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
 | Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta.** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
@@ -101,6 +102,7 @@ Each plugin works on its own. If you switch one off, the others keep working, an
 | `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
 | `TrmVekker` | RallarMekk Alarm Restore | Puts back the music that was playing before the alarm |
 | `YrVaer` | RallarMekk Weather | Weather forecast for the Touch screensaver, stored on the server |
+| `TrmCast` | RallarMekk Cast Bridge | Plays from Lyrion to Chromecast, Nest and Google TV devices, and shows cover art on Cast screens. The [TrmCast notes](TrmCast/README.md) (in Norwegian) list which systems it has been tested on |
 | `Bilderamme` | RallarMekk Photo Frame | Photos from shared Google Photos albums for the Touch screensaver |
 | `TrmMobilServer` | RallarMekk Mobile Server | QR pairing and SSH keys for RallarMekk Mobil. The tunnel requires piCorePlayer |
 | `TrmHjemmeforbindelse` | RallarMekk Home Connection | Status and key blocking for a Touch that connects home. Requires piCorePlayer |
@@ -175,7 +177,7 @@ python verktoy/legg-inn-mobil.py
 
 ## Build from source
 
-Python 3.10 or newer is enough to build the plugins and `repo.xml`:
+You need Python 3.10 or newer, and Go 1.27.5 for the Chromecast bridge. This builds the plugins and `repo.xml`:
 
 ```bash
 python tools/build_lyrion_repo.py

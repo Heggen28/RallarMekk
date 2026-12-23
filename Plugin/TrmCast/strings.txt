@@ -1,0 +1,235 @@
+PLUGIN_TRMCAST
+	EN	RallarMekk Cast Bridge (TrmCast)
+	NO	RallarMekk Cast-bro (TrmCast)
+
+PLUGIN_TRMCAST_DESC
+	EN	Modern, stable Chromecast bridge for Lyrion with on-demand TLS (Nest Hub / Fuchsia safe, no idle port 8009 probing), fixed HTTP streaming port, start coalescing, per-device audio format, companion screens and volume echo suppression.
+	NO	Moderne og stabil Chromecast-bro for Lyrion med on-demand TLS (skånsom mot Nest Hub / Fuchsia, ingen tomgangskobling mot port 8009), fast HTTP-strømmeport, start-koalesering, lydformat per enhet, følgeskjermer og volum-ekkodemping.
+
+PLUGIN_TRMCAST_STATUS
+	EN	Bridge status
+	NO	Brostatus
+
+PLUGIN_TRMCAST_STATUS_DESC
+	EN	Live status of the TrmCast background daemon and its fixed HTTP audio stream port.
+	NO	Sanntidsstatus for TrmCast-tjenesten og den faste HTTP-strømmeporten.
+
+PLUGIN_TRMCAST_AUTORUN
+	EN	Start automatically
+	NO	Start automatisk
+
+PLUGIN_TRMCAST_RUNNING
+	EN	Running
+	NO	Kjører
+
+PLUGIN_TRMCAST_STOPPED
+	EN	Stopped
+	NO	Stoppet
+
+PLUGIN_TRMCAST_BTN_RESTART
+	EN	Restart TrmCast
+	NO	Restart TrmCast
+
+PLUGIN_TRMCAST_BTN_PURGE_OFFLINE
+	EN	Remove offline entries
+	NO	Rydd bort frakoblede
+
+PLUGIN_TRMCAST_BTN_IMPORT_CB
+	EN	Import MAC/name from castbridge.xml (live only)
+	NO	Hent MAC/navn fra castbridge.xml (kun levende)
+
+PLUGIN_TRMCAST_BTN_REMOVE
+	EN	Remove
+	NO	Fjern
+
+PLUGIN_TRMCAST_BTN_RESTORE
+	EN	Restore
+	NO	Hent tilbake
+
+PLUGIN_TRMCAST_COL_ON
+	EN	On
+	NO	På
+
+PLUGIN_TRMCAST_COL_NAME
+	EN	Name in Lyrion
+	NO	Navn i Lyrion
+
+PLUGIN_TRMCAST_COL_MODEL
+	EN	Model / Address
+	NO	Modell / Adresse
+
+PLUGIN_TRMCAST_COL_FORMAT
+	EN	Audio format
+	NO	Lydformat
+
+PLUGIN_TRMCAST_COL_FOLLOW
+	EN	Show info from
+	NO	Vis info fra
+
+PLUGIN_TRMCAST_FOLLOW_NONE
+	EN	None
+	NO	Ingen
+
+PLUGIN_TRMCAST_COL_HEALTH
+	EN	Health status
+	NO	Helsestatus
+
+PLUGIN_TRMCAST_COL_TLS
+	EN	TLS / State
+	NO	TLS / Tilstand
+
+PLUGIN_TRMCAST_COL_REMOVE
+	EN	Remove
+	NO	Fjern
+
+PLUGIN_TRMCAST_FMT_AUTO
+	EN	Auto (FLAC 96 kHz)
+	NO	Auto (FLAC 96 kHz)
+
+PLUGIN_TRMCAST_FMT_FLAC48
+	EN	FLAC 48 kHz
+	NO	FLAC 48 kHz
+
+PLUGIN_TRMCAST_FMT_MP3
+	EN	MP3 48 kHz
+	NO	MP3 48 kHz
+
+PLUGIN_TRMCAST_LAME_MISSING
+	EN	LAME was not found on the Lyrion server. Devices set to MP3 will be silent until it is installed.
+	NO	Fant ikke LAME på Lyrion-serveren. Enheter som står på MP3, er uten lyd til LAME er installert.
+
+PLUGIN_TRMCAST_LAME_NOTICE
+	EN	LAME is not installed on the Lyrion server. The MP3 48 kHz audio format requires LAME to produce sound (FLAC works without LAME).
+	NO	LAME er ikke installert på Lyrion-serveren. Lydformatet MP3 48 kHz krever LAME for å gi lyd (FLAC fungerer uten LAME).
+
+PLUGIN_TRMCAST_UNSUPPORTED_PLATFORM
+	EN	TrmCast does not support this environment (%s). Supported platforms: Linux (x86_64, x86, aarch64, armv7, armv6), macOS (arm64, x86_64), FreeBSD (x86_64) and Windows (64-bit).
+	NO	TrmCast støtter ikke dette miljøet (%s). Støttede miljøer: Linux (x86_64, x86, aarch64, armv7, armv6), macOS (arm64, x86_64), FreeBSD (x86_64) og Windows (64-bit).
+
+PLUGIN_TRMCAST_TLS_ACTIVE
+	EN	TLS active
+	NO	TLS aktiv
+
+PLUGIN_TRMCAST_TLS_IDLE
+	EN	TLS idle
+	NO	TLS hvile
+
+PLUGIN_TRMCAST_HEALTH_READY
+	EN	Ready (port %d)
+	NO	Klar (port %d)
+
+PLUGIN_TRMCAST_HEALTH_WEDGED
+	EN	Nest Hub awake (8008), but Cast port 8009 is wedged — power-cycle for 10 sec
+	NO	Nest Hub våken (8008), men Cast-port 8009 henger — ta strømmen 10 sek
+
+PLUGIN_TRMCAST_HEALTH_OFFLINE
+	EN	Offline
+	NO	Frakoblet
+
+PLUGIN_TRMCAST_HIDDEN_SUMMARY
+	EN	Hidden Wi-Fi devices
+	NO	Skjulte Wi-Fi-enheter
+
+PLUGIN_TRMCAST_ADVANCED_SUMMARY
+	EN	Advanced settings (configured automatically)
+	NO	Avanserte innstillinger (ferdig satt opp automatisk)
+
+PLUGIN_TRMCAST_BINARY_LABEL
+	EN	Binary:
+	NO	Binærfil:
+
+PLUGIN_TRMCAST_HTTP_PORT
+	EN	Fixed HTTP stream port
+	NO	Fast HTTP-strømmeport
+
+PLUGIN_TRMCAST_HTTP_PORT_DESC
+	EN	Single local TCP port used to serve audio streams to all Chromecast devices (default 49200).
+	NO	Én fast lokal TCP-port for lydstrømmer til alle Chromecast-enheter (standard 49200).
+
+PLUGIN_TRMCAST_IDLE_TLS
+	EN	On-demand TLS idle disconnect (seconds)
+	NO	On-demand TLS hvilefrakobling (sekunder)
+
+PLUGIN_TRMCAST_IDLE_TLS_DESC
+	EN	Cleanly closes the CastV2 TLS socket (with TLS CloseNotify) after playback stops so Fuchsia Nest Hubs do not run out of port 8009 sockets. Keeps TLS alive during pause.
+	NO	Lukker CastV2 TLS-tilkoblingen rent (med TLS CloseNotify) etter endt avspilling slik at Fuchsia Nest Hub ikke går tom for port 8009-sockets. Beholder TLS under pause.
+
+PLUGIN_TRMCAST_STOP_RECEIVER
+	EN	Close receiver app on Stop
+	NO	Lukk mottaker-app ved Stopp
+
+PLUGIN_TRMCAST_VOLUME_MODE
+	EN	Volume synchronization
+	NO	Volumsynkronisering
+
+PLUGIN_TRMCAST_VOLUME_MODE_DESC
+	EN	Bidirectional mode includes a 1.5 s echo-suppression window and 2% deadband to prevent speaker-pair volume ping-pong.
+	NO	Toveis modus har 1,5 s ekkosperre og 2 % dødbånd for å hindre selvsving på høyttalerpar.
+
+PLUGIN_TRMCAST_VOL_BIDIR
+	EN	Bidirectional with echo suppression (recommended)
+	NO	Toveis med ekkosperre (anbefalt)
+
+PLUGIN_TRMCAST_VOL_LMS_ONLY
+	EN	Lyrion to Chromecast only
+	NO	Kun Lyrion til Chromecast
+
+PLUGIN_TRMCAST_DEVICES
+	EN	Chromecast devices
+	NO	Chromecast-enheter
+
+PLUGIN_TRMCAST_DEVICES_DESC
+	EN	Enable the devices you want Lyrion to control. Config changes are reloaded live without interrupting other playing devices. "Show info from" shows the cover and text of another player while the screen is free.
+	NO	Aktiver enhetene Lyrion skal styre. Endringer lastes inn fortløpende uten å avbryte andre spillere som spiller. «Vis info fra» viser omslag og tekst fra en annen spiller når skjermen er ledig.
+
+PLUGIN_TRMCAST_MSG_CSRF_INVALID
+	EN	Invalid security token — reload the page and try again.
+	NO	Ugyldig sikkerhetstoken — last siden på nytt og prøv igjen.
+
+PLUGIN_TRMCAST_MSG_RESTARTED
+	EN	TrmCast service was restarted.
+	NO	TrmCast-tjenesten ble startet på nytt.
+
+PLUGIN_TRMCAST_MSG_REMOVED_HIDDEN
+	EN	Removed from Lyrion and hidden from the main list (device is still on Wi-Fi — can be restored at the bottom).
+	NO	Fjernet fra Lyrion og skjult fra hovedlista (enheten sender fortsatt på Wi-Fi — kan hentes tilbake nederst).
+
+PLUGIN_TRMCAST_MSG_REMOVED_PERM
+	EN	Permanently deleted from both TrmCast and Lyrion.
+	NO	Slettet permanent fra både TrmCast og Lyrion.
+
+PLUGIN_TRMCAST_MSG_REMOVE_ERR
+	EN	Delete failed: %s
+	NO	Sletting feilet: %s
+
+PLUGIN_TRMCAST_MSG_RESTORED
+	EN	Device restored to the main list (disabled until you check it).
+	NO	Enheten er hentet tilbake i hovedlista (avslått til du krysser den av).
+
+PLUGIN_TRMCAST_MSG_RESTORE_ERR
+	EN	Could not restore device: %s
+	NO	Kunne ikke gjenopprette: %s
+
+PLUGIN_TRMCAST_MSG_PURGED
+	EN	Permanently removed %d offline entries.
+	NO	Slettet %d frakoblede gamle oppføringer permanent.
+
+PLUGIN_TRMCAST_MSG_PURGE_ERR
+	EN	Cleanup failed: %s
+	NO	Opprydding feilet: %s
+
+PLUGIN_TRMCAST_MSG_IMPORTED
+	EN	Reused existing MAC/name from castbridge.xml for %d live devices (0 dead duplicates imported).
+	NO	Gjenbrukte eksisterende MAC/navn fra castbridge.xml for %d levende enheter (0 døde duplikater importert).
+
+PLUGIN_TRMCAST_MSG_IMPORT_ERR
+	EN	Import failed: %s
+	NO	Import feilet: %s
+
+PLUGIN_TRMCAST_MSG_SAVE_ERR
+	EN	Could not save trmcast.json: %s
+	NO	Kunne ikke lagre trmcast.json: %s
+
+PLUGIN_TRMCAST_MSG_SAVED
+	EN	Saved. Other playing devices are not interrupted by device changes.
+	NO	Lagret. Aktive spillere påvirkes ikke ved enhetsendringer.

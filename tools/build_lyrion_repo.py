@@ -22,7 +22,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tarfile
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -38,6 +40,21 @@ TEXT_EXTENSIONS = {".pm", ".xml", ".txt", ".html", ".htm", ".js", ".css", ".sh",
 TOUCH_PACKAGE = "TouchRallarMekk"
 TOUCH_APPLETS = ["TileFavorites", "TrmApp", "YrWeather", "Bilderamme", "MineFunksjoner", "Nattsenking", "Vekkerskjerm"]
 TOUCH_HOST_PLUGIN = "TrmTouchBoard"
+
+# Chromecast bridge: a Go program, built from TrmCast/daemon for every platform and packed in TrmCast/Bin
+CAST_PLUGIN = "TrmCast"
+CAST_SOURCE = ROOT / "TrmCast"
+CAST_TARGETS = [  # file name, GOOS, GOARCH, GOARM
+    ("trmcast-linux-aarch64", "linux", "arm64", ""),
+    ("trmcast-linux-x86_64", "linux", "amd64", ""),
+    ("trmcast-linux-armv7", "linux", "arm", "7"),
+    ("trmcast-linux-armv6", "linux", "arm", "6"),
+    ("trmcast-linux-x86", "linux", "386", ""),
+    ("trmcast-macos-arm64", "darwin", "arm64", ""),
+    ("trmcast-macos-x86_64", "darwin", "amd64", ""),
+    ("trmcast-freebsd-x86_64", "freebsd", "amd64", ""),
+    ("trmcast.exe", "windows", "amd64", ""),
+]
 ZIP_DATE = (2026, 12, 19, 12, 0, 0)
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".bak", ".tmp"}
 
@@ -145,6 +162,30 @@ def build_touch_package(version: str, zip_path: Path) -> str:
                 raise RuntimeError(f"{info.filename}: the installer on the Touch cannot handle folders")
 
     return hashlib.sha1(zip_path.read_bytes()).hexdigest()
+
+
+def build_cast_binaries(version: str) -> dict[str, bytes]:
+    """Builds the Chromecast bridge and checks that every file equals the tested one (Bin.sha256).
+    The build is reproducible, but only with the Go version that made Bin.sha256."""
+    config = (CAST_SOURCE / "daemon/internal/config/config.go").read_text(encoding="utf-8")
+    if f'const Version = "{version}"' not in config:
+        raise RuntimeError(f"{CAST_PLUGIN}: install.xml and config.go have different versions")
+    expected = dict(reversed(line.split()) for line in
+                    (CAST_SOURCE / "Bin.sha256").read_text(encoding="utf-8").splitlines() if line.strip())
+    out: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, goos, goarch, goarm in CAST_TARGETS:
+            target = Path(tmp) / name
+            env = {**os.environ, "CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch, "GOARM": goarm}
+            subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w",
+                            "-o", str(target), "./cmd/trmcast"],
+                           cwd=CAST_SOURCE / "daemon", env=env, check=True)
+            data = target.read_bytes()
+            if hashlib.sha256(data).hexdigest() != expected.get(name):
+                raise RuntimeError(f"{name} differs from the tested file in TrmCast/Bin.sha256")
+            out[f"Bin/{name}"] = data
+    print(f"Built {len(out)} {CAST_PLUGIN} binaries, all equal to the tested files")
+    return out
 
 
 def package_plugin(plugin_dir: Path, zip_path: Path, extra: dict[str, bytes] | None = None) -> tuple[str, str]:
@@ -266,6 +307,8 @@ def main() -> None:
         zip_name = f"{pdir.name}-{meta['version']}.zip"
         zip_path = DIST_DIR / zip_name
         extra = touch_extra if pdir.name == TOUCH_HOST_PLUGIN else None
+        if pdir.name == CAST_PLUGIN:
+            extra = build_cast_binaries(meta["version"])
         sha1_hex, sha256_hex = package_plugin(pdir, zip_path, extra)
         sha256_lines.append(f"{sha256_hex}  {zip_name}")
 
