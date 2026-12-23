@@ -2,10 +2,11 @@
 <extension>
 	<name>PLUGIN_TRMHJEMMEFORBINDELSE</name>
 	<module>Plugins::TrmHjemmeforbindelse::Plugin</module>
-	<version>1.0.3</version>
+	<version>1.0.4</version>
 	<description>PLUGIN_TRMHJEMMEFORBINDELSE_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
+	<icon>plugins/TrmHjemmeforbindelse/html/images/plugin-ikon.png</icon>
 	<optionsURL>plugins/TrmHjemmeforbindelse/settings/basic.html</optionsURL>
 	<type>2</type>
 	<targetApplication>

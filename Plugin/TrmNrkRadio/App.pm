@@ -33,6 +33,7 @@ sub getDisplayName { 'PLUGIN_TRMNRKRADIO_APP' }
 
 sub _pluginDataFor {
 	my ($class, $key) = @_;
+	return 'plugins/TrmNrkRadio/html/images/icon.png' if $key eq 'icon';   # plugin-siden har eget ikon
 	return $P->_pluginDataFor($key);
 }
 

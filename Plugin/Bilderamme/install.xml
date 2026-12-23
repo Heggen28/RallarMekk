@@ -2,10 +2,10 @@
 <extension>
 	<name>PLUGIN_BILDERAMME</name>
 	<module>Plugins::Bilderamme::Plugin</module>
-	<version>0.5.2</version>
+	<version>0.5.3</version>
 	<description>PLUGIN_BILDERAMME_DESC</description>
 	<creator>RallarMekk</creator>
-	<icon>plugins/Bilderamme/html/images/icon.png</icon>
+	<icon>plugins/Bilderamme/html/images/plugin-ikon.png</icon>
 	<defaultState>enabled</defaultState>
 	<optionsURL>plugins/Bilderamme/settings/basic.html</optionsURL>
 	<type>2</type>

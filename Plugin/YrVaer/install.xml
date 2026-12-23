@@ -2,11 +2,11 @@
 <extension>
 	<name>PLUGIN_YRVAER</name>
 	<module>Plugins::YrVaer::Plugin</module>
-	<version>1.4.1</version>
+	<version>1.4.2</version>
 	<description>PLUGIN_YRVAER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
-	<icon>plugins/YrVaer/html/images/icon.png</icon>
+	<icon>plugins/YrVaer/html/images/plugin-ikon.png</icon>
 	<optionsURL>plugins/YrVaer/settings/basic.html</optionsURL>
 	<type>2</type>
 	<targetApplication>

@@ -121,7 +121,7 @@ def validate_local_files():
         if not f.is_file():
             raise FileNotFoundError(f"Mangler TrmMobilServer-fil: {f}")
     for f in sorted(KILDE_MOBIL.rglob("*")):
-        if f.is_file():
+        if f.is_file() and f.suffix != ".png":
             _check_lf_and_bom(f)
 
     sh_text = (KILDE_MOBIL / "trm-tunnel-nokkel.sh").read_text(encoding="utf-8")

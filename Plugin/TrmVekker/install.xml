@@ -2,10 +2,11 @@
 <extension>
 	<name>PLUGIN_TRMVEKKER</name>
 	<module>Plugins::TrmVekker::Plugin</module>
-	<version>1.0.2</version>
+	<version>1.0.3</version>
 	<description>PLUGIN_TRMVEKKER_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
+	<icon>plugins/TrmVekker/html/images/plugin-ikon.png</icon>
 	<type>2</type>
 	<targetApplication>
 		<id>SqueezeCenter</id>

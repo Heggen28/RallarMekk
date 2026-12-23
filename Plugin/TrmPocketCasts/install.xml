@@ -2,11 +2,11 @@
 <extension>
 	<name>PLUGIN_TRMPOCKETCASTS</name>
 	<module>Plugins::TrmPocketCasts::Plugin</module>
-	<version>2.2.3</version>
+	<version>2.2.4</version>
 	<description>PLUGIN_TRMPOCKETCASTS_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
-	<icon>plugins/TrmPocketCasts/html/images/icon.png</icon>
+	<icon>plugins/TrmPocketCasts/html/images/plugin-ikon.png</icon>
 	<optionsURL>plugins/TrmPocketCasts/settings/basic.html</optionsURL>
 	<type>2</type>
 	<targetApplication>

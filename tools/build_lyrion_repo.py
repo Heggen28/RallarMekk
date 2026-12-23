@@ -64,6 +64,7 @@ def parse_install_xml(path: Path) -> dict[str, str]:
         "version": txt("version", "1.0.0"),
         "desc_token": txt("description"),
         "creator": txt("creator", "RallarMekk"),
+        "icon": txt("icon"),
         "min_target": min_ver,
         "max_target": max_ver,
     }
@@ -268,6 +269,11 @@ def main() -> None:
         sha1_hex, sha256_hex = package_plugin(pdir, zip_path, extra)
         sha256_lines.append(f"{sha256_hex}  {zip_name}")
 
+        # The plugin page in Lyrion shows this icon before the plugin is installed
+        icon_file = f"HTML/EN/{meta['icon']}"
+        if not meta["icon"] or not (pdir / icon_file).is_file():
+            raise RuntimeError(f"{pdir.name}: icon in install.xml is missing or not found")
+        icon_url = f"https://raw.githubusercontent.com/{args.repo_slug}/{args.tag}/Plugin/{pdir.name}/{icon_file}"
         dl_url = f"https://github.com/{args.repo_slug}/releases/download/{args.tag}/{zip_name}"
         plugin_entries.append(
             f"""    <plugin name="{escape(pdir.name)}" version="{escape(meta['version'])}" minTarget="{escape(meta['min_target'])}" maxTarget="{escape(meta['max_target'])}">
@@ -275,6 +281,7 @@ def main() -> None:
       <title lang="NO">{escape(title_no)}</title>
       <desc lang="EN">{escape(desc_en)}</desc>
       <desc lang="NO">{escape(desc_no)}</desc>
+      <icon>{escape(icon_url)}</icon>
       <url>{escape(dl_url)}</url>
       <sha>{sha1_hex}</sha>
       <creator>{escape(meta['creator'])}</creator>
