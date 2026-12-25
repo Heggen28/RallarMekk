@@ -819,8 +819,8 @@ function _onGlobalInput(self, event)
 					appletManager:callService("maKidsPlayPause")
 				else
 					local player = appletManager:callService("getCurrentPlayer")
-					if player and player.pause then
-						player:pause()
+					if player and player.togglePause then
+						player:togglePause()   -- play/pause: pause() alone never resumes
 					end
 				end
 				return EVENT_CONSUME
