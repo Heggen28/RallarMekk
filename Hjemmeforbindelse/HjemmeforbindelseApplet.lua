@@ -239,16 +239,16 @@ function _settAktiv(self, paa)
 end
 
 function openSettings(self)
-	local window = Window("text_list", self:string("HJEM_TITTEL"), "settingstitle")
+	local window = Window("text_list", tostring(self:string("HJEM_TITTEL")), "settingstitle")
 	local menu = SimpleMenu("menu")
 	local statusLinje = { text = tostring(self:string("HJEM_STATUS")) .. ": " .. self:_statusTekst(), style = "item_no_arrow" }
 	menu:addItem(statusLinje)
 	menu:addItem({
-		text = self:string("HJEM_PAA"),
+		text = tostring(self:string("HJEM_PAA")),
 		style = "item_choice",
 		check = Checkbox("checkbox", function(_, paa) self:_settAktiv(paa) end, _aktiv()),
 	})
-	menu:addItem({ text = self:string("HJEM_INFO"), style = "item_no_arrow" })
+	menu:addItem({ text = tostring(self:string("HJEM_INFO")), style = "item_no_arrow" })
 	window:addWidget(menu)
 	window:addTimer(2000, function()
 		statusLinje.text = tostring(self:string("HJEM_STATUS")) .. ": " .. self:_statusTekst()

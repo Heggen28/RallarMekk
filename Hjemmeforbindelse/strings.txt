@@ -1,5 +1,5 @@
 HJEM_TITTEL
-	EN	Home connection
+	EN	Home Connection
 	NO	Hjemmeforbindelse
 
 HJEM_STATUS
