@@ -500,7 +500,10 @@ function _tegn(self, screen, sw, sh)
 		else
 			screen:filledRectangle(k.x, k.y, k.x + k.w - 1, k.y + k.h - 1, trykt and TRYKT or KORT)
 		end
-		self:_midt(screen, self.fontMid, k.navn == "slumre" and (self.min .. " minutter") or "AV",
+		local label = k.navn == "slumre"
+			and string.format(tostring(self:string("VEKKERSKJERM_MINUTES")), self.min)
+			or tostring(self:string("VEKKERSKJERM_OFF"))
+		self:_midt(screen, self.fontMid, label,
 			k.x + math.floor(k.w / 2), k.y + 130)
 	end
 end

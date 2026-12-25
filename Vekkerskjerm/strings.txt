@@ -1,3 +1,11 @@
 VEKKERSKJERM_TITLE
 	EN	Alarm screen
 	NO	Vekkerskjerm
+
+VEKKERSKJERM_MINUTES
+	EN	%d minutes
+	NO	%d minutter
+
+VEKKERSKJERM_OFF
+	EN	OFF
+	NO	AV
