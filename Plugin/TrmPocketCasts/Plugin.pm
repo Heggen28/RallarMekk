@@ -316,6 +316,9 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'pc_upnext'],        [0, 0, 1, \&pcUpNextCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_ep_state'],      [0, 0, 1, \&pcEpStateCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_episode_info'],  [0, 1, 1, \&pcEpisodeInfoQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_folders'],       [1, 1, 1, \&pcFoldersQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_folder', '_op'], [1, 0, 1, \&pcFolderCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_playlists'],     [1, 1, 1, \&pcPlaylistsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_resume_info'],   [0, 1, 1, \&resumeInfoQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_accounts'], [0, 1, 0, \&accountsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_admin_login'], [0, 0, 1, \&adminLoginCmd]);
@@ -838,7 +841,7 @@ sub pcListQuery {
 	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
 	return _fail($request, $accOrErr) unless $authOk;
 	my $acc    = $accOrErr;
-	my $tab    = $request->getParam('tab')   || 'in_progress';
+	my $tab    = lc(_trim($request->getParam('tab') // 'in_progress')) || 'in_progress';
 	my $force  = $request->getParam('force') ? 1 : 0;
 	my $offset = int($request->getParam('offset') // 0);
 	$offset = 0 if $offset < 0;
@@ -872,15 +875,19 @@ sub pcListQuery {
 			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published)) {
 				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
 			}
-			if ($tab ne 'subs' || exists $it->{starred} || exists $it->{archived}) {
+			if ($it->{state_known}) {
 				$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0);
 				$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0);
+			} else {
+				$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0) if defined $it->{starred};
+				$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0) if defined $it->{archived};
 			}
 			$i++;
 		}
 		$request->addResult('count',    $i);
 		$request->addResult('total',    $total);
 		$request->addResult('offset',   $offset);
+		$request->addResult('limit',    $limit);
 		$request->addResult('has_more', ($offset + $i < $total) ? 1 : 0);
 		$request->setStatusDone();
 	}, sub { _fail($request, $_[0]) });
@@ -1270,6 +1277,7 @@ sub pcUpNextCmd {
 		$request->addResult('ok',    1);
 		$request->addResult('op',    $res->{op} || $op);
 		$request->addResult('count', int($res->{count} // 0));
+		$request->addResult('unplayed_reset', $res->{unplayed_reset} ? 1 : 0) if exists $res->{unplayed_reset};
 		$request->setStatusDone();
 	}, sub { _fail($request, $_[0]) });
 }
@@ -1330,20 +1338,36 @@ sub pcEpisodeInfoQuery {
 	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_EPISODE_ID'))
 		unless $epUuid =~ /^[0-9a-f-]+$/i;
 
+	my %hints;
+	my $hTitle = _trim($request->getParam('title') // '');
+	$hints{title} = $hTitle if length $hTitle;
+	my $hPodTitle = _trim($request->getParam('pod_title') // $request->getParam('podcast_title') // '');
+	$hints{podcast_title} = $hPodTitle if length $hPodTitle;
+	my $hPub = _trim($request->getParam('published') // '');
+	$hints{published} = $hPub if length $hPub;
+	my $hDur = $request->getParam('duration');
+	if (defined $hDur && _trim($hDur) =~ /^\d+$/ && int(_trim($hDur)) > 0) {
+		$hints{duration} = int(_trim($hDur));
+	}
+	my $hPos = $request->getParam('pos');
+	if (defined $hPos && _trim($hPos) =~ /^\d+$/) {
+		$hints{pos} = int(_trim($hPos));
+	}
+
 	$request->setStatusProcessing();
 	Plugins::TrmPocketCasts::Api::episode_details($acc, $podUuid, $epUuid, sub {
 		my $info = shift || {};
 		my $notes = $info->{show_notes} // '';
 		$request->addResult('uuid',           $info->{uuid}          // $epUuid);
 		$request->addResult('podcast_uuid',   $info->{podcast_uuid}  // $podUuid);
-		$request->addResult('title',          $info->{title}         // '');
-		$request->addResult('podcast_title',  $info->{podcast_title} // '');
-		$request->addResult('published',      $info->{published}     // '');
-		$request->addResult('duration',       int($info->{duration}  // 0));
-		$request->addResult('pos',            int($info->{pos}       // 0));
-		$request->addResult('status',         int($info->{status}    // 0));
-		$request->addResult('starred',        $info->{starred}  ? 1 : 0);
-		$request->addResult('archived',       $info->{archived} ? 1 : 0);
+		$request->addResult('title',          $info->{title})          if defined($info->{title})         && length($info->{title});
+		$request->addResult('podcast_title',  $info->{podcast_title})  if defined($info->{podcast_title}) && length($info->{podcast_title});
+		$request->addResult('published',      $info->{published})      if defined($info->{published})     && length($info->{published});
+		$request->addResult('duration',       int($info->{duration}))  if defined($info->{duration})      && int($info->{duration}) > 0;
+		$request->addResult('pos',            int($info->{pos}))       if defined($info->{pos});
+		$request->addResult('status',         int($info->{status}))    if defined($info->{status})        && int($info->{status}) > 0;
+		$request->addResult('starred',        $info->{starred}  ? 1 : 0) if defined($info->{starred});
+		$request->addResult('archived',       $info->{archived} ? 1 : 0) if defined($info->{archived});
 		$request->addResult('image',          $info->{image}) if defined $info->{image};
 		$request->addResult('show_notes',     $notes);
 		$request->addResult('has_show_notes', $info->{has_show_notes} ? 1 : (length($notes) ? 1 : 0));
@@ -1358,6 +1382,271 @@ sub pcEpisodeInfoQuery {
 			$ci++;
 		}
 		$request->addResult('chapters_count', $ci);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) }, \%hints);
+}
+
+sub pcFoldersQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc        = $accOrErr;
+	my $client     = $request->client;
+	my $force      = $request->getParam('force') ? 1 : 0;
+	my $folderUuid = _trim($request->getParam('folder_uuid') // '');
+	my $offset     = int($request->getParam('offset') // 0);
+	$offset = 0 if $offset < 0;
+	my $limit      = int($request->getParam('limit') // 500);
+	$limit = 500  if $limit <= 0;
+	$limit = 1000 if $limit > 1000;
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, $force, sub {
+		my $res = shift || {};
+		my $hasPlus = $res->{has_plus} ? 1 : 0;
+
+		if (length $folderUuid) {
+			return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $hasPlus;
+			my $folder;
+			for my $f (@{ $res->{folders} || [] }) {
+				if (defined($f->{folder_uuid}) && $f->{folder_uuid} eq $folderUuid) {
+					$folder = $f;
+					last;
+				}
+			}
+			return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $folder;
+
+			my @pods  = @{ $folder->{podcasts} || [] };
+			my $total = scalar(@pods);
+			my $end   = $offset + $limit - 1;
+			$end = $total - 1 if $end >= $total;
+			my @slice = ($offset < $total) ? @pods[$offset .. $end] : ();
+
+			$request->addResult('has_plus',    1);
+			$request->addResult('folder_uuid', $folder->{folder_uuid});
+			$request->addResult('folder_name', $folder->{name} // '');
+			$request->addResult('color',       int($folder->{color} // 0));
+
+			my $i = 0;
+			for my $p (@slice) {
+				for my $k (qw(uuid title author image)) {
+					$request->addResultLoop('items_loop', $i, $k, $p->{$k}) if defined $p->{$k};
+				}
+				$request->addResultLoop('items_loop', $i, 'folder_uuid', $p->{folder_uuid} // $folder->{folder_uuid});
+				$i++;
+			}
+			$request->addResult('total',    $total);
+			$request->addResult('offset',   $offset);
+			$request->addResult('limit',    $limit);
+			$request->addResult('has_more', ($offset + $i < $total) ? 1 : 0);
+			$request->addResult('count',    $i);
+			$request->setStatusDone();
+			return;
+		}
+
+		$request->addResult('has_plus', $hasPlus);
+		$request->addResult('tier',     $res->{tier} // 'free');
+
+		my $fi = 0;
+		if ($hasPlus) {
+			for my $f (@{ $res->{folders} || [] }) {
+				$request->addResultLoop('folders_loop', $fi, 'uuid',               $f->{folder_uuid}) if defined $f->{folder_uuid};
+				$request->addResultLoop('folders_loop', $fi, 'name',               $f->{name} // '');
+				$request->addResultLoop('folders_loop', $fi, 'color',              int($f->{color} // 0));
+				$request->addResultLoop('folders_loop', $fi, 'podcast_count',      int($f->{podcast_count} // scalar(@{ $f->{podcasts} || [] })));
+				$request->addResultLoop('folders_loop', $fi, 'sort_position',      int($f->{sort_position} // 0));
+				$request->addResultLoop('folders_loop', $fi, 'podcasts_sort_type', int($f->{podcasts_sort_type} // 0));
+				my $firstImg = ($f->{podcasts} && @{ $f->{podcasts} }) ? $f->{podcasts}[0]{image} : undef;
+				$request->addResultLoop('folders_loop', $fi, 'image', $firstImg) if defined $firstImg && length $firstImg;
+				$fi++;
+			}
+		}
+		$request->addResult('folders_count', $fi);
+
+		my $ri = 0;
+		for my $p (@{ $res->{unfiled_podcasts} || [] }) {
+			for my $k (qw(uuid title author image)) {
+				$request->addResultLoop('root_podcasts_loop', $ri, $k, $p->{$k}) if defined $p->{$k};
+			}
+			$ri++;
+		}
+		$request->addResult('root_count', $ri);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcFolderCmd {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $client = $request->client;
+	my $op     = lc(_trim($request->getParam('_op') // $request->getParam('op') // ''));
+
+	if ($op eq 'create') {
+		my $name = _trim($request->getParam('name') // '');
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')) unless length $name;
+
+		my %opts;
+		my $rawColor = $request->getParam('color');
+		if (defined $rawColor && _trim($rawColor) =~ /^-?\d+$/) {
+			$opts{color} = int(_trim($rawColor));
+		}
+		my $rawPods = $request->getParam('podcasts');
+		if (defined $rawPods && length(_trim($rawPods))) {
+			$opts{podcast_uuids} = [ grep { length $_ } map { _trim($_) } split /,/, $rawPods ];
+		}
+
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::folder_create($acc, $name, \%opts, sub {
+			my $res = shift || {};
+			$request->addResult('ok',          1);
+			$request->addResult('op',          'create');
+			$request->addResult('folder_uuid', $res->{folder_uuid} // '');
+			$request->addResult('name',        $res->{name} // $name);
+			$request->addResult('color',       int($res->{color} // 0));
+			$request->setStatusDone();
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	if ($op eq 'rename') {
+		my $folderUuid = _trim($request->getParam('folder_uuid') // '');
+		my $name       = _trim($request->getParam('name') // '');
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless length $folderUuid;
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')) unless length $name;
+
+		my %opts;
+		my $rawColor = $request->getParam('color');
+		if (defined $rawColor && _trim($rawColor) =~ /^-?\d+$/) {
+			$opts{color} = int(_trim($rawColor));
+		}
+
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::folder_rename($acc, $folderUuid, $name, \%opts, sub {
+			my $res = shift || {};
+			$request->addResult('ok',          1);
+			$request->addResult('op',          'rename');
+			$request->addResult('folder_uuid', $res->{folder_uuid} // $folderUuid);
+			$request->addResult('name',        $res->{name} // $name);
+			$request->addResult('color',       int($res->{color} // 0));
+			$request->setStatusDone();
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	if ($op eq 'delete') {
+		my $folderUuid = _trim($request->getParam('folder_uuid') // '');
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless length $folderUuid;
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_CONFIRM_REQUIRED'))
+			unless ($request->getParam('confirm') // '') eq '1';
+
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::folder_delete($acc, $folderUuid, sub {
+			my $res = shift || {};
+			$request->addResult('ok',             1);
+			$request->addResult('op',             'delete');
+			$request->addResult('folder_uuid',    $res->{folder_uuid} // $folderUuid);
+			$request->addResult('moved_podcasts', int($res->{moved_podcasts} // 0));
+			$request->setStatusDone();
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	if ($op eq 'move') {
+		my @podUuids;
+		my $rawPods   = $request->getParam('podcasts');
+		my $singlePod = _trim($request->getParam('podcast') // '');
+		if (defined $rawPods && length(_trim($rawPods))) {
+			@podUuids = grep { length $_ } map { _trim($_) } split /,/, $rawPods;
+		} elsif (length $singlePod) {
+			@podUuids = ($singlePod);
+		}
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID')) unless @podUuids;
+
+		my $folderUuid = _trim($request->getParam('folder_uuid') // '');
+		$folderUuid = '' if lc($folderUuid) eq 'none';
+
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $folderUuid, \@podUuids, sub {
+			my $res = shift || {};
+			$request->addResult('ok',          1);
+			$request->addResult('op',          'move');
+			$request->addResult('folder_uuid', $res->{folder_uuid} // $folderUuid);
+			$request->addResult('moved',       int($res->{moved_podcasts} // scalar(@podUuids)));
+			$request->setStatusDone();
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_FOLDER_OP'));
+}
+
+sub pcPlaylistsQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $force  = $request->getParam('force') ? 1 : 0;
+	my $plUuid = _trim($request->getParam('uuid') // '');
+
+	if (length $plUuid) {
+		my $offset = int($request->getParam('offset') // 0);
+		$offset = 0 if $offset < 0;
+		my $limit  = int($request->getParam('limit') // 100);
+		$limit = 100 if $limit <= 0;
+		$limit = 500 if $limit > 500;
+
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::playlist_episodes($acc, $plUuid, {
+			force  => $force,
+			offset => $offset,
+			limit  => $limit,
+		}, sub {
+			my $res = shift || {};
+			$request->addResult('uuid',     $res->{uuid}  // $plUuid);
+			$request->addResult('title',    $res->{title} // '');
+			$request->addResult('manual',   $res->{manual} ? 1 : 0);
+			$request->addResult('total',    int($res->{total_episodes} // 0));
+			$request->addResult('offset',   int($res->{offset} // $offset));
+			$request->addResult('limit',    int($res->{limit}  // $limit));
+			$request->addResult('has_more', $res->{has_more} ? 1 : 0);
+
+			my $i = 0;
+			for my $it (@{ $res->{episodes} || [] }) {
+				for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published)) {
+					$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
+				}
+				if ($it->{state_known}) {
+					$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0);
+					$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0);
+				} else {
+					$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0) if defined $it->{starred};
+					$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0) if defined $it->{archived};
+				}
+				$i++;
+			}
+			$request->addResult('count', $i);
+			$request->setStatusDone();
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::fetch_playlists($acc, $force, sub {
+		my $list = shift || [];
+		my $i = 0;
+		for my $pl (@$list) {
+			$request->addResultLoop('items_loop', $i, 'uuid',            $pl->{uuid}) if defined $pl->{uuid};
+			$request->addResultLoop('items_loop', $i, 'title',           $pl->{title} // '');
+			$request->addResultLoop('items_loop', $i, 'manual',          $pl->{manual} ? 1 : 0);
+			$request->addResultLoop('items_loop', $i, 'icon_id',         int($pl->{icon_id} // 0));
+			$request->addResultLoop('items_loop', $i, 'sort_type',       int($pl->{sort_type} // 0));
+			$request->addResultLoop('items_loop', $i, 'all_podcasts',    $pl->{all_podcasts} ? 1 : 0);
+			$request->addResultLoop('items_loop', $i, 'starred',         $pl->{starred} ? 1 : 0);
+			$request->addResultLoop('items_loop', $i, 'filter_hours',    int($pl->{filter_hours} // 0));
+			$request->addResultLoop('items_loop', $i, 'filter_duration', $pl->{filter_duration} ? 1 : 0);
+			$request->addResultLoop('items_loop', $i, 'longer_than',     int($pl->{longer_than} // 0));
+			$request->addResultLoop('items_loop', $i, 'shorter_than',    int($pl->{shorter_than} // 0));
+			$i++;
+		}
+		$request->addResult('count', $i);
+		$request->addResult('total', $i);
 		$request->setStatusDone();
 	}, sub { _fail($request, $_[0]) });
 }

@@ -536,11 +536,11 @@ PLUGIN_TRMPOCKETCASTS_DISCOVER_YOU_MIGHT_LIKE
 
 PLUGIN_TRMPOCKETCASTS_DISCOVER_LOVED_BY
 	EN	Loved by listeners of
-	NO	Likt av lyttere på
+	NO	Likt av lyttere av
 
 PLUGIN_TRMPOCKETCASTS_DISCOVER_LOVED_BY_X
 	EN	Loved by listeners of %s
-	NO	Likt av lyttere på %s
+	NO	Likt av lyttere av %s
 
 PLUGIN_TRMPOCKETCASTS_DISCOVER_BECAUSE_YOU_LIKE
 	EN	Because you like
@@ -793,3 +793,119 @@ PLUGIN_TRMPOCKETCASTS_REG_US
 PLUGIN_TRMPOCKETCASTS_REG_ZA
 	EN	South Africa
 	NO	Sør-Afrika
+
+PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED
+	EN	Pocket Casts Plus is required for folders
+	NO	Pocket Casts Plus kreves for mapper
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME
+	EN	Folder name is required
+	NO	Mappenavn må fylles ut
+
+PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND
+	EN	Folder not found
+	NO	Fant ikke mappen
+
+PLUGIN_TRMPOCKETCASTS_ERR_PLAYLIST_NOT_FOUND
+	EN	Filter not found
+	NO	Fant ikke filteret
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_FOLDER_OP
+	EN	Invalid folder operation
+	NO	Ugyldig mappeoperasjon
+
+PLUGIN_TRMPOCKETCASTS_TAB_FILTERS
+	EN	Filters
+	NO	Filtre
+
+PLUGIN_TRMPOCKETCASTS_TAB_FOLDERS
+	EN	Folders
+	NO	Mapper
+
+PLUGIN_TRMPOCKETCASTS_TAB_STARRED
+	EN	Starred
+	NO	Stjernemerket
+
+PLUGIN_TRMPOCKETCASTS_TAB_HISTORY
+	EN	Listening History
+	NO	Lyttehistorikk
+
+PLUGIN_TRMPOCKETCASTS_NO_FILTERS
+	EN	No filters found
+	NO	Ingen filtre funnet
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_NEW
+	EN	New folder...
+	NO	Ny mappe...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_CREATED
+	EN	Folder created: %s
+	NO	Mappe opprettet: %s
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_RENAME
+	EN	Rename folder...
+	NO	Gi mappen nytt navn...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_RENAMED
+	EN	Folder renamed to: %s
+	NO	Mappen fikk nytt navn: %s
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_DELETE
+	EN	Delete folder...
+	NO	Slett mappe...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_DELETE_CONFIRM
+	EN	Confirm delete folder "%s" (podcasts will not be unsubscribed)
+	NO	Bekreft sletting av mappen «%s» (podkastene forblir abonnert)
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_DELETED
+	EN	Folder deleted
+	NO	Mappen er slettet
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_ADD_PODCASTS
+	EN	Add podcasts to folder...
+	NO	Legg til podkaster i mappen...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVE_PODCASTS
+	EN	Remove podcasts from folder...
+	NO	Fjern podkaster fra mappen...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_EMPTY
+	EN	No podcasts in this folder
+	NO	Ingen podkaster i denne mappen
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_NO_OTHER_PODCASTS
+	EN	All subscribed podcasts are already in this folder
+	NO	Alle abonnerte podkaster ligger allerede i denne mappen
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_PODCAST_COUNT
+	EN	%d podcasts
+	NO	%d podkaster
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_UNFILED
+	EN	Unfiled podcasts
+	NO	Podkaster uten mappe
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_MOVED_OK
+	EN	Podcast moved to folder
+	NO	Podkasten er flyttet til mappen
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVED_OK
+	EN	Podcast removed from folder
+	NO	Podkasten er fjernet fra mappen
+
+PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDERS
+	EN	Back to folders
+	NO	Tilbake til mapper
+
+PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDER
+	EN	Back to folder
+	NO	Tilbake til mappen
+
+PLUGIN_TRMPOCKETCASTS_MOVE_TO_FOLDER
+	EN	Move to folder...
+	NO	Flytt til mappe...
+
+PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVE_FROM
+	EN	Remove from folder (unfiled)
+	NO	Fjern fra mappe (uten mappe)

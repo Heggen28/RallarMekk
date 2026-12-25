@@ -477,7 +477,7 @@ sub _epDetailsFeed {
 			};
 
 			$cb->({ items => \@items });
-		}, sub { $cb->(_errItems($client, $_[0])) });
+		}, sub { $cb->(_errItems($client, $_[0])) }, $ep);
 	};
 }
 
@@ -585,8 +585,60 @@ sub _podItem {
 	};
 }
 
+sub _podMoveToFolderActionFeed {
+	my ($acc, $podUuid, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $folderUuid, [ $podUuid ], sub {
+			my $tok = length($folderUuid // '')
+				? 'PLUGIN_TRMPOCKETCASTS_FOLDER_MOVED_OK'
+				: 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVED_OK';
+			$cb->({ items => [
+				{ name => _tr($client, $tok), type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_PODCAST'), type => 'link', url => _podFeed($acc, $podUuid, { force => 1 }) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _podMoveToFolderFeed {
+	my ($acc, $podUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, 0, sub {
+			my $res = shift || {};
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED'), type => 'text' } ] })
+				unless $res->{has_plus};
+			my $curFolder = '';
+			for my $p (@{ $res->{podcasts} || [] }) {
+				if (defined($p->{uuid}) && $p->{uuid} eq $podUuid) {
+					$curFolder = $p->{folder_uuid} // '';
+					last;
+				}
+			}
+			my @items;
+			for my $f (@{ $res->{folders} || [] }) {
+				my $fuuid = $f->{folder_uuid} // '';
+				my $lbl   = $f->{name} || $fuuid;
+				$lbl = '* ' . $lbl if length($curFolder) && $curFolder eq $fuuid;
+				push @items, {
+					name => $lbl,
+					type => 'link',
+					url  => _podMoveToFolderActionFeed($acc, $podUuid, $fuuid),
+				};
+			}
+			push @items, {
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVE_FROM'),
+				type => 'link',
+				url  => _podMoveToFolderActionFeed($acc, $podUuid, ''),
+			};
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
 sub _podAboutFeed {
-	my ($d) = @_;
+	my ($acc, $d) = @_;
 	return sub {
 		my ($client, $cb) = @_;
 		my @items;
@@ -603,6 +655,23 @@ sub _podAboutFeed {
 			}
 		}
 		push @items, { name => $d->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'), type => 'text' } unless @items;
+
+		if ($acc && $d->{subscribed} && defined($d->{uuid}) && length($d->{uuid})) {
+			return Plugins::TrmPocketCasts::Api::subscription_status($acc, 0, sub {
+				my $st = shift || {};
+				if ($st->{has_plus}) {
+					unshift @items, {
+						name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MOVE_TO_FOLDER'),
+						type => 'link',
+						url  => _podMoveToFolderFeed($acc, $d->{uuid}),
+					};
+				}
+				$cb->({ items => \@items });
+			}, sub {
+				$cb->({ items => \@items });
+			});
+		}
+
 		$cb->({ items => \@items });
 	};
 }
@@ -696,7 +765,8 @@ sub _podFeed {
 			if ($offset == 0 && !length($q)) {
 				if ((defined($d->{description}) && length($d->{description}))
 					|| (defined($d->{author}) && length($d->{author}))
-					|| (defined($d->{category}) && length($d->{category}))) {
+					|| (defined($d->{category}) && length($d->{category}))
+					|| $d->{subscribed}) {
 					my $summary = _shortText($d->{description} || $d->{author} || '', 120);
 					push @items, {
 						name  => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ABOUT_PODCAST'),
@@ -704,7 +774,7 @@ sub _podFeed {
 						line2 => $summary,
 						type  => 'link',
 						image => $d->{image},
-						url   => _podAboutFeed($d),
+						url   => _podAboutFeed($acc, $d),
 					};
 				}
 
@@ -927,6 +997,303 @@ sub _discoverFeed {
 	};
 }
 
+sub _playlistEpisodesFeed {
+	my ($acc, $plUuid, $offset) = @_;
+	$offset = int($offset || 0);
+	$offset = 0 if $offset < 0;
+	my $limit = 50;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::playlist_episodes($acc, $plUuid, {
+			force  => 0,
+			offset => $offset,
+			limit  => $limit,
+		}, sub {
+			my $d   = shift || {};
+			my @eps = @{ $d->{episodes} || [] };
+			my @items;
+			if ($offset == 0 && @eps) {
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_EPISODE_DETAILS_MENU'),
+					type => 'link',
+					url  => _podEpActionsListFeed($acc, \@eps),
+				};
+			}
+			if (@eps) {
+				push @items, map { _epItem($client, $acc, $_, 1) } @eps;
+			} else {
+				push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES_HERE'), type => 'text' };
+			}
+			if ($d->{has_more}) {
+				my $nextOffset = $offset + $limit;
+				my $total      = int($d->{total_episodes} || ($nextOffset + $limit));
+				my $from       = $nextOffset + 1;
+				my $to         = $nextOffset + $limit;
+				$to = $total if $to > $total;
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MORE_EPISODES', $from, $to, $total),
+					type => 'link',
+					url  => _playlistEpisodesFeed($acc, $plUuid, $nextOffset),
+				};
+			}
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _playlistsFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_playlists($acc, 0, sub {
+			my $list = shift || [];
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_FILTERS'), type => 'text' } ] })
+				unless @$list;
+			my @items = map {
+				my $pl = $_;
+				{
+					name => $pl->{title} || $pl->{uuid},
+					type => 'link',
+					url  => _playlistEpisodesFeed($acc, $pl->{uuid}, 0),
+				}
+			} @$list;
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderCreateFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb, $args) = @_;
+		my $name = ($args && defined $args->{search}) ? $args->{search} : '';
+		$name =~ s/^\s+|\s+$//g;
+		return $cb->(_errItems($client, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')))
+			unless length $name;
+		Plugins::TrmPocketCasts::Api::folder_create($acc, $name, {}, sub {
+			$cb->({ items => [
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_CREATED', $name), type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDERS'), type => 'link', url => _foldersFeed($acc) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderRenameFeed {
+	my ($acc, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb, $args) = @_;
+		my $name = ($args && defined $args->{search}) ? $args->{search} : '';
+		$name =~ s/^\s+|\s+$//g;
+		return $cb->(_errItems($client, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')))
+			unless length $name;
+		Plugins::TrmPocketCasts::Api::folder_rename($acc, $folderUuid, $name, {}, sub {
+			$cb->({ items => [
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_RENAMED', $name), type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDER'), type => 'link', url => _folderDetailFeed($acc, $folderUuid) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderDeleteActionFeed {
+	my ($acc, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::folder_delete($acc, $folderUuid, sub {
+			$cb->({ items => [
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_DELETED'), type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDERS'), type => 'link', url => _foldersFeed($acc) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderDeleteConfirmFeed {
+	my ($acc, $folderUuid, $folderName) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		$cb->({ items => [
+			{
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_DELETE_CONFIRM', $folderName || ''),
+				type => 'link',
+				url  => _folderDeleteActionFeed($acc, $folderUuid),
+			},
+			{
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_CANCEL'),
+				type => 'link',
+				url  => _folderDetailFeed($acc, $folderUuid),
+			},
+		] });
+	};
+}
+
+sub _folderMovePodActionFeed {
+	my ($acc, $targetFolderUuid, $podUuid, $backFolderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $targetFolderUuid, [ $podUuid ], sub {
+			my $tok = length($targetFolderUuid // '')
+				? 'PLUGIN_TRMPOCKETCASTS_FOLDER_MOVED_OK'
+				: 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVED_OK';
+			$cb->({ items => [
+				{ name => _tr($client, $tok), type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDER'), type => 'link', url => _folderDetailFeed($acc, $backFolderUuid) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderAddPodcastsFeed {
+	my ($acc, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, 0, sub {
+			my $res = shift || {};
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED'), type => 'text' } ] })
+				unless $res->{has_plus};
+			my @other = grep { ($_->{folder_uuid} // '') ne $folderUuid } @{ $res->{podcasts} || [] };
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_NO_OTHER_PODCASTS'), type => 'text' } ] })
+				unless @other;
+			my @items = map {
+				my $p = $_;
+				{
+					name  => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+					line1 => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+					line2 => $p->{author} || '',
+					type  => 'link',
+					image => $p->{image},
+					url   => _folderMovePodActionFeed($acc, $folderUuid, $p->{uuid}, $folderUuid),
+				}
+			} @other;
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderRemovePodcastsFeed {
+	my ($acc, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, 0, sub {
+			my $res = shift || {};
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED'), type => 'text' } ] })
+				unless $res->{has_plus};
+			my ($folder) = grep { defined($_->{folder_uuid}) && $_->{folder_uuid} eq $folderUuid } @{ $res->{folders} || [] };
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND'), type => 'text' } ] })
+				unless $folder;
+			my @pods = @{ $folder->{podcasts} || [] };
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_EMPTY'), type => 'text' } ] })
+				unless @pods;
+			my @items = map {
+				my $p = $_;
+				{
+					name  => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+					line1 => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+					line2 => $p->{author} || '',
+					type  => 'link',
+					image => $p->{image},
+					url   => _folderMovePodActionFeed($acc, '', $p->{uuid}, $folderUuid),
+				}
+			} @pods;
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _folderDetailFeed {
+	my ($acc, $folderUuid) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, 0, sub {
+			my $res = shift || {};
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED'), type => 'text' } ] })
+				unless $res->{has_plus};
+			my ($folder) = grep { defined($_->{folder_uuid}) && $_->{folder_uuid} eq $folderUuid } @{ $res->{folders} || [] };
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND'), type => 'text' } ] })
+				unless $folder;
+
+			my @pods = @{ $folder->{podcasts} || [] };
+			my @items = (
+				{
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_RENAME'),
+					type => 'search',
+					url  => _folderRenameFeed($acc, $folderUuid),
+				},
+				{
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_ADD_PODCASTS'),
+					type => 'link',
+					url  => _folderAddPodcastsFeed($acc, $folderUuid),
+				},
+			);
+			if (@pods) {
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVE_PODCASTS'),
+					type => 'link',
+					url  => _folderRemovePodcastsFeed($acc, $folderUuid),
+				};
+			}
+			push @items, {
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_DELETE'),
+				type => 'link',
+				url  => _folderDeleteConfirmFeed($acc, $folderUuid, $folder->{name}),
+			};
+
+			if (@pods) {
+				push @items, map { _podItem($client, $acc, $_) } @pods;
+			} else {
+				push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_EMPTY'), type => 'text' };
+			}
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _foldersFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::fetch_folders_and_podcasts($acc, 0, sub {
+			my $res = shift || {};
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED'), type => 'text' } ] })
+				unless $res->{has_plus};
+			my @items = (
+				{
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_NEW'),
+					type => 'search',
+					url  => _folderCreateFeed($acc),
+				},
+			);
+			for my $f (@{ $res->{folders} || [] }) {
+				my $cnt      = int($f->{podcast_count} // scalar(@{ $f->{podcasts} || [] }));
+				my $firstImg = ($f->{podcasts} && @{ $f->{podcasts} }) ? $f->{podcasts}[0]{image} : undef;
+				push @items, {
+					name  => $f->{name} || $f->{folder_uuid},
+					line1 => $f->{name} || $f->{folder_uuid},
+					line2 => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_PODCAST_COUNT', $cnt),
+					type  => 'link',
+					($firstImg ? (image => $firstImg) : ()),
+					url   => _folderDetailFeed($acc, $f->{folder_uuid}),
+				};
+			}
+			my @unfiled = @{ $res->{unfiled_podcasts} || [] };
+			if (@unfiled) {
+				push @items, {
+					name  => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_UNFILED'),
+					line1 => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_UNFILED'),
+					line2 => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_PODCAST_COUNT', scalar(@unfiled)),
+					type  => 'link',
+					url   => sub {
+						my ($cl, $ucb) = @_;
+						$ucb->({ items => [ map { _podItem($cl, $acc, $_) } @unfiled ] });
+					},
+				};
+			}
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
 sub handleFeed {
 	my ($client, $cb, $args) = @_;
 	my $r = rights($client);
@@ -939,15 +1306,35 @@ sub handleFeed {
 	}
 	my $resume = _url($acc, 'resume');
 	_remember($resume, { title => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_PODCAST'), artist => 'Pocket Casts' });
-	$cb->({ items => [
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF'), type => 'audio', url => $resume, play => $resume, on_select => 'play' },
-		{ name => 'Up Next',         type => 'link', url => _tabFeed($acc, 'up_next') },
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS'),   type => 'link', url => _tabFeed($acc, 'in_progress') },
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES'),  type => 'link', url => _tabFeed($acc, 'new_releases') },
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS'), type => 'link', url => _tabFeed($acc, 'subs') },
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_SEARCH'),       type => 'search', url => _searchFeed($acc) },
-		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER'),     type => 'link',   url => _discoverFeed($acc) },
-	] });
+
+	my $emitMenu = sub {
+		my ($hasPlus) = @_;
+		my @items = (
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF'), type => 'audio', url => $resume, play => $resume, on_select => 'play' },
+			{ name => 'Up Next',         type => 'link', url => _tabFeed($acc, 'up_next') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS'),   type => 'link', url => _tabFeed($acc, 'in_progress') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES'),  type => 'link', url => _tabFeed($acc, 'new_releases') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS'), type => 'link', url => _tabFeed($acc, 'subs') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_FILTERS'),       type => 'link', url => _playlistsFeed($acc) },
+		);
+		if ($hasPlus) {
+			push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_FOLDERS'), type => 'link', url => _foldersFeed($acc) };
+		}
+		push @items, (
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_STARRED'),       type => 'link', url => _tabFeed($acc, 'starred') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_HISTORY'),       type => 'link', url => _tabFeed($acc, 'history') },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_SEARCH'),       type => 'search', url => _searchFeed($acc) },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER'),     type => 'link',   url => _discoverFeed($acc) },
+		);
+		$cb->({ items => \@items });
+	};
+
+	Plugins::TrmPocketCasts::Api::subscription_status($acc, 0, sub {
+		my $st = shift || {};
+		$emitMenu->($st->{has_plus} ? 1 : 0);
+	}, sub {
+		$emitMenu->(0);
+	});
 }
 
 # ---- Pause mens adressen hentes ---------------------------------------------------------
