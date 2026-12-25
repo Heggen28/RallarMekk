@@ -1,0 +1,44 @@
+
+KIDSLOCK_PLAYING_ON
+	EN	Playing on:\n%s
+	NO	Spiller på:\n%s
+
+KIDSLOCK_SWITCHED_TO
+	EN	Switched to:\n%s
+	NO	Byttet til:\n%s
+
+KIDSLOCK_MAX_VOLUME
+	EN	Max volume: %d%%
+	NO	Maks volum: %d%%
+
+KIDSLOCK_VOLUME
+	EN	Volume: %d%%
+	NO	Volum: %d%%
+
+KIDSLOCK_NOW_PLAYING
+	EN	Now Playing
+	NO	Spiller nå
+
+KIDSLOCK_SLEEP_TIMER
+	EN	Sleep Timer
+	NO	Sovetimer
+
+KIDSLOCK_SWITCH_TO
+	EN	Switch to %s
+	NO	Bytt til %s
+
+KIDSLOCK_KIDS_ON
+	EN	Kids mode ON
+	NO	Barnerom-modus PÅ
+
+KIDSLOCK_PARENT_ON
+	EN	Parent mode ON
+	NO	Foreldremodus PÅ
+
+KIDSLOCK_KEYLOCK_ON
+	EN	Key lock ON\n(Volume and pause only)
+	NO	Tastelås PÅ\n(Kun volum og pause)
+
+KIDSLOCK_KEYLOCK_OFF
+	EN	Key lock OFF
+	NO	Tastelås AV

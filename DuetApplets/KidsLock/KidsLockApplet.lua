@@ -1,8 +1,7 @@
 --[[ English overview: Squeezebox Duet Kids Lock (KidsLockApplet)
-     Kid-safe Controller UI for Squeezebox Duet with simplified home menu, fixed speaker
-     selection, and 2-stage audiobook precision seeking mapped to the scroll wheel.
-     Optional auxiliary audiobook services (maKids*) are invoked via appletManager:callService
-     only when such an applet is installed on the controller. --]]
+     Kid-safe Controller UI for Squeezebox Duet with a simplified home menu (Spotify, Now Playing,
+     Sleep Timer), fixed speaker selection, volume cap, key lock, and a seek scale on the scroll
+     wheel for long tracks. Everything goes through Lyrion. Texts are in strings.txt. --]]
 
 local pairs, ipairs, tostring, tonumber, type, pcall = pairs, ipairs, tostring, tonumber, type, pcall
 
@@ -18,6 +17,10 @@ local Group     = require("jive.ui.Group")
 local Icon      = require("jive.ui.Icon")
 local Label     = require("jive.ui.Label")
 local Popup     = require("jive.ui.Popup")
+local Slider    = require("jive.ui.Slider")
+local Canvas    = require("jive.ui.Canvas")
+local Font      = require("jive.ui.Font")
+local Surface   = require("jive.ui.Surface")
 local Timer     = require("jive.ui.Timer")
 
 local jnt           = jnt
@@ -28,12 +31,12 @@ module(..., Framework.constants)
 oo.class(_M, Applet)
 
 
--- The two allowed room speakers for Kids' Room
+-- The two allowed room speakers. Change lyrionName (or lyrionId, the player's MAC address)
+-- to your own players; name is shown on the screen. lyrionId = nil matches by name only.
 local ROOM_SPEAKERS = {
 	skjerm = {
 		key        = "skjerm",
 		name       = "Kids' Room Display",
-		maPlayerId = "00000000-0000-0000-0000-000000000001",
 		lyrionId   = "02:00:00:00:00:01",
 		lyrionName = "Kids' Room Display",
 		menuId     = "kidsLockSpeakerSkjerm",
@@ -41,27 +44,39 @@ local ROOM_SPEAKERS = {
 	par = {
 		key        = "par",
 		name       = "Kids' Room Pair",
-		maPlayerId = "00000000-0000-0000-0000-000000000002",
-		lyrionId   = nil, -- matched automatically by name in Lyrion
+		lyrionId   = nil,
 		lyrionName = "Kids' Room Pair",
 		menuId     = "kidsLockSpeakerPar",
 	},
 }
 
-local ALLOWED_FIXED_IDS = {
-	maKidsStorytel   = true,
-	maKidsNowPlaying = true,
-	maKidsSleepTimer = true,
-}
-
 local SPOTTY_WRAPPER_ID = "kidsLockSpotty"
+local NOWPLAYING_ID     = "kidsLockNowPlaying"
+local SLEEP_WRAPPER_ID  = "kidsLockSleep"
+
+-- Spoleskala for lange spor (lydbøker). Hjulet i Spiller nå (eller hold ⏩/⏪)
+-- åpner skalaen; hjulet flytter bare markøren, midtknappen spoler. Tilbake eller 8 s uten
+-- handling avbryter. Gjelder bare spor som kan spoles og er minst 10 min.
+local SEEK_MIN_DURATION = 600
+local SEEK_IDLE_MS      = 8000
+local SEEK_ACCEL_RESET  = 500   -- ms pause eller retningsskifte nullstiller farten
+local SEEK_REPEAT_MS    = 200   -- holdt ⏩/⏪ inne i skalaen
+local SEEK_END_MARGIN   = 5     -- spol aldri helt til slutten (da hopper Lyrion videre)
+
+local ALLOWED_FIXED_IDS = {
+	[SPOTTY_WRAPPER_ID]   = true,
+	[NOWPLAYING_ID]       = true,
+	[SLEEP_WRAPPER_ID]    = true,
+	kidsLockSpeakerSkjerm = true,
+	kidsLockSpeakerPar    = true,
+}
 
 
 function init(self)
 	local s = self:getSettings()
 	self.kidsMode = true         -- Default: Barnerom-modus ON
 	self.keyLocked = false       -- Default: Tastelås OFF
-	self.activeSource = "lyrion" -- "lyrion" (Spotty) or "ma" (Storytel)
+	self.activeSource = "lyrion" -- alltid Lyrion
 
 	local savedKey = s.activeSpeakerKey
 	if savedKey ~= "skjerm" and savedKey ~= "par" then
@@ -85,9 +100,7 @@ function init(self)
 	self.toastPopup = nil
 	self.toastTimer = nil
 
-	-- Sync initial active speaker to MusicAssistantKids
-	local sp = self:_getActiveSpeaker()
-	appletManager:callService("maKidsSetTargetPlayer", sp.maPlayerId, sp.name)
+	self.seek = nil              -- åpen spoleskala (tabell) eller nil
 
 	-- Subscribe to Lyrion/SlimDiscovery notifications
 	jnt:subscribe(self)
@@ -169,9 +182,7 @@ end
 
 
 function kidsLockSetActiveSource(self, src)
-	if src == "ma" or src == "lyrion" then
-		self.activeSource = src
-	end
+	self.activeSource = "lyrion"   -- alt går via Lyrion
 end
 
 
@@ -188,7 +199,7 @@ function kidsLockSelectSpeaker(self, speakerKey)
 	end
 
 	if self.activeSpeakerKey == speakerKey then
-		self:_showToast("Spiller på:\n" .. target.name, 1500)
+		self:_showToast(self:string("KIDSLOCK_PLAYING_ON", target.name), 1500)
 		return
 	end
 
@@ -203,16 +214,13 @@ function kidsLockSelectSpeaker(self, speakerKey)
 	s.activeSpeakerKey = speakerKey
 	pcall(function() self:storeSettings() end)
 
-	-- Switch Music Assistant target player (also stops old MA player)
-	appletManager:callService("maKidsSetTargetPlayer", target.maPlayerId, target.name)
-
 	-- Switch Lyrion player to matching room speaker
 	self:enforceTargetLyrionPlayer()
 
 	-- Refresh Home menu labels & title immediately
 	self:applyHomeMenuFilter(true)
 	Framework:playSound("WINDOWSHOW")
-	self:_showToast("Byttet til:\n" .. target.name, 1800)
+	self:_showToast(self:string("KIDSLOCK_SWITCHED_TO", target.name), 1800)
 	log:warn("KidsLock: switched room speaker to ", target.name)
 end
 
@@ -254,7 +262,7 @@ end
 
 
 --------------------------------------------------------------------------------
--- Lyrion Player Lock (Active Room Speaker) & 75% Volume Cap
+-- Lyrion Player Lock (Active Room Speaker) & Volume Cap
 --------------------------------------------------------------------------------
 
 function _matchesSpeaker(player, sp)
@@ -314,8 +322,7 @@ function enforceLyrionVolumeCap(self)
 	if not self.kidsMode then
 		return
 	end
-	local s = self:getSettings()
-	local maxVol = tonumber(s.maxVolume) or 75
+	local maxVol = self:_maxVolume()
 	local player = appletManager:callService("getCurrentPlayer")
 	if player and player.getVolume and player.volume then
 		local vol = tonumber(player:getVolume())
@@ -326,9 +333,14 @@ function enforceLyrionVolumeCap(self)
 end
 
 
-function _adjustLyrionVolume(self, delta)
+function _maxVolume(self)
 	local s = self:getSettings()
-	local maxVol = tonumber(s.maxVolume) or 75
+	return tonumber(s.maxVolume) or 75
+end
+
+
+function _adjustLyrionVolume(self, delta)
+	local maxVol = self:_maxVolume()
 	local player = appletManager:callService("getCurrentPlayer")
 	if not player or not player.getVolume or not player.volume then
 		return
@@ -343,9 +355,9 @@ function _adjustLyrionVolume(self, delta)
 	end
 	player:volume(newVol, true)
 	if clamped then
-		self:_showToast("Maks volum: " .. tostring(newVol) .. "%", 1200)
+		self:_showToast(self:string("KIDSLOCK_MAX_VOLUME", newVol), 1200)
 	else
-		self:_showToast("Volum: " .. tostring(newVol) .. "%", 1000)
+		self:_showToast(self:string("KIDSLOCK_VOLUME", newVol), 1000)
 	end
 end
 
@@ -370,7 +382,7 @@ function _findSpottyItem(self)
 			local idL = string.lower(tostring(id or ""))
 			local txtL = string.lower(tostring(item.text or ""))
 			local nodeL = string.lower(tostring(item.node or ""))
-			local isSpotty = (string.find(idL, "spotty") ~= nil) or (string.find(txtL, "spotty") ~= nil) or (txtL == "spotify" and id ~= "maKidsSpotify")
+			local isSpotty = (string.find(idL, "spotty") ~= nil) or (string.find(txtL, "spotty") ~= nil) or (txtL == "spotify")
 			local isSettings = (string.find(nodeL, "setting") ~= nil) or (string.find(idL, "setting") ~= nil)
 			if isSpotty and not isSettings and type(item.callback) == "function" then
 				best = item
@@ -399,9 +411,6 @@ function _findSpottyItem(self)
 				sound     = "WINDOWSHOW",
 				callback  = function(event, menuItem)
 					self:enforceTargetLyrionPlayer()
-					if self.activeSource == "ma" then
-						appletManager:callService("maKidsStop")
-					end
 					self.activeSource = "lyrion"
 					return best.callback(event, best)
 				end,
@@ -414,6 +423,56 @@ function _findSpottyItem(self)
 end
 
 
+function _buildNowPlayingItem(self)
+	if not self.nowPlayingItem then
+		self.nowPlayingItem = {
+			id        = NOWPLAYING_ID,
+			node      = "home",
+			text      = self:string("KIDSLOCK_NOW_PLAYING"),
+			icon      = Icon("hm_appletNowPlaying"),
+			iconStyle = "hm_appletNowPlaying",
+			weight    = 3,
+			noCustom  = 1,
+			sound     = "WINDOWSHOW",
+			callback  = function()
+				self:enforceTargetLyrionPlayer()
+				appletManager:callService("goNowPlaying")
+			end,
+		}
+	end
+	return self.nowPlayingItem
+end
+
+
+function _findSleepItem(self)
+	if not jiveMain then
+		return nil
+	end
+	local it = jiveMain:getMenuItem("settingsSleep")
+	if type(it) ~= "table" or type(it.callback) ~= "function" then
+		return nil
+	end
+	if it ~= self.sleepOrigItem then
+		self.sleepOrigItem = it
+		self.sleepWrapperItem = {
+			id        = SLEEP_WRAPPER_ID,
+			node      = "home",
+			text      = self:string("KIDSLOCK_SLEEP_TIMER"),
+			icon      = Icon("hm_settingsSleep"),
+			iconStyle = "hm_settingsSleep",
+			weight    = 4,
+			noCustom  = 1,
+			sound     = "WINDOWSHOW",
+			callback  = function(event, menuItem)
+				self:enforceTargetLyrionPlayer()
+				return it.callback(event, it)
+			end,
+		}
+	end
+	return self.sleepWrapperItem
+end
+
+
 function _getInactiveSpeaker(self)
 	if self.activeSpeakerKey == "par" then
 		return ROOM_SPEAKERS.skjerm
@@ -422,12 +481,13 @@ function _getInactiveSpeaker(self)
 end
 
 
+-- Nederst på hjemskjermen: bytt mellom de to høyttalerne på rommet (som før)
 function _buildSwitchSpeakerItem(self)
 	local other = self:_getInactiveSpeaker()
 	return {
 		id        = other.menuId,
 		node      = "home",
-		text      = "Bytt til " .. other.name,
+		text      = self:string("KIDSLOCK_SWITCH_TO", other.name),
 		icon      = Icon("hm_settingsAudio"),
 		iconStyle = "hm_settingsAudio",
 		weight    = 5,
@@ -441,10 +501,7 @@ end
 
 
 function _isAllowedHomeId(id)
-	return ALLOWED_FIXED_IDS[id]
-		or id == SPOTTY_WRAPPER_ID
-		or id == ROOM_SPEAKERS.skjerm.menuId
-		or id == ROOM_SPEAKERS.par.menuId
+	return ALLOWED_FIXED_IDS[id] or false
 end
 
 
@@ -462,68 +519,43 @@ function applyHomeMenuFilter(self, forceRebuild)
 		return
 	end
 
-	local spottyItem = self:_findSpottyItem()
-	local switchItem = self:_buildSwitchSpeakerItem()
-
+	-- Barnemenyen: Spotify, Spiller nå, Sovetimer (alt via Lyrion)
 	local allowedOrder = {}
-	if spottyItem then
-		table.insert(allowedOrder, SPOTTY_WRAPPER_ID)
-	end
-	table.insert(allowedOrder, "maKidsStorytel")
-	table.insert(allowedOrder, "maKidsNowPlaying")
-	table.insert(allowedOrder, "maKidsSleepTimer")
-	table.insert(allowedOrder, switchItem.id)
-
 	local allowedById = {}
-	if spottyItem then
-		allowedById[SPOTTY_WRAPPER_ID] = spottyItem
+	local function add(item)
+		if item then
+			table.insert(allowedOrder, item.id)
+			allowedById[item.id] = item
+		end
 	end
-	allowedById[switchItem.id] = switchItem
+	add(self:_findSpottyItem())
+	add(self:_buildNowPlayingItem())
+	add(self:_findSleepItem())
+	add(self:_buildSwitchSpeakerItem())
 
 	local needsRebuild = (forceRebuild == true)
 	local seenAllowed = {}
 	local curIdx = 0
 
 	for _, item in ipairs(menu.items) do
-		if item and item.id then
-			if _isAllowedHomeId(item.id) then
-				if seenAllowed[item.id] then
-					needsRebuild = true
-				else
-					seenAllowed[item.id] = true
-					curIdx = curIdx + 1
-					if allowedOrder[curIdx] ~= item.id then
-						needsRebuild = true
-					end
-					if item.id ~= SPOTTY_WRAPPER_ID
-						and item.id ~= ROOM_SPEAKERS.skjerm.menuId
-						and item.id ~= ROOM_SPEAKERS.par.menuId then
-						allowedById[item.id] = item
-					end
-				end
-			else
+		if item and item.id and allowedById[item.id] and not seenAllowed[item.id] then
+			seenAllowed[item.id] = true
+			curIdx = curIdx + 1
+			-- bytteknappen lages på nytt hver gang; den sammenlignes bare på id
+			local isSwitch = (item.id == ROOM_SPEAKERS.skjerm.menuId or item.id == ROOM_SPEAKERS.par.menuId)
+			if allowedOrder[curIdx] ~= item.id or (allowedById[item.id] ~= item and not isSwitch) then
 				needsRebuild = true
-				if not self.hiddenItems[item.id] then
-					self.hiddenItems[item.id] = jiveMain:getMenuItem(item.id) or item
-				end
 			end
 		else
 			needsRebuild = true
+			if item and item.id and not _isAllowedHomeId(item.id) and not self.hiddenItems[item.id] then
+				self.hiddenItems[item.id] = jiveMain:getMenuItem(item.id) or item
+			end
 		end
 	end
 
 	if curIdx ~= #allowedOrder then
 		needsRebuild = true
-	end
-
-	for _, id in ipairs(allowedOrder) do
-		if not allowedById[id] then
-			local fallback = (homeNode.items and homeNode.items[id]) or jiveMain:getMenuItem(id)
-			if fallback then
-				allowedById[id] = fallback
-				needsRebuild = true
-			end
-		end
 	end
 
 	if not needsRebuild then
@@ -543,9 +575,7 @@ function applyHomeMenuFilter(self, forceRebuild)
 
 	local cleanItems = {}
 	for _, id in ipairs(allowedOrder) do
-		if allowedById[id] then
-			table.insert(cleanItems, allowedById[id])
-		end
+		table.insert(cleanItems, allowedById[id])
 	end
 
 	local prevSel = menu:getSelectedIndex() or 1
@@ -575,9 +605,7 @@ function restoreHomeMenu(self)
 	if menu.items then
 		for _, item in ipairs(menu.items) do
 			if item and item.id
-				and item.id ~= SPOTTY_WRAPPER_ID
-				and item.id ~= ROOM_SPEAKERS.skjerm.menuId
-				and item.id ~= ROOM_SPEAKERS.par.menuId then
+				and not ALLOWED_FIXED_IDS[item.id] then
 				table.insert(kept, item)
 				existing[item.id] = true
 			end
@@ -616,9 +644,6 @@ function notify_playerModeChange(self, player, mode)
 	local sp = self:_getActiveSpeaker()
 	if _matchesSpeaker(player, sp) then
 		if mode == "play" then
-			if self.activeSource == "ma" then
-				appletManager:callService("maKidsStop")
-			end
 			self.activeSource = "lyrion"
 		end
 	end
@@ -650,6 +675,7 @@ end
 --------------------------------------------------------------------------------
 
 function toggleKidsMode(self)
+	pcall(self._seekClose, self, "modusbytte")
 	self.kidsMode = not self.kidsMode
 
 	if self.kidsMode then
@@ -657,28 +683,29 @@ function toggleKidsMode(self)
 		self:enforceTargetLyrionPlayer()
 		self:applyHomeMenuFilter(true)
 		jiveMain:closeToHome(true)
-		self:_showToast("Barnerom-modus PÅ", 2200)
+		self:_showToast(self:string("KIDSLOCK_KIDS_ON"), 2200)
 		log:warn("KidsLock: Barnerom-modus aktivert")
 	else
 		self.keyLocked = false
 		Framework:playSound("WINDOWHIDE")
 		self:restoreHomeMenu()
-		self:_showToast("Foreldremodus PÅ", 2200)
+		self:_showToast(self:string("KIDSLOCK_PARENT_ON"), 2200)
 		log:warn("KidsLock: Foreldremodus aktivert")
 	end
 end
 
 
 function toggleKeyLock(self)
+	pcall(self._seekClose, self, "tastelås")
 	self.keyLocked = not self.keyLocked
 
 	if self.keyLocked then
 		Framework:playSound("WINDOWSHOW")
-		self:_showToast("Tastelås PÅ\n(Kun volum og pause)", 2200)
+		self:_showToast(self:string("KIDSLOCK_KEYLOCK_ON"), 2200)
 		log:warn("KidsLock: Tastelås aktivert")
 	else
 		Framework:playSound("WINDOWHIDE")
-		self:_showToast("Tastelås AV", 2000)
+		self:_showToast(self:string("KIDSLOCK_KEYLOCK_OFF"), 2000)
 		log:warn("KidsLock: Tastelås deaktivert")
 	end
 end
@@ -700,11 +727,403 @@ function _cancelPauseTimer(self)
 end
 
 
-function _isMusicAssistantControlling(self)
-	if appletManager:callService("maKidsIsTopWindowOurs") then
-		return true
+--------------------------------------------------------------------------------
+-- Spoleskala for lange spor
+--------------------------------------------------------------------------------
+
+local function _fmtTime(sec)
+	sec = math.floor(tonumber(sec) or 0)
+	if sec < 0 then sec = 0 end
+	local h = math.floor(sec / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	local s = sec % 60
+	if h > 0 then
+		return string.format("%d:%02d:%02d", h, m, s)
 	end
-	return self.activeSource == "ma"
+	return string.format("%d:%02d", m, s)
+end
+
+
+local function _onStack(win)
+	if not win then
+		return false
+	end
+	for _, w in ipairs(Framework.windowStack or {}) do
+		if w == win then
+			return true
+		end
+	end
+	return false
+end
+
+
+-- Spilleren og sporets tid, bare hvis sporet kan spoles og er minst 10 min
+function _seekPlayerInfo(self)
+	local player = appletManager:callService("getCurrentPlayer")
+	if not player or not player.isTrackSeekable or not player.getTrackElapsed then
+		return nil
+	end
+	if not player:isTrackSeekable() then
+		return nil
+	end
+	local elapsed, duration = player:getTrackElapsed()
+	elapsed = tonumber(elapsed)
+	duration = tonumber(duration)
+	if not elapsed or not duration or duration < SEEK_MIN_DURATION then
+		return nil
+	end
+	return player, elapsed, duration
+end
+
+
+function _seekIsOpen(self)
+	local st = self.seek
+	if not st then
+		return false
+	end
+	if not _onStack(st.popup) then
+		self:_seekClose("lukket utenfra")
+		return false
+	end
+	return true
+end
+
+
+-- Hjulet åpner skalaen bare i barnemodus, med Spiller nå øverst og uten skjermsparer
+function _seekWheelAllowed(self)
+	if not self.kidsMode or self.keyLocked then
+		return false
+	end
+	local stack = Framework.windowStack
+	if not stack or not stack[1] then
+		return false
+	end
+	local top = stack[1]
+	if top == self.toastPopup and stack[2] then
+		top = stack[2]
+	end
+	local np = appletManager:getAppletInstance("NowPlaying")
+	if not np or not np.window or top ~= np.window then
+		return false
+	end
+	if not self:_seekPlayerInfo() then
+		return false
+	end
+	-- NB: ikke sjekk isScreensaverActive: når Spiller nå er skjermsparer (mens noe spiller)
+	-- står flagget på helt til en ubrukt hendelse slukker det. Klokke/blank skjerm er
+	-- allerede utelukket fordi Spiller nå må ligge øverst.
+	return true
+end
+
+
+-- iPod-stil: én tynn linje fra start til slutt,
+-- fylt fram til en ruter-markør, og måltiden rett over markøren. Ingen annen tekst.
+local SEEK_FONT = nil
+
+function _seekDraw(self, screen)
+	local st = self.seek
+	if not st then
+		return
+	end
+	local px, py, pw, ph = 19, 126, 202, 68
+	local x, y, w, h = st.popup:getBounds()
+	if w and h and w > 60 and h > 40 then
+		px, py, pw, ph = x, y, w, h
+	end
+	local x0 = px + 16
+	local x1 = px + pw - 17
+	local ly = py + ph - 22
+	local frac = 0
+	if st.duration and st.duration > 0 then
+		frac = st.pos / st.duration
+	end
+	if frac < 0 then frac = 0 elseif frac > 1 then frac = 1 end
+	local mx = math.floor(x0 + frac * (x1 - x0) + 0.5)
+
+	-- linjen: lys fram til markøren, mørk resten
+	screen:filledRectangle(x0, ly - 1, x1, ly + 1, 0x5A5A5AFF)
+	if mx > x0 then
+		screen:filledRectangle(x0, ly - 1, mx, ly + 1, 0xE7E7E7FF)
+	end
+	-- ruter-markør
+	local r = 6
+	screen:filledTrigon(mx - r, ly, mx, ly - r, mx + r, ly, 0xFFFFFFFF)
+	screen:filledTrigon(mx - r, ly, mx, ly + r, mx + r, ly, 0xFFFFFFFF)
+
+	-- måltiden over markøren
+	if not SEEK_FONT then
+		SEEK_FONT = Font:load("fonts/FreeSansBold.ttf", 18)
+	end
+	local txt = Surface:drawText(SEEK_FONT, 0xE7E7E7FF, _fmtTime(st.pos))
+	local tw, th = txt:getSize()
+	local tx = mx - math.floor(tw / 2)
+	if tx < px + 8 then tx = px + 8 end
+	if tx > px + pw - 8 - tw then tx = px + pw - 8 - tw end
+	txt:blit(screen, tx, ly - r - 4 - th)
+	txt:release()
+end
+
+
+function _seekRender(self)
+	local st = self.seek
+	if not st or not st.canvas then
+		return
+	end
+	-- lerretet har ingen egen størrelse, så hele popupen må tegnes på nytt
+	st.popup:reDraw()
+	st.canvas:reDraw()
+end
+
+
+function _seekOpen(self, source)
+	local player, elapsed, duration = self:_seekPlayerInfo()
+	if not player then
+		return false
+	end
+	self:_seekClose(nil)
+
+	if self.toastTimer then
+		self.toastTimer:stop()
+		self.toastTimer = nil
+	end
+	if self.toastPopup then
+		self.toastPopup:hide(Window.transitionNone)
+		self.toastPopup = nil
+	end
+
+	local popup = Popup("scanner_popup")
+	popup:setAutoHide(false)
+	popup:setAlwaysOnTop(true)
+	popup:setAllowScreensaver(false)
+	popup.brieflyHandler = false
+
+	local canvas = Canvas("debug_canvas", function(screen)
+		local ok, err = pcall(self._seekDraw, self, screen)
+		if not ok and self.seek then
+			self:_seekFail(err)
+		end
+	end)
+	popup:addWidget(canvas)
+	popup:focusWidget(nil)
+
+	local st = {
+		popup      = popup,
+		canvas     = canvas,
+		player     = player,
+		start      = elapsed,
+		pos        = elapsed,
+		duration   = duration,
+		moved      = false,
+		accelCount = 0,
+		accelDir   = 0,
+		lastTick   = 0,
+		repeatDir  = nil,
+	}
+	st.idleTimer = Timer(SEEK_IDLE_MS, function()
+		if self.seek == st then
+			local ok, err = pcall(self._seekClose, self, "8 s uten handling")
+			if not ok then self:_seekFail(err) end
+		end
+	end, true)
+	st.repeatTimer = Timer(SEEK_REPEAT_MS, function()
+		if self.seek == st and st.repeatDir then
+			local ok, err = pcall(self._seekMove, self, st.repeatDir, 1)
+			if not ok then self:_seekFail(err) end
+		end
+	end)
+	-- følg avspillingen til hjulet er brukt
+	st.liveTimer = Timer(1000, function()
+		if self.seek == st and not st.moved then
+			local ok, err = pcall(function()
+				local e = tonumber((st.player:getTrackElapsed()))
+				if e then
+					st.start = e
+					st.pos = e
+					self:_seekRender()
+				end
+			end)
+			if not ok then self:_seekFail(err) end
+		end
+	end)
+
+	self.seek = st
+	popup:show(Window.transitionNone)
+	st.idleTimer:start()
+	st.liveTimer:start()
+	self:_seekRender()
+	-- som fastvarens Scanner: slå av skjermsparer-flagget og start tidtakeren på nytt
+	pcall(function()
+		appletManager:callService("deactivateScreensaver")
+		appletManager:callService("restartScreenSaverTimer")
+	end)
+
+	log:warn("KidsLock: spoleskala åpnet (", tostring(source), ") pos=", math.floor(elapsed), " lengde=", math.floor(duration))
+	return true
+end
+
+
+function _seekMove(self, dir, n)
+	local st = self.seek
+	if not st then
+		return
+	end
+	local now = Framework:getTicks()
+	if dir ~= st.accelDir or (now - st.lastTick) > SEEK_ACCEL_RESET then
+		st.accelCount = 0
+	end
+	st.accelDir = dir
+	st.lastTick = now
+
+	n = math.min(math.max(n or 1, 1), 5)
+	for i = 1, n do
+		st.accelCount = st.accelCount + 1
+		local c = st.accelCount
+		local step = 10
+		if c > 35 then
+			step = 300
+		elseif c > 18 then
+			step = 60
+		elseif c > 8 then
+			step = 30
+		end
+		st.pos = st.pos + dir * step
+	end
+
+	local maxPos = st.duration - SEEK_END_MARGIN
+	if st.pos > maxPos then st.pos = maxPos end
+	if st.pos < 0 then st.pos = 0 end
+
+	st.moved = true
+	st.idleTimer:restart()
+	-- som fastvarens Scanner: slå av skjermsparer-flagget og start tidtakeren på nytt
+	pcall(function()
+		appletManager:callService("deactivateScreensaver")
+		appletManager:callService("restartScreenSaverTimer")
+	end)
+	self:_seekRender()
+end
+
+
+function _seekClose(self, reason)
+	local st = self.seek
+	if not st then
+		return
+	end
+	self.seek = nil
+	st.idleTimer:stop()
+	st.repeatTimer:stop()
+	st.liveTimer:stop()
+	if _onStack(st.popup) then
+		st.popup:hide(Window.transitionNone)
+	end
+	if reason then
+		log:warn("KidsLock: spoleskala lukket uten spoling (", reason, ")")
+	end
+end
+
+
+function _seekConfirm(self)
+	local st = self.seek
+	if not st then
+		return
+	end
+	local target = math.floor(st.pos)
+	local player = st.player
+	local moved = st.moved
+	self:_seekClose(nil)
+
+	if not moved then
+		log:warn("KidsLock: spoleskala lukket, ingen endring")
+		return
+	end
+
+	local ok, err = pcall(function() player:gototime(target) end)
+	log:warn("KidsLock: spolet til ", target, ok and "" or (" FEIL " .. tostring(err)))
+end
+
+
+-- Taster mens skalaen er åpen. Returnerer EVENT_CONSUME, eller nil hvis tasten skal virke som før.
+function _seekKey(self, keycode, etype)
+	local st = self.seek
+	if keycode == KEY_GO or keycode == KEY_RIGHT then
+		if etype == EVENT_KEY_PRESS or etype == EVENT_KEY_HOLD then
+			self:_seekConfirm()
+		end
+		return EVENT_CONSUME
+	end
+	if keycode == KEY_BACK or keycode == KEY_LEFT then
+		if etype == EVENT_KEY_PRESS or etype == EVENT_KEY_HOLD then
+			self:_seekClose("Tilbake")
+		end
+		return EVENT_CONSUME
+	end
+	if keycode == KEY_FWD or keycode == KEY_REW then
+		local dir = (keycode == KEY_FWD) and 1 or -1
+		if etype == EVENT_KEY_DOWN then
+			self:_seekMove(dir, 1)
+			st.repeatDir = dir
+			st.repeatTimer:restart()
+		elseif etype == EVENT_KEY_UP then
+			st.repeatDir = nil
+			st.repeatTimer:stop()
+		end
+		return EVENT_CONSUME
+	end
+	if etype == EVENT_KEY_DOWN or etype == EVENT_KEY_PRESS then
+		self:_seekClose("annen tast")
+	end
+	return nil
+end
+
+
+-- Hjul (kalles i pcall). EVENT_CONSUME eller nil.
+function _seekScroll(self, event)
+	-- hjulet flytter bare markøren; første hakk åpner bare
+	if self:_seekIsOpen() then
+		local sc = event:getScroll() or 0
+		if sc ~= 0 then
+			self:_seekMove(sc > 0 and 1 or -1, math.abs(sc))
+		end
+		return EVENT_CONSUME
+	end
+	if self:_seekWheelAllowed() and self:_seekOpen("hjul") then
+		return EVENT_CONSUME
+	end
+	return nil
+end
+
+
+-- Taster i barnemodus (kalles i pcall). EVENT_CONSUME eller nil.
+function _seekKeyRoute(self, keycode, etype)
+	-- skalaen åpen: midtknapp spoler, Tilbake avbryter, ⏩/⏪ flytter
+	if self:_seekIsOpen() then
+		return self:_seekKey(keycode, etype)
+	end
+	-- hold ⏩/⏪ på lange spor: samme skala, ingen automatisk hopp
+	if (keycode == KEY_FWD or keycode == KEY_REW) and etype == EVENT_KEY_HOLD then
+		if self:_seekOpen(keycode == KEY_FWD and "hold fwd" or "hold rew") then
+			return EVENT_CONSUME
+		end
+	end
+	return nil
+end
+
+
+-- Feil i spolekoden: lukk skalaen og la hjul/taster virke som før
+function _seekFail(self, err)
+	log:warn("KidsLock: spolefeil: ", tostring(err))
+	local st = self.seek
+	self.seek = nil
+	if st then
+		pcall(function() st.idleTimer:stop() end)
+		pcall(function() st.repeatTimer:stop() end)
+		pcall(function() st.liveTimer:stop() end)
+		pcall(function()
+			if _onStack(st.popup) then
+				st.popup:hide(Window.transitionNone)
+			end
+		end)
+	end
 end
 
 
@@ -722,6 +1141,15 @@ function _onGlobalInput(self, event)
 	if etype == EVENT_SCROLL then
 		if self.keyLocked then
 			return EVENT_CONSUME
+		end
+		if self.kidsMode then
+			-- Spoleskala; ved feil virker hjulet som før
+			local ok, res = pcall(self._seekScroll, self, event)
+			if not ok then
+				self:_seekFail(res)
+			elseif res then
+				return res
+			end
 		end
 		return EVENT_UNUSED
 	end
@@ -815,13 +1243,9 @@ function _onGlobalInput(self, event)
 				return EVENT_CONSUME
 			end
 			if self.kidsMode or self.keyLocked then
-				if self:_isMusicAssistantControlling() then
-					appletManager:callService("maKidsPlayPause")
-				else
-					local player = appletManager:callService("getCurrentPlayer")
-					if player and player.togglePause then
-						player:togglePause()   -- play/pause: pause() alone never resumes
-					end
+				local player = appletManager:callService("getCurrentPlayer")
+				if player and player.togglePause then
+					player:togglePause()
 				end
 				return EVENT_CONSUME
 			end
@@ -829,16 +1253,12 @@ function _onGlobalInput(self, event)
 		end
 	end
 
-	-- 3) Volume Up / Down (allowed during Key Lock; capped at 75% on BOTH MA & Lyrion)
+	-- 3) Volume Up / Down (allowed during Key Lock; capped by the maxVolume setting)
 	if keycode == KEY_VOLUME_UP or keycode == KEY_VOLUME_DOWN then
 		if self.kidsMode or self.keyLocked then
 			if etype == EVENT_KEY_PRESS or etype == EVENT_KEY_HOLD then
 				local delta = (keycode == KEY_VOLUME_UP) and volStep or (-volStep)
-				if self:_isMusicAssistantControlling() then
-					appletManager:callService("maKidsVolumeDelta", delta)
-				else
-					self:_adjustLyrionVolume(delta)
-				end
+				self:_adjustLyrionVolume(delta)
 			end
 			return EVENT_CONSUME
 		end
@@ -850,50 +1270,25 @@ function _onGlobalInput(self, event)
 		return EVENT_CONSUME
 	end
 
-	-- 5) Barnerom-modus key routing (Storytel -> MA, Spotty -> Lyrion)
+	-- 5) Barnerom-modus key routing (alt via Lyrion)
 	if self.kidsMode then
-		if keycode == (KEY_ADD | KEY_PLAY) then
-			return EVENT_CONSUME
+		-- Spoleskala; ved feil virker tastene som før
+		local ok, res = pcall(self._seekKeyRoute, self, keycode, etype)
+		if not ok then
+			self:_seekFail(res)
+		elseif res then
+			return res
 		end
 
-		local maControl = self:_isMusicAssistantControlling()
-
-		if maControl then
-			if keycode == KEY_PLAY then
-				if etype == EVENT_KEY_PRESS then
-					appletManager:callService("maKidsPlayFocused")
-				end
-				return EVENT_CONSUME
-			end
-
-			if keycode == KEY_FWD then
-				if etype == EVENT_KEY_PRESS then
-					appletManager:callService("maKidsNext")
-				elseif etype == EVENT_KEY_HOLD then
-					appletManager:callService("maKidsSeekRelative", 30)
-				end
-				return EVENT_CONSUME
-			end
-
-			if keycode == KEY_REW then
-				if etype == EVENT_KEY_PRESS then
-					appletManager:callService("maKidsPrev")
-				elseif etype == EVENT_KEY_HOLD then
-					appletManager:callService("maKidsSeekRelative", -30)
-				end
-				return EVENT_CONSUME
-			end
+		if keycode == (KEY_ADD | KEY_PLAY) then
+			return EVENT_CONSUME
 		end
 
 		-- Short press on Home: toggle cleanly between Home menu and active Now Playing
 		if keycode == KEY_HOME and etype == EVENT_KEY_PRESS then
 			local stack = Framework.windowStack
 			if stack and #stack == 1 then
-				if self.activeSource == "ma" then
-					appletManager:callService("maKidsShowNowPlaying")
-				else
-					appletManager:callService("goNowPlaying")
-				end
+				appletManager:callService("goNowPlaying")
 			else
 				Framework:playSound("JUMP")
 				jiveMain:closeToHome(true)
