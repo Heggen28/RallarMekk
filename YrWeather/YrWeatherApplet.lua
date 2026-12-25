@@ -37,18 +37,24 @@ local PROV_IGJEN = 20      -- ved feil
 local BYTT       = 15      -- sekunder per sted når flere er valgt
 local DIR = "applets/YrWeather/icons/"
 
-local UKE  = { "søn", "man", "tir", "ons", "tor", "fre", "lør" }
-local UKEL = { "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag" }
-local MND  = { "januar", "februar", "mars", "april", "mai", "juni", "juli", "august",
-	"september", "oktober", "november", "desember" }
+local UKE  = { "YRWEATHER_WDAY_SHORT_1", "YRWEATHER_WDAY_SHORT_2", "YRWEATHER_WDAY_SHORT_3",
+	"YRWEATHER_WDAY_SHORT_4", "YRWEATHER_WDAY_SHORT_5", "YRWEATHER_WDAY_SHORT_6", "YRWEATHER_WDAY_SHORT_7" }
+local UKEL = { "YRWEATHER_WDAY_1", "YRWEATHER_WDAY_2", "YRWEATHER_WDAY_3",
+	"YRWEATHER_WDAY_4", "YRWEATHER_WDAY_5", "YRWEATHER_WDAY_6", "YRWEATHER_WDAY_7" }
+local MND  = { "YRWEATHER_MONTH_1", "YRWEATHER_MONTH_2", "YRWEATHER_MONTH_3", "YRWEATHER_MONTH_4",
+	"YRWEATHER_MONTH_5", "YRWEATHER_MONTH_6", "YRWEATHER_MONTH_7", "YRWEATHER_MONTH_8",
+	"YRWEATHER_MONTH_9", "YRWEATHER_MONTH_10", "YRWEATHER_MONTH_11", "YRWEATHER_MONTH_12" }
 local BG, RAMME = 0x0B1118FF, 0x1C2530FF
 local HVIT, GRAA, BLAA = 0xFFFFFFFF, 0xAAB2BDFF, 0x6CB8FFFF
 
 local TEKST = {
-	clearsky = "Klarvær", fair = "Lettskyet", partlycloudy = "Delvis skyet", cloudy = "Skyet",
-	fog = "Tåke", lightrain = "Lett regn", rain = "Regn", heavyrain = "Kraftig regn",
-	sleet = "Sludd", snow = "Snø", rainshowers = "Regnbyger", sleetshowers = "Sluddbyger",
-	snowshowers = "Snøbyger", thunder = "Torden",
+	clearsky = "YRWEATHER_COND_CLEARSKY", fair = "YRWEATHER_COND_FAIR",
+	partlycloudy = "YRWEATHER_COND_PARTLYCLOUDY", cloudy = "YRWEATHER_COND_CLOUDY",
+	fog = "YRWEATHER_COND_FOG", lightrain = "YRWEATHER_COND_LIGHTRAIN",
+	rain = "YRWEATHER_COND_RAIN", heavyrain = "YRWEATHER_COND_HEAVYRAIN",
+	sleet = "YRWEATHER_COND_SLEET", snow = "YRWEATHER_COND_SNOW",
+	rainshowers = "YRWEATHER_COND_RAINSHOWERS", sleetshowers = "YRWEATHER_COND_SLEETSHOWERS",
+	snowshowers = "YRWEATHER_COND_SNOWSHOWERS", thunder = "YRWEATHER_COND_THUNDER",
 }
 
 -- MET-symbol -> ikonnavn, tekst
@@ -287,7 +293,8 @@ function _render(self, screen, sw, sh)
 	screen:filledRectangle(0, 0, sw, sh, BG)
 	local t = os.date("*t")
 	self:_tekst(screen, 16, 6, os.date("%H:%M"), 82, HVIT, true)
-	self:_tekst(screen, 18, 100, UKEL[t.wday] .. " " .. t.day .. ". " .. MND[t.month], 19, GRAA)
+	self:_tekst(screen, 18, 100, string.format(tostring(self:string("YRWEATHER_DATE_FMT")),
+		tostring(self:string(UKEL[t.wday])), t.day, tostring(self:string(MND[t.month]))), 19, GRAA)
 
 	local visning = self:_visning()
 	if self.vis > #visning then self.vis = 1 end
@@ -295,7 +302,7 @@ function _render(self, screen, sw, sh)
 	local v = d and d.vaer
 	if v and os.time() - d.hentet > 12 * 3600 then v = nil end   -- for gammelt
 	if not v then
-		self:_tekst(screen, sw - 16, 60, self.henter and "Henter været …" or "Får ikke hentet været", 18, GRAA, false, "r")
+		self:_tekst(screen, sw - 16, 60, tostring(self:string(self.henter and "YRWEATHER_LOADING" or "YRWEATHER_FETCH_ERROR")), 18, GRAA, false, "r")
 	else
 		local now, naa = os.time(), v.rows[1]
 		for _, r in ipairs(v.rows) do
@@ -305,10 +312,10 @@ function _render(self, screen, sw, sh)
 		local img = self:_ikon(ikon, 88)
 		if img then img:blit(screen, 258, 4) end
 		self:_tekst(screen, 356, 8, _grad(naa.temp), 54, naa.temp < 0 and BLAA or HVIT, true)
-		self:_tekst(screen, 360, 72, txt, 16, HVIT)
+		self:_tekst(screen, 360, 72, tostring(self:string(txt)), 16, HVIT)
 		local idag = v.days[_key(t)]
 		if idag then
-			self:_tekst(screen, sw - 12, 102, "I dag " .. _grad(idag.max) .. " / " .. _grad(idag.min) .. "   "
+			self:_tekst(screen, sw - 12, 102, tostring(self:string("YRWEATHER_TODAY")) .. " " .. _grad(idag.max) .. " / " .. _grad(idag.min) .. "   "
 				.. _komma(idag.mm) .. " mm   " .. string.format("%d m/s", math.floor(naa.vind + 0.5)), 15, GRAA, false, "r")
 		end
 		-- de seks neste dagene
@@ -319,7 +326,7 @@ function _render(self, screen, sw, sh)
 			local x = (i - 1) * b
 			local mx = x + math.floor(b / 2)
 			screen:filledRectangle(x + 3, 130, x + b - 4, 250, RAMME)
-			self:_tekst(screen, mx, 133, UKE[dt.wday], 16, HVIT, true, "m")
+			self:_tekst(screen, mx, 133, tostring(self:string(UKE[dt.wday])), 16, HVIT, true, "m")
 			if dag then
 				local di = self:_ikon((_symbol(dag.sym)), 46)
 				if di then di:blit(screen, mx - 23, 153) end
@@ -328,7 +335,7 @@ function _render(self, screen, sw, sh)
 			end
 		end
 	end
-	self:_tekst(screen, math.floor(sw / 2), 254, (d and d.sted and (d.sted .. " · ") or "") .. "Værdata fra MET Norway (CC BY 4.0)", 12, GRAA, false, "m")
+	self:_tekst(screen, math.floor(sw / 2), 254, (d and d.sted and (d.sted .. " · ") or "") .. tostring(self:string("YRWEATHER_ATTRIBUTION")), 12, GRAA, false, "m")
 end
 
 

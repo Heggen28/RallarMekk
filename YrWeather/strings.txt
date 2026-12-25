@@ -9,3 +9,183 @@ YRWEATHER_STEDER
 YRWEATHER_STEDER_HJELP
 	EN	Choose which places to show.
 	NO	Velg hvilke steder som vises.
+
+YRWEATHER_DATE_FMT
+	EN	%s %d %s
+	NO	%s %d. %s
+
+YRWEATHER_LOADING
+	EN	Loading weather ...
+	NO	Henter været …
+
+YRWEATHER_FETCH_ERROR
+	EN	Cannot load weather
+	NO	Får ikke hentet været
+
+YRWEATHER_TODAY
+	EN	Today
+	NO	I dag
+
+YRWEATHER_ATTRIBUTION
+	EN	Weather data from MET Norway (CC BY 4.0)
+	NO	Værdata fra MET Norway (CC BY 4.0)
+
+YRWEATHER_WDAY_SHORT_1
+	EN	Sun
+	NO	søn
+
+YRWEATHER_WDAY_SHORT_2
+	EN	Mon
+	NO	man
+
+YRWEATHER_WDAY_SHORT_3
+	EN	Tue
+	NO	tir
+
+YRWEATHER_WDAY_SHORT_4
+	EN	Wed
+	NO	ons
+
+YRWEATHER_WDAY_SHORT_5
+	EN	Thu
+	NO	tor
+
+YRWEATHER_WDAY_SHORT_6
+	EN	Fri
+	NO	fre
+
+YRWEATHER_WDAY_SHORT_7
+	EN	Sat
+	NO	lør
+
+YRWEATHER_WDAY_1
+	EN	Sunday
+	NO	søndag
+
+YRWEATHER_WDAY_2
+	EN	Monday
+	NO	mandag
+
+YRWEATHER_WDAY_3
+	EN	Tuesday
+	NO	tirsdag
+
+YRWEATHER_WDAY_4
+	EN	Wednesday
+	NO	onsdag
+
+YRWEATHER_WDAY_5
+	EN	Thursday
+	NO	torsdag
+
+YRWEATHER_WDAY_6
+	EN	Friday
+	NO	fredag
+
+YRWEATHER_WDAY_7
+	EN	Saturday
+	NO	lørdag
+
+YRWEATHER_MONTH_1
+	EN	January
+	NO	januar
+
+YRWEATHER_MONTH_2
+	EN	February
+	NO	februar
+
+YRWEATHER_MONTH_3
+	EN	March
+	NO	mars
+
+YRWEATHER_MONTH_4
+	EN	April
+	NO	april
+
+YRWEATHER_MONTH_5
+	EN	May
+	NO	mai
+
+YRWEATHER_MONTH_6
+	EN	June
+	NO	juni
+
+YRWEATHER_MONTH_7
+	EN	July
+	NO	juli
+
+YRWEATHER_MONTH_8
+	EN	August
+	NO	august
+
+YRWEATHER_MONTH_9
+	EN	September
+	NO	september
+
+YRWEATHER_MONTH_10
+	EN	October
+	NO	oktober
+
+YRWEATHER_MONTH_11
+	EN	November
+	NO	november
+
+YRWEATHER_MONTH_12
+	EN	December
+	NO	desember
+
+YRWEATHER_COND_CLEARSKY
+	EN	Clear sky
+	NO	Klarvær
+
+YRWEATHER_COND_FAIR
+	EN	Fair
+	NO	Lettskyet
+
+YRWEATHER_COND_PARTLYCLOUDY
+	EN	Partly cloudy
+	NO	Delvis skyet
+
+YRWEATHER_COND_CLOUDY
+	EN	Cloudy
+	NO	Skyet
+
+YRWEATHER_COND_FOG
+	EN	Fog
+	NO	Tåke
+
+YRWEATHER_COND_LIGHTRAIN
+	EN	Light rain
+	NO	Lett regn
+
+YRWEATHER_COND_RAIN
+	EN	Rain
+	NO	Regn
+
+YRWEATHER_COND_HEAVYRAIN
+	EN	Heavy rain
+	NO	Kraftig regn
+
+YRWEATHER_COND_SLEET
+	EN	Sleet
+	NO	Sludd
+
+YRWEATHER_COND_SNOW
+	EN	Snow
+	NO	Snø
+
+YRWEATHER_COND_RAINSHOWERS
+	EN	Rain showers
+	NO	Regnbyger
+
+YRWEATHER_COND_SLEETSHOWERS
+	EN	Sleet showers
+	NO	Sluddbyger
+
+YRWEATHER_COND_SNOWSHOWERS
+	EN	Snow showers
+	NO	Snøbyger
+
+YRWEATHER_COND_THUNDER
+	EN	Thunder
+	NO	Torden
