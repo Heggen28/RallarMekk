@@ -302,6 +302,162 @@ TRMAPP_RESUME_OF
 	EN	Resume %s of %s
 	NO	Fortsett %s av %s
 
+TRMAPP_PC_EXPLORE_MENU
+	EN	Explore & Search
+	NO	Utforsk og søk
+
+TRMAPP_PC_EXPLORE_TITLE
+	EN	Explore & Search
+	NO	Utforsk og søk
+
+TRMAPP_PC_UNAVAILABLE
+	EN	Pocket Casts is unavailable
+	NO	Pocket Casts er ikke tilgjengelig
+
+TRMAPP_PC_UNAVAILABLE_HINT
+	EN	Blocked for this player in Lyrion
+	NO	Sperret for denne spilleren i Lyrion
+
+TRMAPP_PC_NO_ACCOUNT
+	EN	No Pocket Casts account
+	NO	Ingen Pocket Casts-konto
+
+TRMAPP_PC_NO_ACCOUNT_HINT
+	EN	Select an account for this player in Lyrion
+	NO	Velg konto for denne spilleren i Lyrion
+
+TRMAPP_PC_SEARCH_MENU
+	EN	Search
+	NO	Søk
+
+TRMAPP_PC_SEARCH_TITLE
+	EN	Search Pocket Casts
+	NO	Søk i Pocket Casts
+
+TRMAPP_PC_SEARCHING
+	EN	Searching Pocket Casts ...
+	NO	Søker i Pocket Casts ...
+
+TRMAPP_PC_TAG_PODCAST
+	EN	[Podcast]
+	NO	[Podkast]
+
+TRMAPP_PC_DISCOVER_MENU
+	EN	Discover
+	NO	Oppdag
+
+TRMAPP_PC_DISCOVER_TITLE
+	EN	Discover
+	NO	Oppdag
+
+TRMAPP_PC_CATEGORIES_MENU
+	EN	Categories
+	NO	Kategorier
+
+TRMAPP_PC_CATEGORIES_TITLE
+	EN	Categories
+	NO	Kategorier
+
+TRMAPP_PC_COUNTRY_ROW
+	EN	Country: %s
+	NO	Land: %s
+
+TRMAPP_PC_COUNTRY_TITLE
+	EN	Choose country
+	NO	Velg land
+
+TRMAPP_PC_LOAD_MORE
+	EN	More...
+	NO	Flere...
+
+TRMAPP_PC_LOAD_MORE_RANGE
+	EN	Load more (%d–%d of %d)
+	NO	Last flere (%d–%d av %d)
+
+TRMAPP_PC_ABOUT_FOLLOW
+	EN	About & Follow
+	NO	Om og følg
+
+TRMAPP_PC_SUBSCRIBED
+	EN	Subscribed
+	NO	Abonnerer
+
+TRMAPP_PC_FOLLOW
+	EN	Follow
+	NO	Abonner
+
+TRMAPP_PC_SUBSCRIBE
+	EN	Subscribe
+	NO	Abonner
+
+TRMAPP_PC_UNSUBSCRIBE
+	EN	Unsubscribe
+	NO	Avslutt abonnement
+
+TRMAPP_PC_UNSUB_CONFIRM_TITLE
+	EN	Unsubscribe?
+	NO	Avslutte abonnement?
+
+TRMAPP_PC_UNSUB_CONFIRM_MSG
+	EN	Stop following %s?
+	NO	Slutte å følge %s?
+
+TRMAPP_PC_SUBSCRIBED_TOAST
+	EN	Subscribed
+	NO	Abonnerer nå
+
+TRMAPP_PC_UNSUBSCRIBED_TOAST
+	EN	Unsubscribed
+	NO	Abonnement avsluttet
+
+TRMAPP_PC_SORT_SEARCH
+	EN	Sort & Search
+	NO	Sorter og søk
+
+TRMAPP_PC_SEARCH_IN_POD
+	EN	Search in podcast
+	NO	Søk i podkast
+
+TRMAPP_PC_CLEAR_SEARCH
+	EN	Clear search
+	NO	Nullstill søk
+
+TRMAPP_PC_SORT_NEWEST
+	EN	Newest first
+	NO	Nyeste først
+
+TRMAPP_PC_SORT_OLDEST
+	EN	Oldest first
+	NO	Eldste først
+
+TRMAPP_PC_SORT_SHORTEST
+	EN	Shortest
+	NO	Korteste
+
+TRMAPP_PC_SORT_LONGEST
+	EN	Longest
+	NO	Lengste
+
+TRMAPP_PC_SORT_TITLE
+	EN	Title A–Z
+	NO	Tittel A–Å
+
+TRMAPP_PC_EP_ACTIONS
+	EN	Episode
+	NO	Episode
+
+TRMAPP_PC_OPEN_PODCAST
+	EN	Open podcast
+	NO	Åpne podkast
+
+TRMAPP_PC_ABOUT_PODCAST
+	EN	About podcast
+	NO	Om podkast
+
+TRMAPP_PC_NO_DESC
+	EN	No description available.
+	NO	Ingen beskrivelse tilgjengelig.
+
 TRMAPP_NRK_MY_FAVS
 	EN	My NRK Favourites
 	NO	Mine NRK-favoritter
