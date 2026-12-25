@@ -630,6 +630,14 @@ TRMAPP_PC_FILTERS_MENU
 	EN	Filters
 	NO	Filtre
 
+TRM_PC_FILTER_DOWNLOADED_NOTE
+	EN	The 'Downloaded' rule applies to the phone and is not in Lyrion.
+	NO	Filterregelen «Nedlastet» gjelder telefonen og finnes ikke i Lyrion.
+
+TRM_PC_FILTER_LIMITED
+	EN	Limited list (%d of %d podcasts)
+	NO	Begrenset liste (%d av %d podkaster)
+
 TRMAPP_PC_FOLDERS_MENU
 	EN	Folders
 	NO	Mapper

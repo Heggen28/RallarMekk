@@ -1600,13 +1600,17 @@ sub pcPlaylistsQuery {
 			limit  => $limit,
 		}, sub {
 			my $res = shift || {};
-			$request->addResult('uuid',     $res->{uuid}  // $plUuid);
-			$request->addResult('title',    $res->{title} // '');
-			$request->addResult('manual',   $res->{manual} ? 1 : 0);
-			$request->addResult('total',    int($res->{total_episodes} // 0));
-			$request->addResult('offset',   int($res->{offset} // $offset));
-			$request->addResult('limit',    int($res->{limit}  // $limit));
-			$request->addResult('has_more', $res->{has_more} ? 1 : 0);
+			$request->addResult('uuid',             $res->{uuid}  // $plUuid);
+			$request->addResult('title',            $res->{title} // '');
+			$request->addResult('manual',           $res->{manual} ? 1 : 0);
+			$request->addResult('download_only',    $res->{download_only} ? 1 : 0);
+			$request->addResult('limited',          $res->{limited} ? 1 : 0);
+			$request->addResult('scanned_podcasts', int($res->{scanned_podcasts} // 0));
+			$request->addResult('total_podcasts',   int($res->{total_podcasts}   // 0));
+			$request->addResult('total',            int($res->{total_episodes} // 0));
+			$request->addResult('offset',           int($res->{offset} // $offset));
+			$request->addResult('limit',            int($res->{limit}  // $limit));
+			$request->addResult('has_more',         $res->{has_more} ? 1 : 0);
 
 			my $i = 0;
 			for my $it (@{ $res->{episodes} || [] }) {
@@ -1643,6 +1647,7 @@ sub pcPlaylistsQuery {
 			$request->addResultLoop('items_loop', $i, 'filter_duration', $pl->{filter_duration} ? 1 : 0);
 			$request->addResultLoop('items_loop', $i, 'longer_than',     int($pl->{longer_than} // 0));
 			$request->addResultLoop('items_loop', $i, 'shorter_than',    int($pl->{shorter_than} // 0));
+			$request->addResultLoop('items_loop', $i, 'download_only',   (!$pl->{manual} && $pl->{downloaded} && !$pl->{not_downloaded}) ? 1 : 0);
 			$i++;
 		}
 		$request->addResult('count', $i);

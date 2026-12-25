@@ -1015,8 +1015,20 @@ sub _playlistEpisodesFeed {
 			limit  => $limit,
 		}, sub {
 			my $d   = shift || {};
+			if ($d->{download_only}) {
+				return $cb->({ items => [ {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FILTER_DOWNLOADED_UNSUPPORTED'),
+					type => 'text',
+				} ] });
+			}
 			my @eps = @{ $d->{episodes} || [] };
 			my @items;
+			if ($offset == 0 && $d->{limited}) {
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FILTER_LIMITED_NOTICE', int($d->{scanned_podcasts} || 0), int($d->{total_podcasts} || 0)),
+					type => 'text',
+				};
+			}
 			if ($offset == 0 && @eps) {
 				push @items, {
 					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_EPISODE_DETAILS_MENU'),
@@ -1104,8 +1116,8 @@ sub _folderRenameFeed {
 sub _folderDeleteActionFeed {
 	my ($acc, $folderUuid) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::folder_delete($acc, $folderUuid, sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::folder_delete($acc, $folderUuid, @_) }, sub {
 			$cb->({ items => [
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_DELETED'), type => 'text' },
 			] });

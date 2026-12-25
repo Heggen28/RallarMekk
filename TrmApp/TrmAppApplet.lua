@@ -1133,8 +1133,8 @@ function openPocketApp(self, acc)
 	local bCmd = { "trm", "board" }
 	if p and p:getId() and p:getId() ~= "" then _ins(bCmd, "mac:" .. p:getId()) end
 	self:_rpc(bCmd, function(d, err)
-		if not err and type(d) == "table" and d.pocket_acc ~= nil then
-			bOk, pAcc = true, _s(d.pocket_acc)
+		if not err and type(d) == "table" and (d.pocket_acc ~= nil or d.has_pocket ~= nil) then
+			bOk, pAcc = true, (d.has_pocket == false or tonumber(d.has_pocket) == 0) and "" or _s(d.pocket_acc)
 			if _b(d.lock_menu) then bLock = true end
 		end
 		gate()
@@ -1346,11 +1346,22 @@ function _openPocketPlaylists(self, acc)
 end
 
 function _openPocketPlaylist(self, uuid, title, acc)
+	local dlOnly, limited, scanned, totPods = false, false, 0, 0
 	_ppaged(self, "play_list", _s(title or _T(self, "TRMAPP_PC_FILTERS_MENU")),
 		function(off) return _pc({ "trm", "pc_playlists", "uuid:" .. _s(uuid), "offset:" .. off, "limit:" .. PC_BATCH }, acc) end,
-		function(d, off, w) if off == 0 and d.title and d.title ~= "" then w:setTitle(_s(d.title)) end; return d.episodes_loop or d.items_loop end,
+		function(d, off, w)
+			if off == 0 then
+				if d.title and d.title ~= "" then w:setTitle(_s(d.title)) end
+				dlOnly, limited = _b(d.download_only), _b(d.limited)
+				scanned, totPods = tonumber(d.scanned_podcasts) or 0, tonumber(d.total_podcasts) or 0
+			end
+			return d.episodes_loop or d.items_loop
+		end,
 		function(items, loaded, _, reload)
+			if dlOnly then _pa(items, _T(self, "TRM_PC_FILTER_DOWNLOADED_NOTE")) end
+			if limited then _pa(items, _T(self, "TRM_PC_FILTER_LIMITED", scanned, totPods)) end
 			for _, ep in ipairs(loaded) do _pepr(self, items, ep, _pcEpInfo(self, ep, true), acc, { fromTab = "playlist", onChanged = reload }) end
+			if dlOnly and #loaded == 0 then return true end
 		end)
 end
 

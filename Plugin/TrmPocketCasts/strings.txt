@@ -905,3 +905,11 @@ PLUGIN_TRMPOCKETCASTS_MOVE_TO_FOLDER
 PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVE_FROM
 	EN	Remove from folder (unfiled)
 	NO	Fjern fra mappe (uten mappe)
+
+PLUGIN_TRMPOCKETCASTS_FILTER_LIMITED_NOTICE
+	EN	Limited list (%d of %d podcasts checked)
+	NO	Begrenset liste (%d av %d podkaster sjekket)
+
+PLUGIN_TRMPOCKETCASTS_FILTER_DOWNLOADED_UNSUPPORTED
+	EN	The 'Downloaded' filter rule applies to the phone and is not available in Lyrion.
+	NO	Filterregelen «Nedlastet» gjelder telefonen og finnes ikke i Lyrion.
