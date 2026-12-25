@@ -341,3 +341,455 @@ PLUGIN_TRMPOCKETCASTS_MORE_EPISODES
 PLUGIN_TRMPOCKETCASTS_MORE_ITEMS
 	EN	More (%d–%d of %d)
 	NO	Flere (%d–%d av %d)
+
+PLUGIN_TRMPOCKETCASTS_ERR_CONFIRM_REQUIRED
+	EN	Confirmation is required for this action
+	NO	Bekreftelse kreves for denne handlingen
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_OP
+	EN	Invalid Up Next operation
+	NO	Ugyldig Up Next-operasjon
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_EPISODE_ID
+	EN	Invalid episode ID
+	NO	Ugyldig episode-id
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_STATE_CHANGE
+	EN	No episode state change specified
+	NO	Ingen tilstandsendring oppgitt for episoden
+
+PLUGIN_TRMPOCKETCASTS_MANAGE_UP_NEXT
+	EN	Manage Up Next...
+	NO	Administrer Up Next...
+
+PLUGIN_TRMPOCKETCASTS_CLEAR_UP_NEXT
+	EN	Clear Up Next...
+	NO	Tøm Up Next...
+
+PLUGIN_TRMPOCKETCASTS_CONFIRM_CLEAR_UP_NEXT
+	EN	Confirm clear Up Next
+	NO	Bekreft tømming av Up Next
+
+PLUGIN_TRMPOCKETCASTS_UP_NEXT_CLEARED
+	EN	Up Next cleared
+	NO	Up Next er tømt
+
+PLUGIN_TRMPOCKETCASTS_UP_NEXT_UPDATED
+	EN	Up Next updated
+	NO	Up Next er oppdatert
+
+PLUGIN_TRMPOCKETCASTS_BACK_TO_UP_NEXT
+	EN	Back to Up Next
+	NO	Tilbake til Up Next
+
+PLUGIN_TRMPOCKETCASTS_MOVE_UP
+	EN	Move up
+	NO	Flytt opp
+
+PLUGIN_TRMPOCKETCASTS_MOVE_DOWN
+	EN	Move down
+	NO	Flytt ned
+
+PLUGIN_TRMPOCKETCASTS_MOVE_TO_TOP
+	EN	Move to top
+	NO	Flytt til toppen
+
+PLUGIN_TRMPOCKETCASTS_REMOVE_FROM_UP_NEXT
+	EN	Remove from Up Next
+	NO	Fjern fra Up Next
+
+PLUGIN_TRMPOCKETCASTS_SHOW_ARCHIVED
+	EN	Show archived episodes
+	NO	Vis arkiverte episoder
+
+PLUGIN_TRMPOCKETCASTS_HIDE_ARCHIVED
+	EN	Hide archived episodes
+	NO	Skjul arkiverte episoder
+
+PLUGIN_TRMPOCKETCASTS_EPISODE_DETAILS_MENU
+	EN	Episode details & actions...
+	NO	Episodedetaljer og handlinger...
+
+PLUGIN_TRMPOCKETCASTS_SHOW_NOTES_AND_CHAPTERS
+	EN	Show notes & chapters
+	NO	Beskrivelse og kapitler
+
+PLUGIN_TRMPOCKETCASTS_SHOW_NOTES
+	EN	Show notes
+	NO	Beskrivelse
+
+PLUGIN_TRMPOCKETCASTS_NO_SHOW_NOTES
+	EN	No show notes available
+	NO	Ingen beskrivelse tilgjengelig
+
+PLUGIN_TRMPOCKETCASTS_CHAPTERS_COUNT
+	EN	Chapters (%d)
+	NO	Kapitler (%d)
+
+PLUGIN_TRMPOCKETCASTS_PLAY_EPISODE
+	EN	Play episode
+	NO	Spill episode
+
+PLUGIN_TRMPOCKETCASTS_PLAY_NEXT
+	EN	Play next (Up Next)
+	NO	Spill neste (Up Next)
+
+PLUGIN_TRMPOCKETCASTS_PLAY_LAST
+	EN	Play last (Up Next)
+	NO	Spill sist (Up Next)
+
+PLUGIN_TRMPOCKETCASTS_ADDED_PLAY_NEXT
+	EN	Added to play next
+	NO	Lagt til som neste
+
+PLUGIN_TRMPOCKETCASTS_ADDED_PLAY_LAST
+	EN	Added to end of Up Next
+	NO	Lagt til sist i Up Next
+
+PLUGIN_TRMPOCKETCASTS_MARK_PLAYED
+	EN	Mark as played
+	NO	Merk som hørt
+
+PLUGIN_TRMPOCKETCASTS_MARK_UNPLAYED
+	EN	Mark as unplayed
+	NO	Merk som uhørt
+
+PLUGIN_TRMPOCKETCASTS_MARKED_PLAYED
+	EN	Marked as played
+	NO	Merket som hørt
+
+PLUGIN_TRMPOCKETCASTS_MARKED_UNPLAYED
+	EN	Marked as unplayed
+	NO	Merket som uhørt
+
+PLUGIN_TRMPOCKETCASTS_STAR_EPISODE
+	EN	Star episode
+	NO	Stjernemerk episode
+
+PLUGIN_TRMPOCKETCASTS_UNSTAR_EPISODE
+	EN	Unstar episode
+	NO	Fjern stjernemerke
+
+PLUGIN_TRMPOCKETCASTS_STARRED_OK
+	EN	Episode starred
+	NO	Episoden er stjernemerket
+
+PLUGIN_TRMPOCKETCASTS_UNSTARRED_OK
+	EN	Star removed
+	NO	Stjernemerke fjernet
+
+PLUGIN_TRMPOCKETCASTS_ARCHIVE_EPISODE
+	EN	Archive episode
+	NO	Arkiver episode
+
+PLUGIN_TRMPOCKETCASTS_UNARCHIVE_EPISODE
+	EN	Unarchive episode
+	NO	Gjenopprett fra arkiv
+
+PLUGIN_TRMPOCKETCASTS_ARCHIVED_OK
+	EN	Episode archived
+	NO	Episoden er arkivert
+
+PLUGIN_TRMPOCKETCASTS_UNARCHIVED_OK
+	EN	Episode unarchived
+	NO	Episoden er gjenopprettet fra arkiv
+
+PLUGIN_TRMPOCKETCASTS_BACK_TO_EPISODE
+	EN	Back to episode
+	NO	Tilbake til episoden
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_FEATURED
+	EN	Featured
+	NO	Utvalgte
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_TRENDING
+	EN	Trending
+	NO	Trender
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_POPULAR
+	EN	Popular
+	NO	Populært
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_POPULAR_IN
+	EN	Popular in %s
+	NO	Populært i %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_TOP_OF
+	EN	Top %s of %s
+	NO	Topp %s i %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_TOP_N
+	EN	Top %s
+	NO	Topp %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_BEST_OF
+	EN	Best of %s
+	NO	Det beste fra %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_STAFF_PICKS
+	EN	Staff Picks
+	NO	Redaksjonens utvalgte
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_YOU_MIGHT_LIKE
+	EN	You Might Like
+	NO	Du vil kanskje like
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_LOVED_BY
+	EN	Loved by listeners of
+	NO	Likt av lyttere på
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_LOVED_BY_X
+	EN	Loved by listeners of %s
+	NO	Likt av lyttere på %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_BECAUSE_YOU_LIKE
+	EN	Because you like
+	NO	Fordi du liker
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_BECAUSE_YOU_LIKE_X
+	EN	Because you like %s
+	NO	Fordi du liker %s
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_NETWORKS
+	EN	Podcast Networks
+	NO	Podkastnettverk
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_NEW_NOTEWORTHY
+	EN	New & Noteworthy
+	NO	Nytt og verdt å høre
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_FEATURED_EPISODES
+	EN	Featured Episodes
+	NO	Utvalgte episoder
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_MOST_POPULAR_IN
+	EN	Most Popular in %s
+	NO	Mest populært i %s
+
+PLUGIN_TRMPOCKETCASTS_CAT_ARTS
+	EN	Arts
+	NO	Kunst
+
+PLUGIN_TRMPOCKETCASTS_CAT_BUSINESS
+	EN	Business
+	NO	Næringsliv
+
+PLUGIN_TRMPOCKETCASTS_CAT_COMEDY
+	EN	Comedy
+	NO	Humor
+
+PLUGIN_TRMPOCKETCASTS_CAT_EDUCATION
+	EN	Education
+	NO	Utdanning
+
+PLUGIN_TRMPOCKETCASTS_CAT_LEISURE
+	EN	Leisure
+	NO	Fritid
+
+PLUGIN_TRMPOCKETCASTS_CAT_GOVERNMENT
+	EN	Government
+	NO	Myndigheter
+
+PLUGIN_TRMPOCKETCASTS_CAT_HEALTH
+	EN	Health & Fitness
+	NO	Helse og trening
+
+PLUGIN_TRMPOCKETCASTS_CAT_KIDS_FAMILY
+	EN	Kids & Family
+	NO	Barn og familie
+
+PLUGIN_TRMPOCKETCASTS_CAT_MUSIC
+	EN	Music
+	NO	Musikk
+
+PLUGIN_TRMPOCKETCASTS_CAT_NEWS
+	EN	News
+	NO	Nyheter
+
+PLUGIN_TRMPOCKETCASTS_CAT_RELIGION
+	EN	Religion & Spirituality
+	NO	Religion og livssyn
+
+PLUGIN_TRMPOCKETCASTS_CAT_SCIENCE
+	EN	Science
+	NO	Vitenskap
+
+PLUGIN_TRMPOCKETCASTS_CAT_SOCIETY
+	EN	Society & Culture
+	NO	Samfunn og kultur
+
+PLUGIN_TRMPOCKETCASTS_CAT_SPORTS
+	EN	Sports
+	NO	Sport
+
+PLUGIN_TRMPOCKETCASTS_CAT_TECHNOLOGY
+	EN	Technology
+	NO	Teknologi
+
+PLUGIN_TRMPOCKETCASTS_CAT_TV_FILM
+	EN	TV & Film
+	NO	TV og film
+
+PLUGIN_TRMPOCKETCASTS_CAT_FICTION
+	EN	Fiction
+	NO	Fiksjon
+
+PLUGIN_TRMPOCKETCASTS_CAT_HISTORY
+	EN	History
+	NO	Historie
+
+PLUGIN_TRMPOCKETCASTS_CAT_TRUE_CRIME
+	EN	True Crime
+	NO	Krim
+
+PLUGIN_TRMPOCKETCASTS_REG_AT
+	EN	Austria
+	NO	Østerrike
+
+PLUGIN_TRMPOCKETCASTS_REG_AU
+	EN	Australia
+	NO	Australia
+
+PLUGIN_TRMPOCKETCASTS_REG_BE
+	EN	Belgium
+	NO	Belgia
+
+PLUGIN_TRMPOCKETCASTS_REG_BR
+	EN	Brazil
+	NO	Brasil
+
+PLUGIN_TRMPOCKETCASTS_REG_CA
+	EN	Canada
+	NO	Canada
+
+PLUGIN_TRMPOCKETCASTS_REG_CH
+	EN	Switzerland
+	NO	Sveits
+
+PLUGIN_TRMPOCKETCASTS_REG_CN
+	EN	China
+	NO	Kina
+
+PLUGIN_TRMPOCKETCASTS_REG_CZ
+	EN	Czechia
+	NO	Tsjekkia
+
+PLUGIN_TRMPOCKETCASTS_REG_DE
+	EN	Germany
+	NO	Tyskland
+
+PLUGIN_TRMPOCKETCASTS_REG_DK
+	EN	Denmark
+	NO	Danmark
+
+PLUGIN_TRMPOCKETCASTS_REG_ES
+	EN	Spain
+	NO	Spania
+
+PLUGIN_TRMPOCKETCASTS_REG_FI
+	EN	Finland
+	NO	Finland
+
+PLUGIN_TRMPOCKETCASTS_REG_FR
+	EN	France
+	NO	Frankrike
+
+PLUGIN_TRMPOCKETCASTS_REG_GB
+	EN	United Kingdom
+	NO	Storbritannia
+
+PLUGIN_TRMPOCKETCASTS_REG_GLOBAL
+	EN	Worldwide
+	NO	Hele verden
+
+PLUGIN_TRMPOCKETCASTS_REG_HK
+	EN	Hong Kong
+	NO	Hongkong
+
+PLUGIN_TRMPOCKETCASTS_REG_IE
+	EN	Ireland
+	NO	Irland
+
+PLUGIN_TRMPOCKETCASTS_REG_IL
+	EN	Israel
+	NO	Israel
+
+PLUGIN_TRMPOCKETCASTS_REG_IN
+	EN	India
+	NO	India
+
+PLUGIN_TRMPOCKETCASTS_REG_IT
+	EN	Italy
+	NO	Italia
+
+PLUGIN_TRMPOCKETCASTS_REG_JP
+	EN	Japan
+	NO	Japan
+
+PLUGIN_TRMPOCKETCASTS_REG_KR
+	EN	South Korea
+	NO	Sør-Korea
+
+PLUGIN_TRMPOCKETCASTS_REG_MX
+	EN	Mexico
+	NO	Mexico
+
+PLUGIN_TRMPOCKETCASTS_REG_NL
+	EN	Netherlands
+	NO	Nederland
+
+PLUGIN_TRMPOCKETCASTS_REG_NO
+	EN	Norway
+	NO	Norge
+
+PLUGIN_TRMPOCKETCASTS_REG_NZ
+	EN	New Zealand
+	NO	New Zealand
+
+PLUGIN_TRMPOCKETCASTS_REG_PH
+	EN	Philippines
+	NO	Filippinene
+
+PLUGIN_TRMPOCKETCASTS_REG_PL
+	EN	Poland
+	NO	Polen
+
+PLUGIN_TRMPOCKETCASTS_REG_PT
+	EN	Portugal
+	NO	Portugal
+
+PLUGIN_TRMPOCKETCASTS_REG_RU
+	EN	Russia
+	NO	Russland
+
+PLUGIN_TRMPOCKETCASTS_REG_SA
+	EN	Saudi Arabia
+	NO	Saudi-Arabia
+
+PLUGIN_TRMPOCKETCASTS_REG_SE
+	EN	Sweden
+	NO	Sverige
+
+PLUGIN_TRMPOCKETCASTS_REG_SG
+	EN	Singapore
+	NO	Singapore
+
+PLUGIN_TRMPOCKETCASTS_REG_TR
+	EN	Turkey
+	NO	Tyrkia
+
+PLUGIN_TRMPOCKETCASTS_REG_TW
+	EN	Taiwan
+	NO	Taiwan
+
+PLUGIN_TRMPOCKETCASTS_REG_UA
+	EN	Ukraine
+	NO	Ukraina
+
+PLUGIN_TRMPOCKETCASTS_REG_US
+	EN	United States
+	NO	USA
+
+PLUGIN_TRMPOCKETCASTS_REG_ZA
+	EN	South Africa
+	NO	Sør-Afrika

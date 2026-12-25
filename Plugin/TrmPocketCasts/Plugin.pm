@@ -175,6 +175,22 @@ sub _startSession {
 	$sessions{ $client->id } = $sess;
 }
 
+# Non-blocking chapters hydration for NowPlaying (never delays playback start).
+sub _hydrateSessionChapters {
+	my ($client, $sess, $acc, $podUuid, $epUuid) = @_;
+	return unless $client && $sess && defined($acc) && length($acc)
+		&& defined($podUuid) && length($podUuid)
+		&& defined($epUuid) && length($epUuid);
+	my $cid = $client->id;
+	Plugins::TrmPocketCasts::Api::episode_details($acc, $podUuid, $epUuid, sub {
+		my $info = shift || {};
+		my $chs  = $info->{chapters} || [];
+		if (@$chs && $sessions{$cid} && $sessions{$cid} == $sess) {
+			$sess->{chapters} = [ map { { title => $_->{title}, start => int($_->{start} || 0) } } @$chs ];
+		}
+	}, sub {});
+}
+
 sub _seekWhenPlaying {
 	my ($client, $sess, $targetPos, $attempt) = @_;
 	return unless $client && $sess && ($sessions{ $client->id } || {}) == $sess;
@@ -297,6 +313,9 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'pc_discover_list'], [0, 1, 1, \&pcDiscoverListQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_subscribe'],     [0, 0, 1, \&pcSubscribeCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_unsubscribe'],   [0, 0, 1, \&pcUnsubscribeCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_upnext'],        [0, 0, 1, \&pcUpNextCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_ep_state'],      [0, 0, 1, \&pcEpStateCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_episode_info'],  [0, 1, 1, \&pcEpisodeInfoQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_resume_info'],   [0, 1, 1, \&resumeInfoQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_accounts'], [0, 1, 0, \&accountsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_admin_login'], [0, 0, 1, \&adminLoginCmd]);
@@ -853,6 +872,10 @@ sub pcListQuery {
 			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published)) {
 				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
 			}
+			if ($tab ne 'subs' || exists $it->{starred} || exists $it->{archived}) {
+				$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0);
+				$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0);
+			}
 			$i++;
 		}
 		$request->addResult('count',    $i);
@@ -964,6 +987,7 @@ sub pcPlayCmd {
 			image        => $ep->{image},
 		};
 		_startSession($client, $sess);
+		_hydrateSessionChapters($client, $sess, $acc, $ep->{podcast_uuid}, $ep->{uuid});
 
 		$client->execute(['playlist', 'play', $ep->{url}, "$ep->{podcast_title}: $ep->{title}"]);
 		_seekWhenPlaying($client, $sess, $pos, 0) if $pos > 2;
@@ -1148,6 +1172,7 @@ sub pcDiscoverListQuery {
 	my $sourceId = _trim($request->getParam('source_id') // '');
 	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_SOURCE_ID')) unless length $sourceId;
 	my $region   = lc(_trim($request->getParam('region') // ''));
+	my $lang     = _normalizeLang($request->client, $request->getParam('lang'));
 	my $offset   = int($request->getParam('offset') // 0);
 	$offset = 0 if $offset < 0;
 	my $limit    = int($request->getParam('limit') // 30);
@@ -1157,6 +1182,7 @@ sub pcDiscoverListQuery {
 	$request->setStatusProcessing();
 	Plugins::TrmPocketCasts::Api::discover_list($acc, $sourceId, {
 		region => $region,
+		lang   => $lang,
 		offset => $offset,
 		limit  => $limit,
 	}, sub {
@@ -1203,5 +1229,137 @@ sub _pcSetSubscriptionCmd {
 
 sub pcSubscribeCmd   { return _pcSetSubscriptionCmd($_[0], 1) }
 sub pcUnsubscribeCmd { return _pcSetSubscriptionCmd($_[0], 0) }
+
+sub pcUpNextCmd {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $client = $request->client;
+
+	my $op = lc(_trim($request->getParam('op') // ''));
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_OP'))
+		unless $op =~ /^(?:play_next|play_last|remove|move|reorder|clear)$/;
+
+	if ($op eq 'clear' && !$request->getParam('confirm')) {
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_CONFIRM_REQUIRED'));
+	}
+
+	my %params = (
+		uuid      => _trim($request->getParam('uuid')      // ''),
+		podcast   => _trim($request->getParam('podcast')   // ''),
+		title     => $request->getParam('title')           // '',
+		url       => _trim($request->getParam('url')       // ''),
+		published => _trim($request->getParam('published') // ''),
+		dir       => lc(_trim($request->getParam('dir')    // '')),
+	);
+
+	my $rawToIndex = $request->getParam('to_index');
+	if (defined $rawToIndex && _trim($rawToIndex) =~ /^-?\d+$/) {
+		$params{to_index} = int(_trim($rawToIndex));
+	}
+
+	my $rawUuids = $request->getParam('uuids');
+	if (defined $rawUuids && length(_trim($rawUuids))) {
+		$params{uuids} = [ grep { length $_ } map { _trim($_) } split /,/, $rawUuids ];
+	}
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::up_next_mutate($acc, $op, \%params, sub {
+		my $res = shift || {};
+		$request->addResult('ok',    1);
+		$request->addResult('op',    $res->{op} || $op);
+		$request->addResult('count', int($res->{count} // 0));
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcEpStateCmd {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $client = $request->client;
+
+	my $epUuid  = _trim($request->getParam('uuid')    // '');
+	my $podUuid = _trim($request->getParam('podcast') // '');
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID'))
+		unless $podUuid =~ /^[0-9a-f-]+$/i;
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_EPISODE_ID'))
+		unless $epUuid =~ /^[0-9a-f-]+$/i;
+
+	my %changes;
+	for my $flag (qw(played starred archived)) {
+		my $v = $request->getParam($flag);
+		if (defined $v && length(_trim($v))) {
+			$changes{$flag} = $v ? 1 : 0;
+		}
+	}
+	my $dur = $request->getParam('duration');
+	if (defined $dur && length(_trim($dur)) && int($dur) > 0) {
+		$changes{duration} = int($dur);
+	}
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_STATE_CHANGE'))
+		unless exists($changes{played}) || exists($changes{starred}) || exists($changes{archived});
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::set_episode_state($acc, $podUuid, $epUuid, \%changes, sub {
+		my $res = shift || {};
+		$request->addResult('ok',           1);
+		$request->addResult('uuid',         $res->{uuid}         || $epUuid);
+		$request->addResult('podcast_uuid', $res->{podcast_uuid} || $podUuid);
+		$request->addResult('status',       int($res->{status}))      if defined $res->{status};
+		$request->addResult('pos',          int($res->{pos}))         if defined $res->{pos};
+		$request->addResult('starred',      $res->{starred}  ? 1 : 0) if defined $res->{starred};
+		$request->addResult('archived',     $res->{archived} ? 1 : 0) if defined $res->{archived};
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcEpisodeInfoQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $client = $request->client;
+
+	my $epUuid  = _trim($request->getParam('uuid')    // '');
+	my $podUuid = _trim($request->getParam('podcast') // '');
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID'))
+		unless $podUuid =~ /^[0-9a-f-]+$/i;
+	return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_EPISODE_ID'))
+		unless $epUuid =~ /^[0-9a-f-]+$/i;
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::episode_details($acc, $podUuid, $epUuid, sub {
+		my $info = shift || {};
+		my $notes = $info->{show_notes} // '';
+		$request->addResult('uuid',           $info->{uuid}          // $epUuid);
+		$request->addResult('podcast_uuid',   $info->{podcast_uuid}  // $podUuid);
+		$request->addResult('title',          $info->{title}         // '');
+		$request->addResult('podcast_title',  $info->{podcast_title} // '');
+		$request->addResult('published',      $info->{published}     // '');
+		$request->addResult('duration',       int($info->{duration}  // 0));
+		$request->addResult('pos',            int($info->{pos}       // 0));
+		$request->addResult('status',         int($info->{status}    // 0));
+		$request->addResult('starred',        $info->{starred}  ? 1 : 0);
+		$request->addResult('archived',       $info->{archived} ? 1 : 0);
+		$request->addResult('image',          $info->{image}) if defined $info->{image};
+		$request->addResult('show_notes',     $notes);
+		$request->addResult('has_show_notes', $info->{has_show_notes} ? 1 : (length($notes) ? 1 : 0));
+
+		my $ci = 0;
+		for my $ch (@{ $info->{chapters} || [] }) {
+			$request->addResultLoop('chapters_loop', $ci, 'index', defined($ch->{index}) ? int($ch->{index}) : $ci);
+			$request->addResultLoop('chapters_loop', $ci, 'title', $ch->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PART_N', $ci + 1));
+			$request->addResultLoop('chapters_loop', $ci, 'start', int($ch->{start} || 0));
+			$request->addResultLoop('chapters_loop', $ci, 'end',   int($ch->{end})) if defined $ch->{end};
+			$request->addResultLoop('chapters_loop', $ci, 'url',   $ch->{url})      if defined $ch->{url} && length($ch->{url});
+			$ci++;
+		}
+		$request->addResult('chapters_count', $ci);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
 
 1;
