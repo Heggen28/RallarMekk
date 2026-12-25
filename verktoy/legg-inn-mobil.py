@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -481,7 +482,7 @@ def tilbake(backup_dir=None):
         stripped_conf = strip_trm_from_sshd_config_text(orig_conf)
         if stripped_conf and stripped_conf != orig_conf:
             res_strip = ssh(
-                f"CONF='{tunnel_conf}'; "
+                f"CONF={shlex.quote(tunnel_conf)}; "
                 f"SSHD_BIN=$([ -x /usr/local/sbin/sshd ] && echo /usr/local/sbin/sshd || PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH command -v sshd); "
                 f"if [ -z \"$SSHD_BIN\" ] || [ ! -x \"$SSHD_BIN\" ]; then echo 'FEIL: Fant ikke sshd-binær (/usr/local/sbin/sshd)'; exit 1; fi; "
                 f"TMPD=$(mktemp -d /tmp/trm.XXXXXX); chmod 700 \"$TMPD\"; trap 'rm -rf \"$TMPD\"' EXIT; "
@@ -504,7 +505,7 @@ def tilbake(backup_dir=None):
 
     r = ssh(
         f"{SETT}; {STOPP}; "
-        f"TUNNEL_CONF='{tunnel_conf}'; "
+        f"TUNNEL_CONF={shlex.quote(tunnel_conf)}; "
         f"if [ -z \"$TUNNEL_CONF\" ]; then "
         f"  for p in /proc/[0-9]*/cmdline; do "
         f"    c=$(tr '\\0' ' ' < \"$p\" 2>/dev/null || true); "
@@ -578,7 +579,7 @@ def inspect_and_update_sshd(backup_dir):
     # Sikkerhetskopi og atomisk oppdatering + sshd -t + sshd -T (touchtunnel) + reload KUN av tunnel-sshd
     apply_script = (
         f"set -e\n"
-        f"CONF='{tunnel_conf}'\n"
+        f"CONF={shlex.quote(tunnel_conf)}\n"
         f"SSHD_BIN=$([ -x /usr/local/sbin/sshd ] && echo /usr/local/sbin/sshd || PATH=/usr/local/sbin:/usr/sbin:/sbin:$PATH command -v sshd)\n"
         f"if [ -z \"$SSHD_BIN\" ] || [ ! -x \"$SSHD_BIN\" ]; then\n"
         f"  echo 'FEIL: Fant ikke sshd-binær (/usr/local/sbin/sshd)'\n"
