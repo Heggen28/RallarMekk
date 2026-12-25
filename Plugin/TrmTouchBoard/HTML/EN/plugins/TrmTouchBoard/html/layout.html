@@ -149,39 +149,39 @@
 </head>
 <body>
 <header class="topp">
-  <h1>Touch-brett</h1>
-  <nav class="spillere" id="spillere" aria-label="Velg Touch"></nav>
-  <span class="demo" id="demoTag" hidden>Eksempeldata</span>
-  <span class="status" id="status">Henter …</span>
-  <button class="knapp" id="angreKnapp" onclick="angre()" title="Angre (Ctrl+Z)" disabled>Angre</button>
-  <button class="knapp" id="gjorKnapp" onclick="gjorOm()" title="Gjør om (Ctrl+Y)" disabled>Gjør om</button>
-  <button class="knapp hoved" id="lagreKnapp" onclick="lagre()" disabled>Lagre på Touch-en</button>
+  <h1 data-i18n="HEADER_TITLE">Touch-brett</h1>
+  <nav class="spillere" id="spillere" aria-label="Velg Touch" data-i18n-aria="ARIA_SELECT_TOUCH"></nav>
+  <span class="demo" id="demoTag" data-i18n="DEMO_TAG" hidden>Eksempeldata</span>
+  <span class="status" id="status" data-i18n="LOADING">Henter …</span>
+  <button class="knapp" id="angreKnapp" onclick="angre()" title="Angre (Ctrl+Z)" data-i18n="BTN_UNDO" data-i18n-title="TITLE_UNDO" disabled>Angre</button>
+  <button class="knapp" id="gjorKnapp" onclick="gjorOm()" title="Gjør om (Ctrl+Y)" data-i18n="BTN_REDO" data-i18n-title="TITLE_REDO" disabled>Gjør om</button>
+  <button class="knapp hoved" id="lagreKnapp" onclick="lagre()" data-i18n="BTN_SAVE" disabled>Lagre på Touch-en</button>
 </header>
 
 <main class="flate">
-  <section class="scene" aria-label="Touch-skjermen">
+  <section class="scene" aria-label="Touch-skjermen" data-i18n-aria="ARIA_TOUCH_SCREEN">
     <div class="bredde brettlinje">
       <div class="navn" id="brettNavn"></div>
       <span class="mellom"></span>
-      <button class="knapp" onclick="aapneSkuff()">Brettinnstillinger</button>
+      <button class="knapp" onclick="aapneSkuff()" data-i18n="BTN_SETTINGS">Brettinnstillinger</button>
     </div>
     <div class="bredde varsler" id="varsler"></div>
     <div class="bredde touch">
-      <button class="pil v" id="pilV" onclick="blaSide(-1)" aria-label="Forrige side">‹</button>
+      <button class="pil v" id="pilV" onclick="blaSide(-1)" aria-label="Forrige side" data-i18n-aria="ARIA_PREV_PAGE">‹</button>
       <div class="skjerm">
         <div class="rutenett" id="rutenett"></div>
-        <div class="skjermbunn" aria-hidden="true"><i class="hus"></i><i class="tekst">Trykk på en flis for lyd eller app</i><i class="side-nr" id="sideNr"></i><i class="vol"></i><i class="vol"></i></div>
+        <div class="skjermbunn" aria-hidden="true"><i class="hus"></i><i class="tekst" data-i18n="SCREEN_HINT">Trykk på en flis for lyd eller app</i><i class="side-nr" id="sideNr"></i><i class="vol"></i><i class="vol"></i></div>
       </div>
-      <button class="pil h" id="pilH" onclick="blaSide(1)" aria-label="Neste side">›</button>
+      <button class="pil h" id="pilH" onclick="blaSide(1)" aria-label="Neste side" data-i18n-aria="ARIA_NEXT_PAGE">›</button>
     </div>
-    <div class="bredde sider" id="sider" aria-label="Alle sidene"></div>
+    <div class="bredde sider" id="sider" aria-label="Alle sidene" data-i18n-aria="ARIA_ALL_PAGES"></div>
     <div class="bredde naa" id="naa" hidden></div>
   </section>
 
   <aside class="panel">
     <section class="detalj tomt" id="detalj" aria-live="polite"></section>
-    <section class="bibliotek" aria-label="Fliser du kan legge til">
-      <div class="sok"><input type="search" id="sok" placeholder="Finn kanal, spilleliste, bok eller app" oninput="SOK=this.value;tegnBibliotek()"></div>
+    <section class="bibliotek" aria-label="Fliser du kan legge til" data-i18n-aria="ARIA_LIBRARY">
+      <div class="sok"><input type="search" id="sok" placeholder="Finn kanal, spilleliste, bok eller app" data-i18n-placeholder="SEARCH_PLACEHOLDER" oninput="SOK=this.value;tegnBibliotek()"></div>
       <div class="filtre" id="filtre"></div>
       <div class="liste" id="liste"></div>
     </section>
@@ -193,11 +193,382 @@
 <div class="melding" id="melding" role="status"></div>
 
 <script>
+// ============================================================ i18n (Lyrion getstring + offline fallback)
+const I18N_PREFIX = 'PLUGIN_TRMTOUCHBOARD_LAYOUT_';
+const I18N_FALLBACK = {
+  no: {
+    PAGE_TITLE: 'RallarMekk – Layout for Touch-brett',
+    HEADER_TITLE: 'Touch-brett',
+    ARIA_SELECT_TOUCH: 'Velg Touch',
+    DEMO_TAG: 'Eksempeldata',
+    LOADING: 'Henter …',
+    BTN_UNDO: 'Angre',
+    TITLE_UNDO: 'Angre (Ctrl+Z)',
+    BTN_REDO: 'Gjør om',
+    TITLE_REDO: 'Gjør om (Ctrl+Y)',
+    BTN_SAVE: 'Lagre på Touch-en',
+    ARIA_TOUCH_SCREEN: 'Touch-skjermen',
+    BTN_SETTINGS: 'Brettinnstillinger',
+    ARIA_PREV_PAGE: 'Forrige side',
+    ARIA_NEXT_PAGE: 'Neste side',
+    SCREEN_HINT: 'Trykk på en flis for lyd eller app',
+    ARIA_ALL_PAGES: 'Alle sidene',
+    ARIA_LIBRARY: 'Fliser du kan legge til',
+    SEARCH_PLACEHOLDER: 'Finn kanal, spilleliste, bok eller app',
+    PRESET_STANDARD_DESC: 'Alt, flere sider',
+    PRESET_FAMILY_NAME: 'Familie',
+    PRESET_FAMILY_DESC: 'Det viktigste',
+    PRESET_KIDS_NAME: 'Barn',
+    PRESET_KIDS_DESC: '8 låste fliser',
+    PRESET_SIMPLE_NAME: 'Enkel XL',
+    PRESET_SIMPLE_DESC: 'Store fliser',
+    TYPE_APP: 'App på Touch-en',
+    TYPE_RESUME_ST: 'Fortsetter siste lydbok',
+    TYPE_RESUME_PC: 'Fortsetter siste podkast',
+    TYPE_NRK_LIVE: 'NRK direkte',
+    TYPE_NRK_POD: 'NRK-podkast, nyeste episode',
+    TYPE_ST_BOOK: 'Lydbok fra Storytel',
+    TYPE_LMS_FAV: 'Lyrion-favoritt',
+    TYPE_LMS_APP: 'Åpner appen i Touch-ens meny',
+    APP_NRK_SUB: 'Hele NRK-appen',
+    APP_STORYTEL_SUB: 'Bokhylla',
+    APP_POCKET_SUB: 'Podkastene dine',
+    APP_DRAMA_NAME: 'NRK Hørespill',
+    APP_DRAMA_SUB: 'Hørespill og arkiv',
+    APP_ROON_SUB: 'Bytt til Roon',
+    APP_SLEEP_NAME: 'Sovetimer',
+    APP_SLEEP_SUB: '15 til 60 minutter',
+    APP_ALARM_NAME: 'Vekkerklokke',
+    APP_ALARM_SUB: 'Alarmene på Touch-en',
+    PROMPT_ADMIN_PIN: 'Skriv inn Admin-PIN (fra RallarMekk Mobilserver) for å lagre brettet:',
+    CONFIRM_UNSAVED: 'Endringene på dette brettet er ikke lagret. Bytte Touch likevel?',
+    MSG_UNDONE: 'Angret',
+    MSG_REDONE: 'Gjort om',
+    DESC_SERVER_FILE: 'Lydfil på serveren',
+    DESC_NRK_SERIES: 'NRK-serie, nyeste episode',
+    NO_TOUCH_FOUND: 'Fant ingen Squeezebox Touch i Lyrion.',
+    STATUS_UNSAVED: 'Ikke lagret',
+    STATUS_SAVED: 'Lagret',
+    CUSTOM_BOARD: 'Eget brett',
+    BOARD_SUMMARY: '%s, %s per side, %s fliser%s',
+    MENU_LOCKED_SUFFIX: ', menyen er låst',
+    WARN_KIDS_GRID: 'Barneprofilen skal ha 4 × 2 fliser. Endre det under Brettinnstillinger.',
+    WARN_KIDS_MAX8: 'Barneprofilen har mer enn 8 fliser. Barna ser bare de 8 første.',
+    WARN_PC_ONE: 'Pocket Casts-flisa',
+    WARN_PC_MANY: '%s Pocket Casts-fliser',
+    WARN_PC_NO_ACC: '%s (%s) vises ikke på Touch-en fordi brettet ikke har en Pocket Casts-konto. Velg konto under Brettinnstillinger, eller fjern flisene.',
+    EMPTY_SLOT: 'Tom plass',
+    PAGE_NUM: 'Side %s',
+    NEW_PAGE: 'Ny side',
+    DROP_TILE_HERE: '(slipp en flis her)',
+    DETAIL_EMPTY_TITLE: 'Tom plass valgt',
+    DETAIL_EMPTY_DESC: 'Klikk en flis i listen under, så havner den her.',
+    DETAIL_HINT_TITLE: 'Dra fliser fra listen inn på skjermen',
+    DETAIL_HINT_DESC: 'Eller klikk en flis i listen for å legge den bakerst. Klikk en flis på skjermen for å gi den nytt navn, flytte den eller fjerne den.',
+    ARIA_TILE_NAME: 'Navn på flisa',
+    MSG_RENAMED: 'Navnet er endret',
+    TITLE_MOVE_LEFT: 'Flytt mot venstre (pil venstre)',
+    ARIA_MOVE_LEFT: 'Flytt mot venstre',
+    TITLE_MOVE_RIGHT: 'Flytt mot høyre (pil høyre)',
+    ARIA_MOVE_RIGHT: 'Flytt mot høyre',
+    ARIA_MOVE_TO_PAGE: 'Flytt til side',
+    BTN_DUPLICATE: 'Lag en kopi',
+    TITLE_REMOVE: 'Fjern (Delete)',
+    BTN_REMOVE: 'Fjern',
+    GRP_APPS: 'Apper på Touch-en',
+    GRP_RESUME: 'Fortsett der du slapp',
+    TILE_RESUME_ST: 'Fortsett lydbok',
+    TILE_RESUME_PC: 'Fortsett podkast',
+    GRP_NRK_SEARCH: 'Funnet i NRK',
+    SUB_SERIES: 'Serie',
+    SUB_PODCAST: 'Podkast',
+    GRP_NRK_FAVS: 'Mine NRK-favoritter',
+    SUB_CHANNEL: 'Kanal',
+    SUB_POD_OR_SERIES: 'Podkast eller serie',
+    GRP_NRK_CHANNELS: 'NRK-kanaler',
+    SUB_LIVE: 'Direkte',
+    GRP_LYRION_FAVS: 'Lyrion-favoritter',
+    GRP_FAV_FOLDER: 'Favoritter i mappen «%s»',
+    GRP_LYRION_APPS: 'Apper i Lyrion',
+    SUB_OPENS_APP: 'Åpner appen på Touch-en',
+    GRP_AUDIOBOOKS: 'Lydbøker i bokhylla',
+    FILTER_ALL: 'Alt',
+    FILTER_APPS: 'Apper og fortsett',
+    FILTER_FAVS: 'Favoritter og Spotify',
+    FILTER_LAPPS: 'Lyrion-apper',
+    FILTER_BOOKS: 'Lydbøker',
+    TITLE_ALREADY_ON_BOARD: 'Ligger allerede på brettet. Klikk for å legge til en til.',
+    TITLE_DRAG_OR_CLICK: 'Dra inn på skjermen, eller klikk for å legge til',
+    SEARCH_EMPTY: 'Fant ingenting som heter «%s» her.',
+    BTN_SEARCH_NRK: 'Søk etter «%s» i NRK sine podkaster og serier',
+    MSG_SEARCHING_NRK: 'Søker i NRK …',
+    MSG_FOUND_NRK: 'Fant %s i NRK. De ligger øverst under NRK.',
+    MSG_NOT_FOUND_NRK: 'Fant ingen podkast eller serie i NRK',
+    MSG_ADDED: 'La til «%s»',
+    MSG_MOVED_PAGE: 'Flyttet til side %s',
+    MSG_DUPLICATED: 'Laget en kopi',
+    MSG_REMOVED: 'Fjernet «%s». Ctrl+Z angrer.',
+    SETTINGS_TEMPLATE_HINT: 'Start fra en mal. Flisene byttes ut, men Ctrl+Z angrer.',
+    SETTINGS_COPY_FROM: 'Kopier brettet fra',
+    SETTINGS_PICK_TOUCH: 'Velg en Touch',
+    SETTINGS_TO_OTHER: 'Til andre Touch-er',
+    BTN_COPY_MULTI: 'Kopier et brett til flere Touch-er …',
+    SETTINGS_TILES_PER_PAGE: 'Fliser per side',
+    SETTINGS_MAX_VOL: 'Høyeste volum',
+    SETTINGS_LOCK_MENU: 'Lås menyen',
+    SETTINGS_LOCK_HINT: 'Hold huset inne i 5 sekunder for å komme inn',
+    SETTINGS_POCKET_ACC: 'Pocket Casts-konto',
+    OPTION_NONE: 'Ingen',
+    SETTINGS_STORYTEL_SHARED: 'Storytel-kontoen er felles for alle. ',
+    SETTINGS_LOGIN_HINT: 'Innlogging gjøres under Innstillinger, Avansert i Lyrion.',
+    BTN_DONE: 'Ferdig',
+    MSG_NO_TEMPLATE: 'Fant ikke malen',
+    MSG_TEMPLATE_APPLIED: 'Malen er lagt inn. Ctrl+Z angrer.',
+    MSG_BOARD_COPIED: 'Brettet er kopiert. Ctrl+Z angrer.',
+    COPY_CONFIRM_TITLE: 'Bekreft kopiering',
+    COPY_UNSAVED_NOTE: ' (slik det ser ut nå, med endringer som ikke er lagret)',
+    COPY_CONFIRM_LEAD: 'Brettet til %s%s blir lagt på disse %s Touch-ene:',
+    COPY_CONFIRM_HINT: 'Brettene deres blir erstattet. Hver Touch beholder sin egen Pocket Casts-%skonto. De gamle brettene tas vare på, og kan legges tilbake med «Angre siste kopiering».',
+    COPY_AND_STORYTEL: ' og Storytel-',
+    BTN_BACK: 'Tilbake',
+    BTN_COPY_TO_N: 'Kopier til %s Touch-er',
+    COPY_TITLE: 'Kopier et brett til flere Touch-er',
+    COPY_FROM_LBL: 'Kopier fra',
+    COPY_TO_LBL: 'Til',
+    COPY_ALL_OTHERS: 'Alle de andre',
+    COPY_LAST_INFO: 'Siste kopiering: %s til %s Touch-er.',
+    BTN_UNDO_COPY: 'Angre siste kopiering',
+    BTN_CANCEL: 'Avbryt',
+    BTN_CONTINUE: 'Gå videre',
+    MSG_COPY_NO_SRC: 'Fant ikke brettet å kopiere fra',
+    MSG_COPY_NO_BACKUP: 'Kunne ikke ta vare på de gamle brettene, så ingenting er kopiert',
+    MSG_SAVE_CANCELLED: 'Lagring avbrutt',
+    MSG_COPY_PARTIAL: 'Kopiert, men feilet for: %s',
+    MSG_COPY_OK: 'Kopiert til %s Touch-er. De viser det nye brettet neste gang forsiden åpnes.',
+    CONFIRM_UNDO_COPY: 'Legge tilbake de gamle brettene på %s?',
+    CONFIRM_UNDO_COPY_EXTRA: '%s hadde ikke eget brett før og blir stående som nå.',
+    MSG_UNDO_CANCELLED: 'Angring avbrutt',
+    MSG_UNDO_FAILED: 'Angre feilet for: %s',
+    MSG_UNDO_OK: 'De gamle brettene er lagt tilbake.',
+    MSG_READONLY_SAVE: 'Skrivebeskyttet over SSH-tunnel/localhost. Åpne via serverens LAN-IP for å lagre.',
+    MSG_SAVED: 'Lagret. Touch-en viser det nye brettet neste gang forsiden åpnes.',
+    ERR_NO_RESPONSE: 'Lyrion svarte ikke',
+    MSG_SAVE_FAILED: 'Lagringen feilet: %s. Prøv igjen.',
+    NP_NOTHING: 'Touch-en spiller ingenting akkurat nå.',
+    NP_PREFIX: 'Spiller nå:',
+    NP_BY_ARTIST: ' med %s',
+    NP_ON_STATION: ' på %s'
+  },
+  en: {
+    PAGE_TITLE: 'RallarMekk – Touch Board Layout',
+    HEADER_TITLE: 'Touch Board',
+    ARIA_SELECT_TOUCH: 'Select Touch',
+    DEMO_TAG: 'Sample data',
+    LOADING: 'Loading ...',
+    BTN_UNDO: 'Undo',
+    TITLE_UNDO: 'Undo (Ctrl+Z)',
+    BTN_REDO: 'Redo',
+    TITLE_REDO: 'Redo (Ctrl+Y)',
+    BTN_SAVE: 'Save to Touch',
+    ARIA_TOUCH_SCREEN: 'Touch screen',
+    BTN_SETTINGS: 'Board settings',
+    ARIA_PREV_PAGE: 'Previous page',
+    ARIA_NEXT_PAGE: 'Next page',
+    SCREEN_HINT: 'Tap a tile for audio or app',
+    ARIA_ALL_PAGES: 'All pages',
+    ARIA_LIBRARY: 'Tiles you can add',
+    SEARCH_PLACEHOLDER: 'Find channel, playlist, book or app',
+    PRESET_STANDARD_DESC: 'Everything, multiple pages',
+    PRESET_FAMILY_NAME: 'Family',
+    PRESET_FAMILY_DESC: 'The essentials',
+    PRESET_KIDS_NAME: 'Kids',
+    PRESET_KIDS_DESC: '8 locked tiles',
+    PRESET_SIMPLE_NAME: 'Simple XL',
+    PRESET_SIMPLE_DESC: 'Large tiles',
+    TYPE_APP: 'App on Touch',
+    TYPE_RESUME_ST: 'Resumes last audiobook',
+    TYPE_RESUME_PC: 'Resumes last podcast',
+    TYPE_NRK_LIVE: 'NRK live',
+    TYPE_NRK_POD: 'NRK podcast, latest episode',
+    TYPE_ST_BOOK: 'Audiobook from Storytel',
+    TYPE_LMS_FAV: 'Lyrion favourite',
+    TYPE_LMS_APP: 'Opens the app in the Touch menu',
+    APP_NRK_SUB: 'The full NRK app',
+    APP_STORYTEL_SUB: 'Bookshelf',
+    APP_POCKET_SUB: 'Your podcasts',
+    APP_DRAMA_NAME: 'NRK Radio Drama',
+    APP_DRAMA_SUB: 'Radio drama and archive',
+    APP_ROON_SUB: 'Switch to Roon',
+    APP_SLEEP_NAME: 'Sleep Timer',
+    APP_SLEEP_SUB: '15 to 60 minutes',
+    APP_ALARM_NAME: 'Alarm Clock',
+    APP_ALARM_SUB: 'Alarms on the Touch',
+    PROMPT_ADMIN_PIN: 'Enter Admin PIN (from RallarMekk Mobile Server) to save the board:',
+    CONFIRM_UNSAVED: 'Changes on this board have not been saved. Switch Touch anyway?',
+    MSG_UNDONE: 'Undone',
+    MSG_REDONE: 'Redone',
+    DESC_SERVER_FILE: 'Audio file on the server',
+    DESC_NRK_SERIES: 'NRK series, latest episode',
+    NO_TOUCH_FOUND: 'No Squeezebox Touch found in Lyrion.',
+    STATUS_UNSAVED: 'Unsaved',
+    STATUS_SAVED: 'Saved',
+    CUSTOM_BOARD: 'Custom board',
+    BOARD_SUMMARY: '%s, %s per page, %s tiles%s',
+    MENU_LOCKED_SUFFIX: ', menu is locked',
+    WARN_KIDS_GRID: 'The Kids profile must use 4 × 2 tiles. Change this under Board settings.',
+    WARN_KIDS_MAX8: 'The Kids profile has more than 8 tiles. Kids will only see the first 8.',
+    WARN_PC_ONE: 'The Pocket Casts tile',
+    WARN_PC_MANY: '%s Pocket Casts tiles',
+    WARN_PC_NO_ACC: '%s (%s) will not be shown on the Touch because the board has no Pocket Casts account. Select an account under Board settings, or remove the tiles.',
+    EMPTY_SLOT: 'Empty slot',
+    PAGE_NUM: 'Page %s',
+    NEW_PAGE: 'New page',
+    DROP_TILE_HERE: '(drop a tile here)',
+    DETAIL_EMPTY_TITLE: 'Empty slot selected',
+    DETAIL_EMPTY_DESC: 'Click a tile in the list below to place it here.',
+    DETAIL_HINT_TITLE: 'Drag tiles from the list onto the screen',
+    DETAIL_HINT_DESC: 'Or click a tile in the list to add it at the end. Click a tile on the screen to rename, move or remove it.',
+    ARIA_TILE_NAME: 'Tile name',
+    MSG_RENAMED: 'Name changed',
+    TITLE_MOVE_LEFT: 'Move left (left arrow)',
+    ARIA_MOVE_LEFT: 'Move left',
+    TITLE_MOVE_RIGHT: 'Move right (right arrow)',
+    ARIA_MOVE_RIGHT: 'Move right',
+    ARIA_MOVE_TO_PAGE: 'Move to page',
+    BTN_DUPLICATE: 'Make a copy',
+    TITLE_REMOVE: 'Remove (Delete)',
+    BTN_REMOVE: 'Remove',
+    GRP_APPS: 'Apps on Touch',
+    GRP_RESUME: 'Continue where you left off',
+    TILE_RESUME_ST: 'Resume audiobook',
+    TILE_RESUME_PC: 'Resume podcast',
+    GRP_NRK_SEARCH: 'Found in NRK',
+    SUB_SERIES: 'Series',
+    SUB_PODCAST: 'Podcast',
+    GRP_NRK_FAVS: 'My NRK favourites',
+    SUB_CHANNEL: 'Channel',
+    SUB_POD_OR_SERIES: 'Podcast or series',
+    GRP_NRK_CHANNELS: 'NRK channels',
+    SUB_LIVE: 'Live',
+    GRP_LYRION_FAVS: 'Lyrion favourites',
+    GRP_FAV_FOLDER: 'Favourites in folder "%s"',
+    GRP_LYRION_APPS: 'Apps in Lyrion',
+    SUB_OPENS_APP: 'Opens the app on Touch',
+    GRP_AUDIOBOOKS: 'Audiobooks on bookshelf',
+    FILTER_ALL: 'All',
+    FILTER_APPS: 'Apps and resume',
+    FILTER_FAVS: 'Favourites and Spotify',
+    FILTER_LAPPS: 'Lyrion apps',
+    FILTER_BOOKS: 'Audiobooks',
+    TITLE_ALREADY_ON_BOARD: 'Already on the board. Click to add another.',
+    TITLE_DRAG_OR_CLICK: 'Drag onto the screen, or click to add',
+    SEARCH_EMPTY: 'Nothing named "%s" was found here.',
+    BTN_SEARCH_NRK: 'Search NRK podcasts and series for "%s"',
+    MSG_SEARCHING_NRK: 'Searching NRK ...',
+    MSG_FOUND_NRK: 'Found %s in NRK. They are at the top under NRK.',
+    MSG_NOT_FOUND_NRK: 'No podcast or series found in NRK',
+    MSG_ADDED: 'Added "%s"',
+    MSG_MOVED_PAGE: 'Moved to page %s',
+    MSG_DUPLICATED: 'Made a copy',
+    MSG_REMOVED: 'Removed "%s". Ctrl+Z to undo.',
+    SETTINGS_TEMPLATE_HINT: 'Start from a template. The tiles will be replaced, but Ctrl+Z undoes.',
+    SETTINGS_COPY_FROM: 'Copy board from',
+    SETTINGS_PICK_TOUCH: 'Select a Touch',
+    SETTINGS_TO_OTHER: 'To other Touch players',
+    BTN_COPY_MULTI: 'Copy a board to multiple Touch players ...',
+    SETTINGS_TILES_PER_PAGE: 'Tiles per page',
+    SETTINGS_MAX_VOL: 'Max volume',
+    SETTINGS_LOCK_MENU: 'Lock menu',
+    SETTINGS_LOCK_HINT: 'Hold the Home button for 5 seconds to enter',
+    SETTINGS_POCKET_ACC: 'Pocket Casts account',
+    OPTION_NONE: 'None',
+    SETTINGS_STORYTEL_SHARED: 'The Storytel account is shared by all. ',
+    SETTINGS_LOGIN_HINT: 'Sign-in is done under Settings, Advanced in Lyrion.',
+    BTN_DONE: 'Done',
+    MSG_NO_TEMPLATE: 'Template not found',
+    MSG_TEMPLATE_APPLIED: 'Template applied. Ctrl+Z to undo.',
+    MSG_BOARD_COPIED: 'Board copied. Ctrl+Z to undo.',
+    COPY_CONFIRM_TITLE: 'Confirm copy',
+    COPY_UNSAVED_NOTE: ' (as it currently looks, with unsaved changes)',
+    COPY_CONFIRM_LEAD: 'The board for %s%s will be applied to these %s Touch players:',
+    COPY_CONFIRM_HINT: 'Their boards will be replaced. Each Touch keeps its own Pocket Casts%s account. The old boards are kept and can be restored with "Undo last copy".',
+    COPY_AND_STORYTEL: ' and Storytel',
+    BTN_BACK: 'Back',
+    BTN_COPY_TO_N: 'Copy to %s Touch players',
+    COPY_TITLE: 'Copy a board to multiple Touch players',
+    COPY_FROM_LBL: 'Copy from',
+    COPY_TO_LBL: 'To',
+    COPY_ALL_OTHERS: 'All the others',
+    COPY_LAST_INFO: 'Last copy: %s to %s Touch players.',
+    BTN_UNDO_COPY: 'Undo last copy',
+    BTN_CANCEL: 'Cancel',
+    BTN_CONTINUE: 'Continue',
+    MSG_COPY_NO_SRC: 'Could not find the board to copy from',
+    MSG_COPY_NO_BACKUP: 'Could not back up the old boards, so nothing was copied',
+    MSG_SAVE_CANCELLED: 'Save cancelled',
+    MSG_COPY_PARTIAL: 'Copied, but failed for: %s',
+    MSG_COPY_OK: 'Copied to %s Touch players. They will show the new board the next time the home screen is opened.',
+    CONFIRM_UNDO_COPY: 'Restore the old boards on %s?',
+    CONFIRM_UNDO_COPY_EXTRA: '%s did not have a custom board before and will remain as is.',
+    MSG_UNDO_CANCELLED: 'Undo cancelled',
+    MSG_UNDO_FAILED: 'Undo failed for: %s',
+    MSG_UNDO_OK: 'The old boards have been restored.',
+    MSG_READONLY_SAVE: 'Read-only over SSH tunnel/localhost. Open via the server\'s LAN IP to save.',
+    MSG_SAVED: 'Saved. The Touch will show the new board the next time the home screen is opened.',
+    ERR_NO_RESPONSE: 'Lyrion did not respond',
+    MSG_SAVE_FAILED: 'Save failed: %s. Please try again.',
+    NP_NOTHING: 'The Touch is not playing anything right now.',
+    NP_PREFIX: 'Now Playing:',
+    NP_BY_ARTIST: ' by %s',
+    NP_ON_STATION: ' on %s'
+  }
+};
+const I18N_LANG = (() => {
+  const q = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
+  if (q === 'en' || q === 'no' || q === 'nb' || q === 'nn') return q === 'en' ? 'en' : 'no';
+  return /^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en';
+})();
+let I18N = Object.assign({}, I18N_FALLBACK[I18N_LANG]);
+function tr(k, ...args) {
+  let s = I18N[k] ?? I18N_FALLBACK[I18N_LANG][k] ?? I18N_FALLBACK.en[k] ?? k;
+  let i = 0;
+  return args.length ? String(s).replace(/%s/g, () => (i < args.length ? String(args[i++]) : '%s')) : String(s);
+}
+function applyStaticI18n() {
+  document.documentElement.lang = (I18N.PAGE_TITLE === I18N_FALLBACK.no.PAGE_TITLE) ? 'no' : 'en';
+  document.title = tr('PAGE_TITLE');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = tr(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.i18nAria)); });
+}
+async function loadI18n() {
+  if (!DEMO) {
+    const keys = Object.keys(I18N_FALLBACK.en).map(k => I18N_PREFIX + k);
+    for (let i = 0; i < keys.length; i += 60) {
+      const chunk = keys.slice(i, i + 60);
+      try {
+        const res = await rpc('', ['getstring', chunk.join(',')]);
+        if (chunk.length === 1 && typeof res._string === 'string' && res._string.length && res._string !== chunk[0]) {
+          I18N[chunk[0].slice(I18N_PREFIX.length)] = res._string;
+        } else {
+          for (const fk of chunk) {
+            if (typeof res[fk] === 'string' && res[fk].length && res[fk] !== fk) {
+              I18N[fk.slice(I18N_PREFIX.length)] = res[fk];
+            }
+          }
+        }
+      } catch (e) { break; }
+    }
+  }
+  applyStaticI18n();
+}
+
 // ============================================================ grunnlag
 const RUTENETT = { '4x2': [4, 2], '3x2': [3, 2], '2x2': [2, 2] };
-const MALER = [['standard', 'Standard', 'Alt, flere sider'], ['familie', 'Familie', 'Det viktigste'], ['barn', 'Barn', '8 låste fliser'], ['enkel', 'Enkel XL', 'Store fliser']];
-const TYPENAVN = { app: 'App på Touch-en', resume_st: 'Fortsetter siste lydbok', resume_pc: 'Fortsetter siste podkast', nrk_live: 'NRK direkte', nrk_pod: 'NRK-podkast, nyeste episode', st_book: 'Lydbok fra Storytel', lms_fav: 'Lyrion-favoritt', lms_app: 'Åpner appen i Touch-ens meny' };
-const APPER = [['nrk', 'NRK Radio', 'Hele NRK-appen'], ['storytel', 'Storytel', 'Bokhylla'], ['pocket', 'Pocket Casts', 'Podkastene dine'], ['horespill', 'NRK Hørespill', 'Hørespill og arkiv'], ['roon', 'Roon', 'Bytt til Roon'], ['sleep', 'Sovetimer', '15 til 60 minutter'], ['alarm', 'Vekkerklokke', 'Alarmene på Touch-en']];
+const getMaler = () => [['standard', 'Standard', tr('PRESET_STANDARD_DESC')], ['familie', tr('PRESET_FAMILY_NAME'), tr('PRESET_FAMILY_DESC')], ['barn', tr('PRESET_KIDS_NAME'), tr('PRESET_KIDS_DESC')], ['enkel', tr('PRESET_SIMPLE_NAME'), tr('PRESET_SIMPLE_DESC')]];
+const getTypeNavn = () => ({ app: tr('TYPE_APP'), resume_st: tr('TYPE_RESUME_ST'), resume_pc: tr('TYPE_RESUME_PC'), nrk_live: tr('TYPE_NRK_LIVE'), nrk_pod: tr('TYPE_NRK_POD'), st_book: tr('TYPE_ST_BOOK'), lms_fav: tr('TYPE_LMS_FAV'), lms_app: tr('TYPE_LMS_APP') });
+const getApper = () => [['nrk', 'NRK Radio', tr('APP_NRK_SUB')], ['storytel', 'Storytel', tr('APP_STORYTEL_SUB')], ['pocket', 'Pocket Casts', tr('APP_POCKET_SUB')], ['horespill', tr('APP_DRAMA_NAME'), tr('APP_DRAMA_SUB')], ['roon', 'Roon', tr('APP_ROON_SUB')], ['sleep', tr('APP_SLEEP_NAME'), tr('APP_SLEEP_SUB')], ['alarm', tr('APP_ALARM_NAME'), tr('APP_ALARM_SUB')]];
 const IMG_KINDS = ['resume_st', 'st_book', 'resume_pc'];
 
 let DEMO = /[?&]demo=1/.test(location.search);
@@ -215,7 +586,7 @@ function hentAdminAuthArgs() {
   if (STATE.trm_csrf) args.push('csrf:' + STATE.trm_csrf);
   if (+STATE.krever_admin_pin === 1 && !DEMO) {
     if (!ADMIN_PIN) {
-      const p = prompt('Skriv inn Admin-PIN (fra RallarMekk Mobilserver) for å lagre brettet:');
+      const p = prompt(tr('PROMPT_ADMIN_PIN'));
       if (p === null) return null;
       ADMIN_PIN = String(p).trim();
     }
@@ -232,6 +603,7 @@ async function rpc(spiller, cmd) {
 }
 
 async function last() {
+  await loadI18n();
   try { STATE = await rpc('', ['trm', 'admin_state']); if (!STATE.players) throw 0; } catch (e) { DEMO = true; STATE = await rpc('', ['trm', 'admin_state']); }
   document.getElementById('demoTag').hidden = !DEMO;
   try { LOGOS = new Set(await (await fetch('logos/logos.json')).json()); } catch (e) { LOGOS = new Set(); }
@@ -258,7 +630,7 @@ const ulagret = () => BRETT && JSON.stringify(BRETT) !== LAGRET;
 const kopi = o => JSON.parse(JSON.stringify(o));
 
 function velgTouch(mac, forste) {
-  if (!forste && ulagret() && !confirm('Endringene på dette brettet er ikke lagret. Bytte Touch likevel?')) return;
+  if (!forste && ulagret() && !confirm(tr('CONFIRM_UNSAVED'))) return;
   MAC = mac;
   BRETT = kopi((STATE.boards || {})[mac] || STATE.default_board || { tiles: [] });
   BRETT.tiles = BRETT.tiles || [];
@@ -271,8 +643,8 @@ function endre(fn, tekst) {
   HIST.push(JSON.stringify(BRETT)); if (HIST.length > 100) HIST.shift(); FRAM = [];
   fn(); if (tekst) melding(tekst); tegnAlt();
 }
-function angre() { if (!HIST.length) return; FRAM.push(JSON.stringify(BRETT)); BRETT = JSON.parse(HIST.pop()); VALGT = null; tegnAlt(); melding('Angret'); }
-function gjorOm() { if (!FRAM.length) return; HIST.push(JSON.stringify(BRETT)); BRETT = JSON.parse(FRAM.pop()); VALGT = null; tegnAlt(); melding('Gjort om'); }
+function angre() { if (!HIST.length) return; FRAM.push(JSON.stringify(BRETT)); BRETT = JSON.parse(HIST.pop()); VALGT = null; tegnAlt(); melding(tr('MSG_UNDONE')); }
+function gjorOm() { if (!FRAM.length) return; HIST.push(JSON.stringify(BRETT)); BRETT = JSON.parse(FRAM.pop()); VALGT = null; tegnAlt(); melding(tr('MSG_REDONE')); }
 
 // ============================================================ slik ser en flis ut (samme regler som Touch-en)
 function slug(s) { return String(s || '').toLowerCase().replace(/\+/g, 'pluss').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
@@ -300,9 +672,9 @@ function merkeFor(t) {
 const bg = t => { const k = kortFor(t); return k ? `background-image:url('${esc(safeCssUrl(k))}')` : ''; };
 function beskriv(t) {
   const u = String(t.url || '');
-  if (t.kind === 'lms_fav') return /^spotify:/.test(u) ? 'Spotify' : /^tidal:/.test(u) ? 'TIDAL' : /^radioparadise:/.test(u) ? 'Radio Paradise' : /^file:/.test(u) ? 'Lydfil på serveren' : 'Lyrion-favoritt';
-  if (t.kind === 'nrk_pod' && String(t.ref || '').startsWith('serie:')) return 'NRK-serie, nyeste episode';
-  return TYPENAVN[t.kind] || t.kind;
+  if (t.kind === 'lms_fav') return /^spotify:/.test(u) ? 'Spotify' : /^tidal:/.test(u) ? 'TIDAL' : /^radioparadise:/.test(u) ? 'Radio Paradise' : /^file:/.test(u) ? tr('DESC_SERVER_FILE') : tr('TYPE_LMS_FAV');
+  if (t.kind === 'nrk_pod' && String(t.ref || '').startsWith('serie:')) return tr('DESC_NRK_SERIES');
+  return getTypeNavn()[t.kind] || t.kind;
 }
 
 // ============================================================ tegning
@@ -311,9 +683,9 @@ function tegnAlt() { tegnTopp(); tegnScene(); tegnDetalj(); tegnBibliotek(); }
 function tegnTopp() {
   document.getElementById('spillere').innerHTML = touchListe().map(p =>
     `<button aria-pressed="${p.mac === MAC}" onclick="velgTouch('${p.mac}')">${esc(String(p.name).replace(/^Touch\s+/, ''))}</button>`).join('')
-    || '<span class="status">Fant ingen Squeezebox Touch i Lyrion.</span>';
+    || `<span class="status">${esc(tr('NO_TOUCH_FOUND'))}</span>`;
   const s = document.getElementById('status');
-  s.textContent = ulagret() ? 'Ikke lagret' : 'Lagret'; s.className = 'status' + (ulagret() ? ' ulagret' : '');
+  s.textContent = ulagret() ? tr('STATUS_UNSAVED') : tr('STATUS_SAVED'); s.className = 'status' + (ulagret() ? ' ulagret' : '');
   document.getElementById('lagreKnapp').disabled = !ulagret();
   document.getElementById('angreKnapp').disabled = !HIST.length;
   document.getElementById('gjorKnapp').disabled = !FRAM.length;
@@ -321,14 +693,15 @@ function tegnTopp() {
 
 function tegnScene() {
   const p = touchListe().find(x => x.mac === MAC) || {};
-  const mal = MALER.find(m => m[0] === BRETT.profile);
-  document.getElementById('brettNavn').innerHTML = `${esc(p.name || 'Touch')}<small>${esc(mal ? mal[1] : 'Eget brett')}, ${(BRETT.grid || '4x2').replace('x', ' × ')} per side, ${BRETT.tiles.length} fliser${+BRETT.lock_menu === 1 ? ', menyen er låst' : ''}</small>`;
+  const mal = getMaler().find(m => m[0] === BRETT.profile);
+  const summary = tr('BOARD_SUMMARY', mal ? mal[1] : tr('CUSTOM_BOARD'), (BRETT.grid || '4x2').replace('x', ' × '), BRETT.tiles.length, +BRETT.lock_menu === 1 ? tr('MENU_LOCKED_SUFFIX') : '');
+  document.getElementById('brettNavn').innerHTML = `${esc(p.name || 'Touch')}<small>${esc(summary)}</small>`;
   const v = [];
-  if (BRETT.profile === 'barn' && (BRETT.grid || '4x2') !== '4x2') v.push('Barneprofilen skal ha 4 × 2 fliser. Endre det under Brettinnstillinger.');
-  if (BRETT.profile === 'barn' && BRETT.tiles.length > 8) v.push('Barneprofilen har mer enn 8 fliser. Barna ser bare de 8 første.');
+  if (BRETT.profile === 'barn' && (BRETT.grid || '4x2') !== '4x2') v.push(tr('WARN_KIDS_GRID'));
+  if (BRETT.profile === 'barn' && BRETT.tiles.length > 8) v.push(tr('WARN_KIDS_MAX8'));
   // Touch-en skjuler Pocket Casts-fliser når brettet ikke har konto (TileFavorites _flisTillatt)
   const pcFliser = BRETT.tiles.filter(t => t.kind === 'resume_pc' || (t.kind === 'app' && t.ref === 'pocket'));
-  if (pcFliser.length && !BRETT.pocket_acc) v.push(`${pcFliser.length === 1 ? 'Pocket Casts-flisa' : pcFliser.length + ' Pocket Casts-fliser'} (${pcFliser.map(t => '«' + (t.name || 'Pocket Casts') + '»').join(', ')}) vises ikke på Touch-en fordi brettet ikke har en Pocket Casts-konto. Velg konto under Brettinnstillinger, eller fjern flisene.`);
+  if (pcFliser.length && !BRETT.pocket_acc) v.push(tr('WARN_PC_NO_ACC', pcFliser.length === 1 ? tr('WARN_PC_ONE') : tr('WARN_PC_MANY', pcFliser.length), pcFliser.map(t => '«' + (t.name || 'Pocket Casts') + '»').join(', ')));
   document.getElementById('varsler').innerHTML = v.map(x => `<div class="varsel">${esc(x)}</div>`).join('');
 
   const [k, r] = RUTENETT[BRETT.grid] || RUTENETT['4x2'];
@@ -344,7 +717,7 @@ function tegnScene() {
       ? `<div class="rute ${VALGT === i ? 'valgt' : ''}" draggable="true" tabindex="0" role="button" aria-label="${esc(t.name)}"
            onclick="velg(${i})" onkeydown="if(event.key==='Enter')velg(${i})" ondragstart="DRA={fra:${i}};event.dataTransfer.setData('text/plain','');event.dataTransfer.effectAllowed='move'" ${slipp}>
            <div class="kort" style="${bg(t)}">${merkeFor(t)}</div><div class="etikett">${esc(kortNavn(t.name))}</div></div>`
-      : `<div class="rute tom ${VALGT === i ? 'valgt' : ''}" tabindex="0" role="button" aria-label="Tom plass" onclick="velg(${i})" onkeydown="if(event.key==='Enter')velg(${i})" ${slipp}><div class="kort">+</div><div class="etikett"></div></div>`;
+      : `<div class="rute tom ${VALGT === i ? 'valgt' : ''}" tabindex="0" role="button" aria-label="${esc(tr('EMPTY_SLOT'))}" onclick="velg(${i})" onkeydown="if(event.key==='Enter')velg(${i})" ${slipp}><div class="kort">+</div><div class="etikett"></div></div>`;
   }
   g.innerHTML = html;
   const n = antallSider(), visSider = Math.max(n, SIDE + 1);
@@ -357,9 +730,9 @@ function tegnScene() {
   for (let s = 0; s < visSider; s++) {
     const mini = Array.from({ length: per }, (_, j) => { const t = BRETT.tiles[s * per + j]; return `<i style="${t ? bg(t) : ''}"></i>`; }).join('');
     sider += `<button class="side" aria-current="${s === SIDE}" onclick="gaTilSide(${s})" ondragover="event.preventDefault();this.classList.add('mal')" ondragleave="this.classList.remove('mal')" ondrop="slippSide(event,${s})">
-      <div class="mini" style="grid-template-columns:repeat(${k},1fr)">${mini}</div><span>Side ${s + 1}</span></button>`;
+      <div class="mini" style="grid-template-columns:repeat(${k},1fr)">${mini}</div><span>${esc(tr('PAGE_NUM', s + 1))}</span></button>`;
   }
-  if (visSider === n) sider += `<button class="side ny" onclick="gaTilSide(${n})" ondragover="event.preventDefault();this.classList.add('mal')" ondragleave="this.classList.remove('mal')" ondrop="slippSide(event,${n})">Ny side<br>(slipp en flis her)</button>`;
+  if (visSider === n) sider += `<button class="side ny" onclick="gaTilSide(${n})" ondragover="event.preventDefault();this.classList.add('mal')" ondragleave="this.classList.remove('mal')" ondrop="slippSide(event,${n})">${esc(tr('NEW_PAGE'))}<br>${esc(tr('DROP_TILE_HERE'))}</button>`;
   document.getElementById('sider').innerHTML = sider;
 }
 
@@ -369,23 +742,23 @@ function tegnDetalj() {
   if (!t) {
     el.className = 'detalj tomt';
     el.innerHTML = VALGT !== null
-      ? '<b>Tom plass valgt</b>Klikk en flis i listen under, så havner den her.'
-      : '<b>Dra fliser fra listen inn på skjermen</b>Eller klikk en flis i listen for å legge den bakerst. Klikk en flis på skjermen for å gi den nytt navn, flytte den eller fjerne den.';
+      ? `<b>${esc(tr('DETAIL_EMPTY_TITLE'))}</b>${esc(tr('DETAIL_EMPTY_DESC'))}`
+      : `<b>${esc(tr('DETAIL_HINT_TITLE'))}</b>${esc(tr('DETAIL_HINT_DESC'))}`;
     return;
   }
   el.className = 'detalj';
   const n = antallSider();
-  const valg = Array.from({ length: n + 1 }, (_, s) => `<option value="${s}" ${Math.floor(VALGT / perSide()) === s ? 'selected' : ''}>${s < n ? 'Side ' + (s + 1) : 'Ny side'}</option>`).join('');
+  const valg = Array.from({ length: n + 1 }, (_, s) => `<option value="${s}" ${Math.floor(VALGT / perSide()) === s ? 'selected' : ''}>${esc(s < n ? tr('PAGE_NUM', s + 1) : tr('NEW_PAGE'))}</option>`).join('');
   el.innerHTML = `<div class="stor" style="${bg(t)}">${merkeFor(t)}</div>
     <h2>${esc(t.name || '')}</h2>
     <p>${esc(beskriv(t))}</p>
-    <input type="text" value="${esc(t.name || '')}" aria-label="Navn på flisa" onchange="const v=this.value;endre(()=>{BRETT.tiles[VALGT].name=v},'Navnet er endret')">
+    <input type="text" value="${esc(t.name || '')}" aria-label="${esc(tr('ARIA_TILE_NAME'))}" onchange="const v=this.value;endre(()=>{BRETT.tiles[VALGT].name=v},tr('MSG_RENAMED'))">
     <div class="handling">
-      <button class="knapp" onclick="flytt(-1)" ${VALGT === 0 ? 'disabled' : ''} title="Flytt mot venstre (pil venstre)" aria-label="Flytt mot venstre">◀</button>
-      <button class="knapp" onclick="flytt(1)" ${VALGT >= BRETT.tiles.length - 1 ? 'disabled' : ''} title="Flytt mot høyre (pil høyre)" aria-label="Flytt mot høyre">▶</button>
-      <select class="knapp" aria-label="Flytt til side" onchange="tilSide(+this.value)">${valg}</select>
-      <button class="knapp" onclick="dupliser()">Lag en kopi</button>
-      <button class="knapp fjern" onclick="fjern()" title="Fjern (Delete)">Fjern</button>
+      <button class="knapp" onclick="flytt(-1)" ${VALGT === 0 ? 'disabled' : ''} title="${esc(tr('TITLE_MOVE_LEFT'))}" aria-label="${esc(tr('ARIA_MOVE_LEFT'))}">◀</button>
+      <button class="knapp" onclick="flytt(1)" ${VALGT >= BRETT.tiles.length - 1 ? 'disabled' : ''} title="${esc(tr('TITLE_MOVE_RIGHT'))}" aria-label="${esc(tr('ARIA_MOVE_RIGHT'))}">▶</button>
+      <select class="knapp" aria-label="${esc(tr('ARIA_MOVE_TO_PAGE'))}" onchange="tilSide(+this.value)">${valg}</select>
+      <button class="knapp" onclick="dupliser()">${esc(tr('BTN_DUPLICATE'))}</button>
+      <button class="knapp fjern" onclick="fjern()" title="${esc(tr('TITLE_REMOVE'))}">${esc(tr('BTN_REMOVE'))}</button>
     </div>`;
 }
 
@@ -394,33 +767,33 @@ function bibliotek() {
   const svc = STATE.services || { nrk: 1, storytel: 1, pocket: 1 };
   const g = [];
   const legg = (id, tittel, elementer) => { if (elementer.length) g.push({ id, tittel, elementer }); };
-  legg('apper', 'Apper på Touch-en', APPER.filter(a => (a[0] !== 'storytel' || svc.storytel) && (a[0] !== 'pocket' || svc.pocket) && (!['nrk', 'horespill'].includes(a[0]) || svc.nrk))
+  legg('apper', tr('GRP_APPS'), getApper().filter(a => (a[0] !== 'storytel' || svc.storytel) && (a[0] !== 'pocket' || svc.pocket) && (!['nrk', 'horespill'].includes(a[0]) || svc.nrk))
     .map(a => ({ t: { kind: 'app', ref: a[0], name: a[1] }, sub: a[2] })));
-  legg('apper', 'Fortsett der du slapp', [svc.storytel && { t: { kind: 'resume_st', name: 'Fortsett lydbok' }, sub: 'Storytel' }, svc.pocket && { t: { kind: 'resume_pc', name: 'Fortsett podkast' }, sub: 'Pocket Casts' }].filter(Boolean));
+  legg('apper', tr('GRP_RESUME'), [svc.storytel && { t: { kind: 'resume_st', name: tr('TILE_RESUME_ST') }, sub: 'Storytel' }, svc.pocket && { t: { kind: 'resume_pc', name: tr('TILE_RESUME_PC') }, sub: 'Pocket Casts' }].filter(Boolean));
   if (svc.nrk) {
-    legg('nrk', 'Funnet i NRK', NRKSOK.map(h => ({ t: { kind: 'nrk_pod', ref: (h.kind === 'series' ? 'serie:' : '') + h.id, name: h.title }, sub: h.kind === 'series' ? 'Serie' : 'Podkast' })));
-    legg('nrk', 'Mine NRK-favoritter', (STATE.nrk_favorites || []).map(f => ({ t: { kind: f.kind, ref: f.ref, name: f.name }, sub: f.kind === 'nrk_live' ? 'Kanal' : 'Podkast eller serie' })));
-    legg('nrk', 'NRK-kanaler', (STATE.nrk_channels || []).map(c => ({ t: { kind: 'nrk_live', ref: c.id, name: c.name }, sub: 'Direkte' })));
+    legg('nrk', tr('GRP_NRK_SEARCH'), NRKSOK.map(h => ({ t: { kind: 'nrk_pod', ref: (h.kind === 'series' ? 'serie:' : '') + h.id, name: h.title }, sub: h.kind === 'series' ? tr('SUB_SERIES') : tr('SUB_PODCAST') })));
+    legg('nrk', tr('GRP_NRK_FAVS'), (STATE.nrk_favorites || []).map(f => ({ t: { kind: f.kind, ref: f.ref, name: f.name }, sub: f.kind === 'nrk_live' ? tr('SUB_CHANNEL') : tr('SUB_POD_OR_SERIES') })));
+    legg('nrk', tr('GRP_NRK_CHANNELS'), (STATE.nrk_channels || []).map(c => ({ t: { kind: 'nrk_live', ref: c.id, name: c.name }, sub: tr('SUB_LIVE') })));
   }
   const fav = f => ({ t: { kind: 'lms_fav', url: f.url, name: f.name, image: f.image }, sub: beskriv({ kind: 'lms_fav', url: f.url }) });
-  legg('fav', 'Lyrion-favoritter', FAVS.map(fav));
-  FAVMAPPER.forEach(m => legg('fav', 'Favoritter i mappen «' + m.navn + '»', m.inn.map(fav)));
-  legg('lapper', 'Apper i Lyrion', LAPPER.map(a => ({ t: { kind: 'lms_app', ref: a.cmd, name: a.name, image: a.icon }, sub: 'Åpner appen på Touch-en' })));
-  if (svc.storytel) legg('boker', 'Lydbøker i bokhylla', BOKER.map(b => ({ t: { kind: 'st_book', ref: String(b.id), name: b.title, image: b.image }, sub: b.author })));
+  legg('fav', tr('GRP_LYRION_FAVS'), FAVS.map(fav));
+  FAVMAPPER.forEach(m => legg('fav', tr('GRP_FAV_FOLDER', m.navn), m.inn.map(fav)));
+  legg('lapper', tr('GRP_LYRION_APPS'), LAPPER.map(a => ({ t: { kind: 'lms_app', ref: a.cmd, name: a.name, image: a.icon }, sub: tr('SUB_OPENS_APP') })));
+  if (svc.storytel) legg('boker', tr('GRP_AUDIOBOOKS'), BOKER.map(b => ({ t: { kind: 'st_book', ref: String(b.id), name: b.title, image: b.image }, sub: b.author })));
   return g;
 }
 
-const FILTRE = [['alle', 'Alt'], ['apper', 'Apper og fortsett'], ['nrk', 'NRK'], ['fav', 'Favoritter og Spotify'], ['lapper', 'Lyrion-apper'], ['boker', 'Lydbøker']];
+const getFiltre = () => [['alle', tr('FILTER_ALL')], ['apper', tr('FILTER_APPS')], ['nrk', 'NRK'], ['fav', tr('FILTER_FAVS')], ['lapper', tr('FILTER_LAPPS')], ['boker', tr('FILTER_BOOKS')]];
 let BIB = [];
 // Filterknapper for tjenester serveren ikke har, skjules
 function synligeFiltre() {
   const svc = STATE.services || { nrk: 1, storytel: 1, pocket: 1 };
-  return FILTRE.filter(f => (f[0] !== 'boker' || svc.storytel) && (f[0] !== 'nrk' || svc.nrk));
+  return getFiltre().filter(f => (f[0] !== 'boker' || svc.storytel) && (f[0] !== 'nrk' || svc.nrk));
 }
 function tegnBibliotek() {
   const filtre = synligeFiltre();
   if (!filtre.some(f => f[0] === FILTER)) FILTER = 'alle';
-  document.getElementById('filtre').innerHTML = filtre.map(f => `<button aria-pressed="${FILTER === f[0]}" onclick="FILTER='${f[0]}';tegnBibliotek()">${f[1]}</button>`).join('');
+  document.getElementById('filtre').innerHTML = filtre.map(f => `<button aria-pressed="${FILTER === f[0]}" onclick="FILTER='${f[0]}';tegnBibliotek()">${esc(f[1])}</button>`).join('');
   const q = SOK.trim().toLowerCase();
   const paaBrettet = new Set(BRETT.tiles.map(t => t.kind + '|' + (t.ref || t.url || t.name)));
   BIB = [];
@@ -431,23 +804,23 @@ function tegnBibliotek() {
     if (!el.length) continue;
     html += `<div class="gruppe"><h3>${esc(gr.tittel)}</h3><div class="fliser">` + el.map(e => {
       const n = BIB.push(e.t) - 1, paa = paaBrettet.has(e.t.kind + '|' + (e.t.ref || e.t.url || e.t.name));
-      return `<button class="bfl ${paa ? 'paa' : ''}" draggable="true" title="${paa ? 'Ligger allerede på brettet. Klikk for å legge til en til.' : 'Dra inn på skjermen, eller klikk for å legge til'}"
+      return `<button class="bfl ${paa ? 'paa' : ''}" draggable="true" title="${esc(paa ? tr('TITLE_ALREADY_ON_BOARD') : tr('TITLE_DRAG_OR_CLICK'))}"
         onclick="leggTil(BIB[${n}])" ondragstart="DRA={ny:BIB[${n}]};event.dataTransfer.setData('text/plain','');event.dataTransfer.effectAllowed='copy'">
         <div class="kort" style="${bg(e.t)}">${merkeFor(e.t)}</div><span>${esc(e.t.name)}</span><small>${esc(e.sub || '')}</small></button>`;
     }).join('') + '</div></div>';
   }
-  if (!html) html = `<p class="tom-liste">Fant ingenting som heter «${esc(SOK.trim())}» her.</p>`;
+  if (!html) html = `<p class="tom-liste">${esc(tr('SEARCH_EMPTY', SOK.trim()))}</p>`;
   if (q.length >= 3 && (FILTER === 'alle' || FILTER === 'nrk') && (STATE.services || {}).nrk !== 0)
-    html += `<button class="knapp nrksok" onclick="sokNrk()">Søk etter «${esc(SOK.trim())}» i NRK sine podkaster og serier</button>`;
+    html += `<button class="knapp nrksok" onclick="sokNrk()">${esc(tr('BTN_SEARCH_NRK', SOK.trim()))}</button>`;
   document.getElementById('liste').innerHTML = html;
 }
 
 async function sokNrk() {
-  melding('Søker i NRK …');
+  melding(tr('MSG_SEARCHING_NRK'));
   try { NRKSOK = ((await rpc('', ['trm', 'nrk_search', 'q:' + SOK.trim()])).hits_loop || []).filter(h => h.kind === 'podcast' || h.kind === 'series'); }
   catch (e) { NRKSOK = []; }
   FILTER = 'nrk'; SOK = ''; document.getElementById('sok').value = '';
-  melding(NRKSOK.length ? `Fant ${NRKSOK.length} i NRK. De ligger øverst under NRK.` : 'Fant ingen podkast eller serie i NRK');
+  melding(NRKSOK.length ? tr('MSG_FOUND_NRK', NRKSOK.length) : tr('MSG_NOT_FOUND_NRK'));
   tegnBibliotek();
 }
 
@@ -460,14 +833,14 @@ const sideFor = i => Math.floor(i / perSide());
 function leggTil(t, paa) {
   let i = paa !== undefined ? paa : (VALGT !== null && !BRETT.tiles[VALGT] ? VALGT : BRETT.tiles.length);
   i = Math.min(i, BRETT.tiles.length);
-  endre(() => { BRETT.tiles.splice(i, 0, kopi(t)); VALGT = i; SIDE = sideFor(i); }, `La til «${t.name}»`);
+  endre(() => { BRETT.tiles.splice(i, 0, kopi(t)); VALGT = i; SIDE = sideFor(i); }, tr('MSG_ADDED', t.name));
 }
 function flytt(d) { const j = VALGT + d; if (VALGT === null || j < 0 || j >= BRETT.tiles.length) return;
   endre(() => { [BRETT.tiles[VALGT], BRETT.tiles[j]] = [BRETT.tiles[j], BRETT.tiles[VALGT]]; VALGT = j; SIDE = sideFor(j); }); }
 function tilSide(s) { const t = BRETT.tiles[VALGT];
-  endre(() => { BRETT.tiles.splice(VALGT, 1); const i = Math.min(s * perSide(), BRETT.tiles.length); BRETT.tiles.splice(i, 0, t); VALGT = i; SIDE = sideFor(i); }, `Flyttet til side ${s + 1}`); }
-function dupliser() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT + 1, 0, kopi(t)); VALGT++; SIDE = sideFor(VALGT); }, 'Laget en kopi'); }
-function fjern() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT, 1); VALGT = null; }, `Fjernet «${t.name}». Ctrl+Z angrer.`); }
+  endre(() => { BRETT.tiles.splice(VALGT, 1); const i = Math.min(s * perSide(), BRETT.tiles.length); BRETT.tiles.splice(i, 0, t); VALGT = i; SIDE = sideFor(i); }, tr('MSG_MOVED_PAGE', s + 1)); }
+function dupliser() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT + 1, 0, kopi(t)); VALGT++; SIDE = sideFor(VALGT); }, tr('MSG_DUPLICATED')); }
+function fjern() { const t = BRETT.tiles[VALGT]; endre(() => { BRETT.tiles.splice(VALGT, 1); VALGT = null; }, tr('MSG_REMOVED', t.name)); }
 
 function overRute(e) { e.preventDefault(); e.currentTarget.classList.add('mal'); }
 function slippRute(e, i) {
@@ -492,27 +865,27 @@ function aapneSkuff() {
   const pc = STATE.pocketcasts_accounts || [];
   const andre = touchListe().filter(p => p.mac !== MAC && (STATE.boards || {})[p.mac]);
   document.getElementById('skuffInnhold').innerHTML = `
-    <h2>Brettinnstillinger</h2>
-    <div><div class="hint" style="margin-bottom:6px">Start fra en mal. Flisene byttes ut, men Ctrl+Z angrer.</div>
-      <div class="maler">${MALER.map(m => `<button type="button" aria-pressed="${BRETT.profile === m[0]}" onclick="brukMal('${m[0]}')"><b>${m[1]}</b><span>${m[2]}</span></button>`).join('')}</div></div>
-    ${andre.length ? `<label class="rad">Kopier brettet fra<select onchange="if(this.value)kopierFra(this.value)"><option value="">Velg en Touch</option>${andre.map(p => `<option value="${p.mac}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
-    <div class="rad"><span>Til andre Touch-er</span><button type="button" class="knapp" onclick="aapneKopi()">Kopier et brett til flere Touch-er …</button></div>
-    <div class="rad"><span>Fliser per side</span><span class="seg">${Object.keys(RUTENETT).map(g => `<button type="button" aria-pressed="${(BRETT.grid || '4x2') === g}" onclick="settBrett('grid','${g}')">${g.replace('x', ' × ')}</button>`).join('')}</span></div>
-    <label class="rad">Høyeste volum<span style="display:flex;gap:10px;align-items:center"><input type="range" min="20" max="100" step="5" value="${BRETT.max_vol || 100}" oninput="this.nextElementSibling.textContent=this.value+' %'" onchange="settBrett('max_vol',+this.value)" style="flex:1"><span>${BRETT.max_vol || 100} %</span></span></label>
-    <label class="rad">Lås menyen<span><input type="checkbox" ${+BRETT.lock_menu === 1 ? 'checked' : ''} onchange="settBrett('lock_menu',this.checked?1:0)"> Hold huset inne i 5 sekunder for å komme inn</span></label>
-    <label class="rad">Pocket Casts-konto<select onchange="settBrett('pocket_acc',this.value)"><option value="">Ingen</option>${pc.map(a => `<option value="${esc(a.id)}" ${a.id === BRETT.pocket_acc ? 'selected' : ''}>${esc(a.label || a.id)}</option>`).join('')}</select></label>
-    <div class="hint">${(STATE.services || {}).storytel ? 'Storytel-kontoen er felles for alle. ' : ''} Innlogging gjøres under Innstillinger, Avansert i Lyrion.</div>
-    <div class="bunn"><button class="knapp hoved" value="ok">Ferdig</button></div>`;
+    <h2>${esc(tr('BTN_SETTINGS'))}</h2>
+    <div><div class="hint" style="margin-bottom:6px">${esc(tr('SETTINGS_TEMPLATE_HINT'))}</div>
+      <div class="maler">${getMaler().map(m => `<button type="button" aria-pressed="${BRETT.profile === m[0]}" onclick="brukMal('${m[0]}')"><b>${esc(m[1])}</b><span>${esc(m[2])}</span></button>`).join('')}</div></div>
+    ${andre.length ? `<label class="rad">${esc(tr('SETTINGS_COPY_FROM'))}<select onchange="if(this.value)kopierFra(this.value)"><option value="">${esc(tr('SETTINGS_PICK_TOUCH'))}</option>${andre.map(p => `<option value="${p.mac}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+    <div class="rad"><span>${esc(tr('SETTINGS_TO_OTHER'))}</span><button type="button" class="knapp" onclick="aapneKopi()">${esc(tr('BTN_COPY_MULTI'))}</button></div>
+    <div class="rad"><span>${esc(tr('SETTINGS_TILES_PER_PAGE'))}</span><span class="seg">${Object.keys(RUTENETT).map(g => `<button type="button" aria-pressed="${(BRETT.grid || '4x2') === g}" onclick="settBrett('grid','${g}')">${g.replace('x', ' × ')}</button>`).join('')}</span></div>
+    <label class="rad">${esc(tr('SETTINGS_MAX_VOL'))}<span style="display:flex;gap:10px;align-items:center"><input type="range" min="20" max="100" step="5" value="${BRETT.max_vol || 100}" oninput="this.nextElementSibling.textContent=this.value+' %'" onchange="settBrett('max_vol',+this.value)" style="flex:1"><span>${BRETT.max_vol || 100} %</span></span></label>
+    <label class="rad">${esc(tr('SETTINGS_LOCK_MENU'))}<span><input type="checkbox" ${+BRETT.lock_menu === 1 ? 'checked' : ''} onchange="settBrett('lock_menu',this.checked?1:0)"> ${esc(tr('SETTINGS_LOCK_HINT'))}</span></label>
+    <label class="rad">${esc(tr('SETTINGS_POCKET_ACC'))}<select onchange="settBrett('pocket_acc',this.value)"><option value="">${esc(tr('OPTION_NONE'))}</option>${pc.map(a => `<option value="${esc(a.id)}" ${a.id === BRETT.pocket_acc ? 'selected' : ''}>${esc(a.label || a.id)}</option>`).join('')}</select></label>
+    <div class="hint">${(STATE.services || {}).storytel ? esc(tr('SETTINGS_STORYTEL_SHARED')) : ''}${esc(tr('SETTINGS_LOGIN_HINT'))}</div>
+    <div class="bunn"><button class="knapp hoved" value="ok">${esc(tr('BTN_DONE'))}</button></div>`;
   const d = document.getElementById('skuff'); if (!d.open) d.showModal();
 }
 function settBrett(k, v) { endre(() => { BRETT[k] = v; }); aapneSkuff(); }
 async function brukMal(p) {
   const ny = DEMO ? kopi(DEMO_MALER[p]) : (await rpc('', ['trm', 'admin_preset', 'mac:' + MAC, 'preset:' + p, 'dry:1'])).board;
-  if (!ny) return melding('Fant ikke malen');
-  endre(() => { const pc = BRETT.pocket_acc; BRETT = ny; BRETT.tiles = BRETT.tiles || []; if (pc && !BRETT.pocket_acc) BRETT.pocket_acc = pc; SIDE = 0; VALGT = null; }, 'Malen er lagt inn. Ctrl+Z angrer.');
+  if (!ny) return melding(tr('MSG_NO_TEMPLATE'));
+  endre(() => { const pc = BRETT.pocket_acc; BRETT = ny; BRETT.tiles = BRETT.tiles || []; if (pc && !BRETT.pocket_acc) BRETT.pocket_acc = pc; SIDE = 0; VALGT = null; }, tr('MSG_TEMPLATE_APPLIED'));
   aapneSkuff();
 }
-function kopierFra(mac) { const b = STATE.boards[mac]; endre(() => { BRETT = kopi(b); SIDE = 0; VALGT = null; }, 'Brettet er kopiert. Ctrl+Z angrer.'); document.getElementById('skuff').close(); }
+function kopierFra(mac) { const b = STATE.boards[mac]; endre(() => { BRETT = kopi(b); SIDE = 0; VALGT = null; }, tr('MSG_BOARD_COPIED')); document.getElementById('skuff').close(); }
 
 // ---------- kopier ett brett til flere Touch-er
 // Hver Touch beholder sin egen Pocket Casts- og Storytel-konto. Brettene som overskrives, tas vare på i nettleseren.
@@ -535,34 +908,37 @@ function tegnKopi() {
   const siste = sikkerheter()[0];
   if (KOPI.steg === 'bekreft') {
     const liste = maal.filter(p => KOPI.valgt.has(p.mac));
-    el.innerHTML = `<h2>Bekreft kopiering</h2>
-      <div>Brettet til <b>${esc(navnPaa(KOPI.kilde))}</b>${KOPI.kilde === MAC && JSON.stringify(BRETT) !== LAGRET ? ' (slik det ser ut nå, med endringer som ikke er lagret)' : ''} blir lagt på disse ${liste.length} Touch-ene:</div>
+    const unsavedNote = KOPI.kilde === MAC && JSON.stringify(BRETT) !== LAGRET ? tr('COPY_UNSAVED_NOTE') : '';
+    const leadHtml = esc(tr('COPY_CONFIRM_LEAD', '__NAME__', unsavedNote, liste.length)).replace('__NAME__', `<b>${esc(navnPaa(KOPI.kilde))}</b>`);
+    el.innerHTML = `<h2>${esc(tr('COPY_CONFIRM_TITLE'))}</h2>
+      <div>${leadHtml}</div>
       <ul>${liste.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul>
-      <div class="hint">Brettene deres blir erstattet. Hver Touch beholder sin egen Pocket Casts-${(STATE.services || {}).storytel ? ' og Storytel-' : ''}konto. De gamle brettene tas vare på, og kan legges tilbake med «Angre siste kopiering».</div>
-      <div class="bunn"><button type="button" class="knapp" onclick="KOPI.steg='velg';tegnKopi()">Tilbake</button>
-      <button type="button" class="knapp hoved" onclick="utforKopi()">Kopier til ${liste.length} Touch-er</button></div>`;
+      <div class="hint">${esc(tr('COPY_CONFIRM_HINT', (STATE.services || {}).storytel ? tr('COPY_AND_STORYTEL') : ''))}</div>
+      <div class="bunn"><button type="button" class="knapp" onclick="KOPI.steg='velg';tegnKopi()">${esc(tr('BTN_BACK'))}</button>
+      <button type="button" class="knapp hoved" onclick="utforKopi()">${esc(tr('BTN_COPY_TO_N', liste.length))}</button></div>`;
     return;
   }
-  el.innerHTML = `<h2>Kopier et brett til flere Touch-er</h2>
-    <label class="rad">Kopier fra<select onchange="KOPI.kilde=this.value;tegnKopi()">${kilder.map(p => `<option value="${p.mac}" ${p.mac === KOPI.kilde ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-    <div class="rad"><span>Til</span><label><input type="checkbox" ${alle ? 'checked' : ''} onchange="maalAlle(this.checked)"> <b>Alle de andre</b></label></div>
+  const loc = document.documentElement.lang === 'no' ? 'nb-NO' : undefined;
+  el.innerHTML = `<h2>${esc(tr('COPY_TITLE'))}</h2>
+    <label class="rad">${esc(tr('COPY_FROM_LBL'))}<select onchange="KOPI.kilde=this.value;tegnKopi()">${kilder.map(p => `<option value="${p.mac}" ${p.mac === KOPI.kilde ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+    <div class="rad"><span>${esc(tr('COPY_TO_LBL'))}</span><label><input type="checkbox" ${alle ? 'checked' : ''} onchange="maalAlle(this.checked)"> <b>${esc(tr('COPY_ALL_OTHERS'))}</b></label></div>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:4px 0 10px">${maal.map(p => `<label><input type="checkbox" ${KOPI.valgt.has(p.mac) ? 'checked' : ''} onchange="maalEn('${p.mac}',this.checked)"> ${esc(p.name)}</label>`).join('')}</div>
-    ${siste ? `<div class="hint">Siste kopiering: ${esc(new Date(siste.tid).toLocaleString('nb-NO'))} til ${siste.brett.length} Touch-er. <button type="button" class="knapp" onclick="angreKopi()">Angre siste kopiering</button></div>` : ''}
-    <div class="bunn"><button type="button" class="knapp" onclick="document.getElementById('kopiDlg').close()">Avbryt</button>
-    <button type="button" class="knapp hoved" ${KOPI.valgt.size ? '' : 'disabled'} onclick="KOPI.steg='bekreft';tegnKopi()">Gå videre</button></div>`;
+    ${siste ? `<div class="hint">${esc(tr('COPY_LAST_INFO', new Date(siste.tid).toLocaleString(loc), siste.brett.length))} <button type="button" class="knapp" onclick="angreKopi()">${esc(tr('BTN_UNDO_COPY'))}</button></div>` : ''}
+    <div class="bunn"><button type="button" class="knapp" onclick="document.getElementById('kopiDlg').close()">${esc(tr('BTN_CANCEL'))}</button>
+    <button type="button" class="knapp hoved" ${KOPI.valgt.size ? '' : 'disabled'} onclick="KOPI.steg='bekreft';tegnKopi()">${esc(tr('BTN_CONTINUE'))}</button></div>`;
 }
 function maalAlle(paa) { KOPI.valgt = new Set(paa ? touchListe().filter(p => p.mac !== KOPI.kilde).map(p => p.mac) : []); tegnKopi(); }
 function maalEn(mac, paa) { if (paa) KOPI.valgt.add(mac); else KOPI.valgt.delete(mac); tegnKopi(); }
 async function utforKopi() {
   const kilde = kildeBrett(KOPI.kilde);
-  if (!kilde) return melding('Fant ikke brettet å kopiere fra');
+  if (!kilde) return melding(tr('MSG_COPY_NO_SRC'));
   const maal = [...KOPI.valgt];
   // Sikkerhetskopi først: brettene som blir overskrevet (null = hadde ikke eget brett)
   const sik = { tid: Date.now(), fra: KOPI.kilde, brett: maal.map(m => ({ mac: m, navn: navnPaa(m), brett: (STATE.boards || {})[m] ? kopi(STATE.boards[m]) : null })) };
   try { localStorage.setItem(KOPI_NOKKEL, JSON.stringify([sik, ...sikkerheter()].slice(0, 5))); }
-  catch (e) { return melding('Kunne ikke ta vare på de gamle brettene, så ingenting er kopiert'); }
+  catch (e) { return melding(tr('MSG_COPY_NO_BACKUP')); }
   const authArgs = hentAdminAuthArgs();
-  if (!authArgs) return melding('Lagring avbrutt');
+  if (!authArgs) return melding(tr('MSG_SAVE_CANCELLED'));
   const feil = [];
   for (const m of maal) {
     const ny = kopi(kilde), gml = (STATE.boards || {})[m] || {};
@@ -572,14 +948,14 @@ async function utforKopi() {
   }
   document.getElementById('kopiDlg').close();
   if (maal.includes(MAC)) velgTouch(MAC, true);
-  melding(feil.length ? 'Kopiert, men feilet for: ' + feil.join(', ') : `Kopiert til ${maal.length} Touch-er. De viser det nye brettet neste gang forsiden åpnes.`);
+  melding(feil.length ? tr('MSG_COPY_PARTIAL', feil.join(', ')) : tr('MSG_COPY_OK', maal.length));
 }
 async function angreKopi() {
   const [siste, ...resten] = sikkerheter(); if (!siste) return;
   const med = siste.brett.filter(x => x.brett), uten = siste.brett.filter(x => !x.brett);
-  if (!confirm('Legge tilbake de gamle brettene på ' + med.map(x => x.navn).join(', ') + '?' + (uten.length ? '\n\n' + uten.map(x => x.navn).join(', ') + ' hadde ikke eget brett før og blir stående som nå.' : ''))) return;
+  if (!confirm(tr('CONFIRM_UNDO_COPY', med.map(x => x.navn).join(', ')) + (uten.length ? '\n\n' + tr('CONFIRM_UNDO_COPY_EXTRA', uten.map(x => x.navn).join(', ')) : ''))) return;
   const authArgs = hentAdminAuthArgs();
-  if (!authArgs) return melding('Angring avbrutt');
+  if (!authArgs) return melding(tr('MSG_UNDO_CANCELLED'));
   const feil = [];
   for (const x of med) {
     let r = {}; try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + x.mac, 'json:' + JSON.stringify(x.brett), ...authArgs]); } catch (e) {}
@@ -588,21 +964,21 @@ async function angreKopi() {
   if (!feil.length) localStorage.setItem(KOPI_NOKKEL, JSON.stringify(resten));
   document.getElementById('kopiDlg').close();
   if (med.some(x => x.mac === MAC)) velgTouch(MAC, true);
-  melding(feil.length ? 'Angre feilet for: ' + feil.join(', ') : 'De gamle brettene er lagt tilbake.');
+  melding(feil.length ? tr('MSG_UNDO_FAILED', feil.join(', ')) : tr('MSG_UNDO_OK'));
 }
 
 async function lagre() {
   if (!DEMO && STATE.er_lan_klient === 0) {
-    return melding('Skrivebeskyttet over SSH-tunnel/localhost. Åpne via serverens LAN-IP for å lagre.');
+    return melding(tr('MSG_READONLY_SAVE'));
   }
   const authArgs = hentAdminAuthArgs();
-  if (!authArgs) return melding('Lagring avbrutt');
+  if (!authArgs) return melding(tr('MSG_SAVE_CANCELLED'));
   let r = {};
   try { r = await rpc('', ['trm', 'admin_save_board', 'mac:' + MAC, 'json:' + JSON.stringify(BRETT), ...authArgs]); } catch (e) {}
-  if (r.ok) { LAGRET = JSON.stringify(BRETT); STATE.boards = STATE.boards || {}; STATE.boards[MAC] = kopi(BRETT); tegnTopp(); melding('Lagret. Touch-en viser det nye brettet neste gang forsiden åpnes.'); }
+  if (r.ok) { LAGRET = JSON.stringify(BRETT); STATE.boards = STATE.boards || {}; STATE.boards[MAC] = kopi(BRETT); tegnTopp(); melding(tr('MSG_SAVED')); }
   else {
     if (/PIN/i.test(r.error || '')) ADMIN_PIN = '';
-    melding('Lagringen feilet: ' + (r.error || 'Lyrion svarte ikke') + '. Prøv igjen.');
+    melding(tr('MSG_SAVE_FAILED', r.error || tr('ERR_NO_RESPONSE')));
   }
 }
 
@@ -610,11 +986,11 @@ async function naaSpilles() {
   const el = document.getElementById('naa');
   if (!MAC) return;
   let st; try { st = await rpc(MAC, ['status', '-', 1, 'tags:alcKN']); } catch (e) { el.hidden = true; return; }
-  const tr = (st.playlist_loop || [])[0];
+  const trk = (st.playlist_loop || [])[0];
   el.hidden = false;
-  if (!tr || st.mode !== 'play') { el.innerHTML = '<span>Touch-en spiller ingenting akkurat nå.</span>'; return; }
-  const omslag = DEMO ? '' : (tr.artwork_url ? imgUrl(tr.artwork_url) : `/music/current/cover.jpg?player=${encodeURIComponent(MAC)}&t=${Date.now()}`);
-  el.innerHTML = `<img src="${esc(omslag)}" alt="" onerror="this.style.visibility='hidden'"><span>Spiller nå: <b>${esc(tr.title || st.current_title || '')}</b>${tr.artist ? ' med ' + esc(tr.artist) : ''}${tr.remote_title ? ' på ' + esc(tr.remote_title) : ''}</span>`;
+  if (!trk || st.mode !== 'play') { el.innerHTML = `<span>${esc(tr('NP_NOTHING'))}</span>`; return; }
+  const omslag = DEMO ? '' : (trk.artwork_url ? imgUrl(trk.artwork_url) : `/music/current/cover.jpg?player=${encodeURIComponent(MAC)}&t=${Date.now()}`);
+  el.innerHTML = `<img src="${esc(omslag)}" alt="" onerror="this.style.visibility='hidden'"><span>${esc(tr('NP_PREFIX'))} <b>${esc(trk.title || st.current_title || '')}</b>${trk.artist ? esc(tr('NP_BY_ARTIST', trk.artist)) : ''}${trk.remote_title ? esc(tr('NP_ON_STATION', trk.remote_title)) : ''}</span>`;
 }
 
 // ---------- tastatur

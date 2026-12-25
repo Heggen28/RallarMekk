@@ -4,7 +4,14 @@ use strict;
 use warnings;
 use base qw(Slim::Web::Settings);
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Control::Request;
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 my $prefs = preferences('plugin.trmtouchboard');
 
@@ -17,7 +24,7 @@ sub handler {
 	my ($callback, $httpClient, $response) = @rest;
 	my $req = defined $response ? eval { $response->request } : undef;
 	if (defined $req && !Plugins::TrmTouchBoard::Plugin::_isValidLocalHostHeader($req)) {
-		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).';
+		$params->{feil} = _tr($client, 'PLUGIN_TRMTOUCHBOARD_ERR_HOST_ORIGIN');
 		$params->{er_lan_klient} = 0;
 		$params->{krever_admin_pin} = Plugins::TrmTouchBoard::Plugin::kreverAdminPin();
 		delete $params->{saveSettings};
@@ -29,13 +36,13 @@ sub handler {
 		$params->{krever_admin_pin} = Plugins::TrmTouchBoard::Plugin::kreverAdminPin();
 		if ($params->{saveSettings}) {
 			if (!$erPost) {
-				$params->{feil} = 'Handling krever HTTP POST.';
+				$params->{feil} = _tr($client, 'PLUGIN_TRMTOUCHBOARD_ERR_HTTP_POST');
 				delete $params->{saveSettings};
 			} elsif (!$erLan) {
-				$params->{feil} = 'Sikkerhetssperre: endring av Roon-adresse tillates ikke over SSH-tunnel.';
+				$params->{feil} = _tr($client, 'PLUGIN_TRMTOUCHBOARD_ERR_TUNNEL_ROON');
 				delete $params->{saveSettings};
 			} elsif (!Plugins::TrmTouchBoard::Plugin::verifiserCsrfToken($params->{trm_csrf})) {
-				$params->{feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+				$params->{feil} = _tr($client, 'PLUGIN_TRMTOUCHBOARD_ERR_CSRF');
 				delete $params->{saveSettings};
 			} elsif (Plugins::TrmTouchBoard::Plugin::kreverAdminPin()) {
 				my ($pinOk, $pinFeil) = Plugins::TrmTouchBoard::Plugin::verifiserAdminPin($peer, $params->{trm_admin_pin});

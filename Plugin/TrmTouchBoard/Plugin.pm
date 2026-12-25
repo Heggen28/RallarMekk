@@ -28,9 +28,16 @@ use Slim::Utils::Log;
 use Slim::Utils::Network;
 use Slim::Utils::OSDetect;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Web::HTTP;
 use Slim::Utils::Timers;
 use Slim::Utils::Versions;
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 my $log = Slim::Utils::Log->addLogCategory({
 	category     => 'plugin.trmtouchboard',
@@ -428,13 +435,13 @@ sub _guardedRequestExecute {
 		my $isExternal = (length($request->source // '') || defined($request->connectionID)) ? 1 : 0;
 		if ($isExternal && _isSecretCredentialPref($prefName)) {
 			$log->warn("TRM: avviste ekstern RPC-tilgang til hemmelig innstilling '$prefName'");
-			$request->addResult('error', 'Tilgang til hemmelige kontodata tillates ikke via RPC');
+			$request->addResult('error', _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_SECRET_PREF'));
 			$request->setStatusDone();
 			return;
 		}
 		if (_isProtectedTrmPref($prefName, $isWrite) && !_isDirectLanMutationAllowed($request)) {
 			$log->warn("TRM: avviste tilgang til beskyttet innstilling '$prefName' fra ikke-LAN/tunnel");
-			$request->addResult('error', 'Tilgang til denne innstillingen tillates ikke over SSH-tunnel');
+			$request->addResult('error', _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_PROTECTED_PREF'));
 			$request->setStatusDone();
 			return;
 		}
@@ -591,7 +598,7 @@ sub _preset_board_alle {
 	if ($preset eq 'barn') {
 		return {
 			profile      => 'barn',
-			label        => 'Barn (8 låste fliser)',
+			label        => string('PLUGIN_TRMTOUCHBOARD_PRESET_KIDS_LABEL'),
 			grid         => '4x2',
 			max_vol      => 60,
 			lock_menu    => 1,
@@ -599,21 +606,21 @@ sub _preset_board_alle {
 			storytel_acc => '',
 			pocket_acc   => '',
 			tiles        => [
-				{ kind => 'resume_st', name => 'Fortsett Lydbok',  color => '0x0284C7FF' },
-				{ kind => 'app', ref => 'storytel', name => 'Mine Lydbøker', color => '0xEA580CFF' },
+				{ kind => 'resume_st', name => string('PLUGIN_TRMTOUCHBOARD_TILE_RESUME_AUDIOBOOK'),  color => '0x0284C7FF' },
+				{ kind => 'app', ref => 'storytel', name => string('PLUGIN_TRMTOUCHBOARD_TILE_MY_AUDIOBOOKS'), color => '0xEA580CFF' },
 				{ kind => 'nrk_live', ref => 'radio_super', name => 'NRK Radio Super', color => '0xD97706FF' },
 				{ kind => 'nrk_pod',  ref => 'supernytt',   name => 'Supernytt',       color => '0x2563EBFF' },
-				{ kind => 'nrk_pod',  ref => 'eventyrstund', name => 'Eventyr',        color => '0x7C3AEDFF' },
+				{ kind => 'nrk_pod',  ref => 'eventyrstund', name => string('PLUGIN_TRMTOUCHBOARD_TILE_FAIRY_TALES'),        color => '0x7C3AEDFF' },
 				{ kind => 'nrk_live', ref => 'mp3',         name => 'NRK mP3',         color => '0x059669FF' },
 				{ kind => 'nrk_live', ref => 'p1', name => 'NRK P1', color => '0x0369A1FF' },
-				{ kind => 'app', ref => 'sleep',    name => 'Sovetimer',      color => '0x1E293BFF' },
+				{ kind => 'app', ref => 'sleep',    name => string('PLUGIN_TRMTOUCHBOARD_TILE_SLEEP_TIMER'),      color => '0x1E293BFF' },
 			],
 		};
 	}
 	if ($preset eq 'enkel') {
 		return {
 			profile      => 'enkel',
-			label        => 'Enkel XL (Store, trygge fliser)',
+			label        => string('PLUGIN_TRMTOUCHBOARD_PRESET_SIMPLE_LABEL'),
 			grid         => '3x2',
 			max_vol      => 85,
 			lock_menu    => 1,
@@ -624,16 +631,16 @@ sub _preset_board_alle {
 				{ kind => 'nrk_live', ref => 'p1',    name => 'NRK P1', color => '0x0369A1FF' },
 				{ kind => 'nrk_live', ref => 'p1pluss',        name => 'NRK P1+',         color => '0x1D4ED8FF' },
 				{ kind => 'nrk_live', ref => 'alltid_nyheter', name => 'Alltid Nyheter',  color => '0x334155FF' },
-				{ kind => 'resume_st',                         name => 'Fortsett Lydbok', color => '0xC2410CFF' },
-				{ kind => 'app',      ref => 'horespill',      name => 'NRK Hørespill',   color => '0x78350FFF' },
-				{ kind => 'app',      ref => 'alarm',          name => 'Vekkerklokke',    color => '0x374151FF' },
+				{ kind => 'resume_st',                         name => string('PLUGIN_TRMTOUCHBOARD_TILE_RESUME_AUDIOBOOK'), color => '0xC2410CFF' },
+				{ kind => 'app',      ref => 'horespill',      name => string('PLUGIN_TRMTOUCHBOARD_TILE_NRK_DRAMA'),   color => '0x78350FFF' },
+				{ kind => 'app',      ref => 'alarm',          name => string('PLUGIN_TRMTOUCHBOARD_TILE_ALARM_CLOCK'),    color => '0x374151FF' },
 			],
 		};
 	}
 	if ($preset eq 'familie') {
 		return {
 			profile      => 'familie',
-			label        => 'Familie',
+			label        => string('PLUGIN_TRMTOUCHBOARD_PRESET_FAMILY_LABEL'),
 			grid         => '4x2',
 			max_vol      => 90,
 			lock_menu    => 0,
@@ -643,12 +650,12 @@ sub _preset_board_alle {
 			tiles        => [
 				{ kind => 'nrk_live',  ref => 'p1', name => 'NRK P1', color => '0x0369A1FF' },
 				{ kind => 'nrk_live',  ref => 'p2',          name => 'NRK P2',          color => '0x0F766EFF' },
-				{ kind => 'resume_st',                       name => 'Fortsett Lydbok', color => '0xC2410CFF' },
+				{ kind => 'resume_st',                       name => string('PLUGIN_TRMTOUCHBOARD_TILE_RESUME_AUDIOBOOK'), color => '0xC2410CFF' },
 				{ kind => 'nrk_live',  ref => 'alltid_nyheter', name => 'Alltid Nyheter', color => '0x334155FF' },
 				{ kind => 'app',       ref => 'nrk',         name => 'NRK Radio',       color => '0x0284C7FF' },
 				{ kind => 'app',       ref => 'storytel',    name => 'Storytel',        color => '0xEA580CFF' },
-				{ kind => 'app',       ref => 'horespill',   name => 'NRK Hørespill',   color => '0x78350FFF' },
-				{ kind => 'app',       ref => 'alarm',       name => 'Vekkerklokke',    color => '0x374151FF' },
+				{ kind => 'app',       ref => 'horespill',   name => string('PLUGIN_TRMTOUCHBOARD_TILE_NRK_DRAMA'),   color => '0x78350FFF' },
+				{ kind => 'app',       ref => 'alarm',       name => string('PLUGIN_TRMTOUCHBOARD_TILE_ALARM_CLOCK'),    color => '0x374151FF' },
 			],
 		};
 	}
@@ -656,7 +663,7 @@ sub _preset_board_alle {
 	# Standard (flersidig 4x2 med alle apper, Roon, Fortsett og direktekanaler)
 	return {
 		profile      => 'standard',
-		label        => 'Standard (Komplett Touch)',
+		label        => string('PLUGIN_TRMTOUCHBOARD_PRESET_STANDARD_LABEL'),
 		grid         => '4x2',
 		max_vol      => 100,
 		lock_menu    => 0,
@@ -668,14 +675,14 @@ sub _preset_board_alle {
 			{ kind => 'app',       ref => 'pocket',         name => 'Pocket Casts',    color => '0xDC2626FF' },
 			{ kind => 'app',       ref => 'storytel',       name => 'Storytel',        color => '0xEA580CFF' },
 			{ kind => 'app',       ref => 'roon',           name => 'Roon',     color => '0x312E81FF' },
-			{ kind => 'resume_st',                          name => 'Fortsett Lydbok', color => '0xC2410CFF' },
-			{ kind => 'resume_pc',                          name => 'Fortsett Podkast',color => '0xB91C1CFF' },
+			{ kind => 'resume_st',                          name => string('PLUGIN_TRMTOUCHBOARD_TILE_RESUME_AUDIOBOOK'), color => '0xC2410CFF' },
+			{ kind => 'resume_pc',                          name => string('PLUGIN_TRMTOUCHBOARD_TILE_RESUME_PODCAST'),color => '0xB91C1CFF' },
 			{ kind => 'nrk_live',  ref => 'p2',             name => 'NRK P2',          color => '0x0F766EFF' },
-			{ kind => 'app',       ref => 'alarm',          name => 'Vekkerklokke',    color => '0x374151FF' },
+			{ kind => 'app',       ref => 'alarm',          name => string('PLUGIN_TRMTOUCHBOARD_TILE_ALARM_CLOCK'),    color => '0x374151FF' },
 			{ kind => 'nrk_live',  ref => 'p1',    name => 'NRK P1', color => '0x0369A1FF' },
 			{ kind => 'nrk_live',  ref => 'jazz',           name => 'NRK Jazz',        color => '0x6D28D9FF' },
 			{ kind => 'nrk_pod',   ref => 'dagsnytt_atten', name => 'Dagsnytt 18',     color => '0x1E40AFFF' },
-			{ kind => 'app',       ref => 'sleep',          name => 'Sovetimer',       color => '0x1E293BFF' },
+			{ kind => 'app',       ref => 'sleep',          name => string('PLUGIN_TRMTOUCHBOARD_TILE_SLEEP_TIMER'),       color => '0x1E293BFF' },
 		],
 	};
 }
@@ -731,7 +738,7 @@ sub boardQuery {
 		my $i = 0;
 		for my $t (@$tiles) {
 			my $kind  = $t->{kind}  || 'app';
-			my $name  = $t->{name}  || 'Flis';
+			my $name  = $t->{name}  || _tr($client, 'PLUGIN_TRMTOUCHBOARD_TILE_DEFAULT');
 			my $sub   = $t->{sub}   || '';
 			my $image = $t->{image};
 
@@ -817,7 +824,7 @@ sub _activeService {
 
 sub sessionQuery {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_PLAYER'));
 	my ($svc, $res) = _activeService($client);
 	if (!$svc) {
 		$request->addResult('active', 0);
@@ -829,7 +836,7 @@ sub sessionQuery {
 
 sub seekCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_PLAYER'));
 	my $pos     = int($request->getParam('pos') // 0);
 	my $lag     = $request->getParam('lag');
 	my ($svc)   = _activeService($client);
@@ -849,7 +856,7 @@ sub seekCmd {
 
 sub syncNowCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_PLAYER'));
 	_askSync(['trm', "$_->[0]_sync_now"], $client) for @SERVICES;
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
@@ -860,10 +867,10 @@ sub _authorizeBoardAdminRpc {
 	my $src = $request->source // '';
 	return (1, undef) if !length($src) && !defined($request->connectionID);
 	if (!_isDirectLanMutationAllowed($request)) {
-		return (0, $tunnelMsg || 'Endring tillates ikke over SSH-tunnel');
+		return (0, $tunnelMsg || _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_TUNNEL_CHANGE'));
 	}
 	if (!verifiserCsrfToken($request->getParam('csrf'))) {
-		return (0, 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.');
+		return (0, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_CSRF'));
 	}
 	if (kreverAdminPin()) {
 		my ($ok, $err) = verifiserAdminPin(_extractRpcPeerIp($request), $request->getParam('pin'));
@@ -874,18 +881,18 @@ sub _authorizeBoardAdminRpc {
 
 sub adminForwardCmd {
 	my $request = shift;
-	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Kontoendring tillates ikke over SSH-tunnel');
+	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_TUNNEL_ACCOUNT'));
 	return _fail($request, $authErr) unless $authOk;
 	my $svc  = $request->getParam('service') || '';
 	my $pre  = $svc eq 'storytel' ? 'st' : $svc eq 'pocketcasts' ? 'pc' : '';
-	return _fail($request, "Ukjent tjeneste: $svc") unless $pre;
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_UNKNOWN_SERVICE', $svc)) unless $pre;
 	my $cmd  = $request->getRequest(1);
 	my @args = map { "$_:" . $request->getParam($_) }
 	           grep { defined $request->getParam($_) } qw(id label email password jwt sst token uuid);
 	$request->setStatusProcessing();
 	_ask(undef, ['trm', "${pre}_$cmd", @args], sub {
 		my $r = shift;
-		return _fail($request, "Tjenesten $svc er slått av") unless $r;
+		return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_SERVICE_OFF', $svc)) unless $r;
 		$request->addResult($_, $r->{$_}) for keys %$r;
 		$request->setStatusDone();
 	});
@@ -932,15 +939,15 @@ sub adminStateQuery {
 
 sub adminSaveBoardCmd {
 	my $request = shift;
-	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Lagring av brett tillates ikke over SSH-tunnel');
+	my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_TUNNEL_SAVE_BOARD'));
 	return _fail($request, $authErr) unless $authOk;
-	my $mac     = lc($request->getParam('mac')  || '') or return _fail($request, 'Mangler MAC');
-	my $raw     = $request->getParam('json') || ''     or return _fail($request, 'Mangler JSON');
+	my $mac     = lc($request->getParam('mac')  || '') or return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_MAC'));
+	my $raw     = $request->getParam('json') || ''     or return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_JSON'));
 	my $board   = eval { from_json($raw) };
 	# from_json venter UTF-8-bytes, men JSON-RPC har allerede gjort teksten om til tegn: æøå i
 	# brettet (f.eks. «som før» i navnet) ga «Ugyldig JSON». Prøv da på nytt med teksten som UTF-8.
 	$board = eval { from_json(Encode::encode('UTF-8', $raw)) } unless ref($board) eq 'HASH';
-	return _fail($request, 'Ugyldig JSON') unless ref($board) eq 'HASH';
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_INVALID_JSON')) unless ref($board) eq 'HASH';
 	_saveBoardForMac($mac, $board);
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
@@ -949,10 +956,10 @@ sub adminSaveBoardCmd {
 sub adminPresetCmd {
 	my $request = shift;
 	if (!$request->getParam('dry')) {
-		my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, 'Lagring av brettmal tillates ikke over SSH-tunnel');
+		my ($authOk, $authErr) = _authorizeBoardAdminRpc($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_TUNNEL_SAVE_PRESET'));
 		return _fail($request, $authErr) unless $authOk;
 	}
-	my $mac     = lc($request->getParam('mac') || '') or return _fail($request, 'Mangler MAC');
+	my $mac     = lc($request->getParam('mac') || '') or return _fail($request, _tr($request->client, 'PLUGIN_TRMTOUCHBOARD_ERR_NO_MAC'));
 	my $preset  = $request->getParam('preset') || 'standard';
 	my $board   = _preset_board($preset);
 	_saveBoardForMac($mac, $board) unless $request->getParam('dry');

@@ -265,13 +265,13 @@
 
 <header class="topp">
   <div class="topp-tittel">
-    <span>RallarMekk Mobil</span>
-    <span id="statusMerke" class="merke-pill">Kobler til…</span>
+    <span data-i18n="HEADER_TITLE">RallarMekk Mobil</span>
+    <span id="statusMerke" class="merke-pill" data-i18n="STATUS_CONNECTING">Kobler til…</span>
   </div>
   <div class="spiller-rad">
-    <select id="spillerVelger" class="spiller-velger" aria-label="Velg spiller"></select>
-    <button id="powerBtn" type="button" class="knapp" title="Slå spiller av eller på">Av/På</button>
-    <button id="visBryter" type="button" class="knapp vis-bryter" title="Bytt mellom 2-kolonne mobil og Touch-rutenett">4×2</button>
+    <select id="spillerVelger" class="spiller-velger" aria-label="Velg spiller" data-i18n-aria="ARIA_SELECT_PLAYER"></select>
+    <button id="powerBtn" type="button" class="knapp" title="Slå spiller av eller på" data-i18n="POWER_TOGGLE" data-i18n-title="TITLE_POWER">Av/På</button>
+    <button id="visBryter" type="button" class="knapp vis-bryter" title="Bytt mellom 2-kolonne mobil og Touch-rutenett" data-i18n-title="TITLE_VIEW_TOGGLE">4×2</button>
     <a id="materialLenke" href="/material/" class="knapp" target="_blank" rel="noopener">Material</a>
   </div>
 </header>
@@ -279,7 +279,7 @@
 <main class="ramme">
   <div class="brett-meta">
     <div id="brettTittel">
-      <h1>Henter flisbrett…</h1>
+      <h1 data-i18n="LOADING_BOARD">Henter flisbrett…</h1>
       <small></small>
     </div>
     <div class="side-nav">
@@ -290,32 +290,32 @@
 
   <div id="varselBoks" class="varsel" hidden></div>
 
-  <section id="brettBoks" class="brett-boks" aria-label="Flisbrett">
+  <section id="brettBoks" class="brett-boks" aria-label="Flisbrett" data-i18n-aria="ARIA_TILE_BOARD">
     <div id="rutenett" class="rutenett mobil-2col"></div>
   </section>
 </main>
 
 <!-- Fast bunndokk -->
-<footer class="dokk" aria-label="Spilles nå og volum">
+<footer class="dokk" aria-label="Spilles nå og volum" data-i18n-aria="ARIA_DOCK">
   <div class="dokk-innhold">
     <div class="dokk-fremdrift"><i id="dokkBar"></i></div>
     <div class="dokk-topp">
       <button id="dokkInfoBtn" type="button" class="dokk-info">
         <div id="dokkOmslag" class="dokk-omslag">RM</div>
         <div class="dokk-tekst">
-          <div id="dokkTittel" class="dokk-tittel">Trykk på en flis</div>
-          <div id="dokkSub" class="dokk-sub">Trykk her for å åpne Spiller nå / 2-trinns spoler</div>
+          <div id="dokkTittel" class="dokk-tittel" data-i18n="DOCK_TAP_TILE">Trykk på en flis</div>
+          <div id="dokkSub" class="dokk-sub" data-i18n="DOCK_TAP_OPEN">Trykk her for å åpne Spiller nå / 2-trinns spoler</div>
         </div>
       </button>
       <div class="dokk-knapper">
-        <button id="dokkPlayBtn" type="button" class="dokk-knapp spill" aria-label="Spill eller pause">▶</button>
-        <button id="dokkStopBtn" type="button" class="dokk-knapp stopp" aria-label="Stopp">■</button>
+        <button id="dokkPlayBtn" type="button" class="dokk-knapp spill" aria-label="Spill eller pause" data-i18n-aria="ARIA_PLAY_PAUSE">▶</button>
+        <button id="dokkStopBtn" type="button" class="dokk-knapp stopp" aria-label="Stopp" data-i18n-aria="ARIA_STOP">■</button>
       </div>
     </div>
     <div class="vol-rad">
-      <button id="volNedBtn" type="button" class="vol-knapp" aria-label="Volum ned">-5</button>
-      <input id="volSlider" type="range" min="0" max="100" value="50" class="vol-slider" aria-label="Volum">
-      <button id="volOppBtn" type="button" class="vol-knapp" aria-label="Volum opp">+5</button>
+      <button id="volNedBtn" type="button" class="vol-knapp" aria-label="Volum ned" data-i18n-aria="ARIA_VOL_DOWN">-5</button>
+      <input id="volSlider" type="range" min="0" max="100" value="50" class="vol-slider" aria-label="Volum" data-i18n-aria="ARIA_VOLUME">
+      <button id="volOppBtn" type="button" class="vol-knapp" aria-label="Volum opp" data-i18n-aria="ARIA_VOL_UP">+5</button>
       <span id="volTall" class="vol-tall">50 %</span>
     </div>
   </div>
@@ -326,7 +326,7 @@
   <div class="skuff-wrap">
     <div class="skuff-head">
       <h2 id="skuffTittel">RallarMekk</h2>
-      <button id="skuffLukkBtn" type="button" class="knapp">Lukk</button>
+      <button id="skuffLukkBtn" type="button" class="knapp" data-i18n="BTN_CLOSE">Lukk</button>
     </div>
     <div id="skuffBody" class="skuff-body"></div>
   </div>
@@ -337,6 +337,333 @@
 <script>
 (function () {
   'use strict';
+
+  const I18N_PREFIX = 'PLUGIN_TRMTOUCHBOARD_FJERN_';
+  const I18N_FALLBACK = {
+    no: {
+      PAGE_TITLE: 'RallarMekk Mobil – Touch-speiling',
+      HEADER_TITLE: 'RallarMekk Mobil',
+      STATUS_CONNECTING: 'Kobler til…',
+      ARIA_SELECT_PLAYER: 'Velg spiller',
+      POWER_TOGGLE: 'Av/På',
+      TITLE_POWER: 'Slå spiller av eller på',
+      TITLE_VIEW_TOGGLE: 'Bytt mellom 2-kolonne mobil og Touch-rutenett',
+      LOADING_BOARD: 'Henter flisbrett…',
+      ARIA_TILE_BOARD: 'Flisbrett',
+      ARIA_DOCK: 'Spilles nå og volum',
+      DOCK_TAP_TILE: 'Trykk på en flis',
+      DOCK_TAP_OPEN: 'Trykk her for å åpne Spiller nå / 2-trinns spoler',
+      ARIA_PLAY_PAUSE: 'Spill eller pause',
+      ARIA_STOP: 'Stopp',
+      ARIA_VOL_DOWN: 'Volum ned',
+      ARIA_VOLUME: 'Volum',
+      ARIA_VOL_UP: 'Volum opp',
+      BTN_CLOSE: 'Lukk',
+      UNIT_H: 't',
+      ERR_RPC: 'RPC-feil',
+      NOTHING_PLAYING: 'Ingenting spilles',
+      PLAYER_MOBILE_TAG: ' (mobil/app)',
+      NO_PLAYERS: 'Ingen spillere',
+      STATUS_DEMO: 'Eksempelmodus',
+      STATUS_DISCONNECTED: 'Ingen kontakt – prøver på nytt…',
+      STATUS_CONNECTED: 'Tilkoblet',
+      ON: 'På',
+      OFF: 'Av',
+      VIEW_MOBILE_2COL: 'Mobil 2-kol',
+      META_MAX_VOL: 'Maks volum %s %',
+      META_LOCKED_PROFILE: 'Låst profil',
+      WARN_STANDBY: 'Spilleren er slått av (standby). Trykk «Av» øverst eller velg en flis for å starte.',
+      WARN_DISCONNECTED: 'Mistet kontakten med Lyrion. Sjekk at SSH-tunnelen er oppe – kobler automatisk til igjen.',
+      ARIA_PAGE_N: 'Side %s',
+      DOCK_PLAYING: 'Spiller',
+      LIVE_BEHIND: '-%s bak direkte',
+      LIVE_BROADCAST: 'Direktesending',
+      DOCK_TAP_NP: 'Trykk for Spiller nå',
+      DOCK_NOTHING: 'Ingenting spilles nå',
+      DOCK_TAP_START: 'Trykk på en flis for å starte lyd eller app',
+      BADGE_BOOK: 'BOK',
+      BADGE_POD: 'POD',
+      FALLBACK_APP_DESC: 'Denne appen styres via Material Skin eller Touch-skjermen.',
+      FALLBACK_LMS_APP_DESC: 'Lyrion-appen «%s» åpnes direkte i Material Skin.',
+      TOAST_STARTING: 'Starter %s…',
+      FAVOURITE: 'Favoritt',
+      ERR_GENERIC: 'Feil',
+      TOAST_START_FAIL: 'Kunne ikke starte: %s',
+      TOAST_PAUSE_ERR: 'Feil ved pause/spill',
+      TOAST_STOPPED: 'Stoppet',
+      TOAST_STOP_ERR: 'Feil ved stopp',
+      TOAST_VOL_LIMIT: 'Volumsperre: maks %s %',
+      NP_TIMESHIFT_LAG: 'Tidsskift: -%s bak direkte',
+      NP_LIVE_READY: 'Direktesending (3t tidsskift klar)',
+      NP_VOLUME: 'Volum %s %',
+      BADGE_AUDIO: 'LYD',
+      NP_UNDO_PROMPT: 'Spolet nettopp? Gå tilbake til %s',
+      BTN_UNDO_JUMP: 'Angre hopp',
+      LIVE_UPPER: 'DIREKTE',
+      TIMESHIFT_3H: '3 timers tidsskift',
+      BTN_OPEN_SEEK: 'Åpne 2-trinns presisjonsspoler (timer + sekunder)',
+      BTN_FROM_START: 'Fra start',
+      BTN_PAUSE: 'Pause',
+      BTN_PLAY: 'Spill',
+      BTN_LIVE: 'Direkte',
+      BTN_SEGMENTS: 'Innslag',
+      BTN_CHAPTERS: 'Kapitler',
+      BTN_DONE: 'Ferdig',
+      BTN_SLEEP_SHORT: 'Sov',
+      BTN_STOP: 'Stopp',
+      TITLE_NOW_PLAYING: 'Spiller nå',
+      TOAST_BACK_TO: 'Tilbake til %s',
+      TOAST_PC_DONE: 'Markert som ferdigspilt i Pocket Casts',
+      TOAST_FROM_START: 'Starter programmet fra begynnelsen…',
+      TOAST_JUMP_LIVE: 'Hopper til direkte…',
+      TOAST_DUR_NOT_READY: 'Lengde er ikke klar ennå',
+      SEEK_NOW: 'Nå: %s',
+      SEEK_COARSE_LBL: '1. Hele boka (00:00 → %s)',
+      SEEK_FINE_LBL: '2. Fin-zoom (± 10 min rundt punktet)',
+      BTN_BACK: 'Tilbake',
+      BTN_JUMP_HERE: 'Hopp hit ›',
+      TITLE_SEEK: '2-trinns presisjonssøk',
+      SEEK_CHAPTER: 'Kapittel: %s',
+      TOAST_JUMPED_TO: 'Hoppet til %s',
+      CHAPTER_NUM: 'Kapittel %s',
+      CHAPTER_START: 'Starttid: %s',
+      NO_CHAPTERS: 'Ingen kapitler tilgjengelig.',
+      TITLE_SEGMENTS: 'Innslag i sendingen',
+      TITLE_CHAPTERS: 'Kapitler (%s)',
+      TITLE_ST_SHELF: 'Storytel · Bokhylle',
+      LOADING_SHELF: 'Henter bokhylla…',
+      RESUME_PCT: 'Fortsett %s (%s %)',
+      DURATION_FMT: 'Lengde %s',
+      SHELF_EMPTY: 'Bokhylla er tom.',
+      BOOKSHELF: 'Bokhylle',
+      BTN_BROWSE_ST_MATERIAL: 'Bla i hele Storytel (Material) →',
+      TOAST_STARTING_BOOK: 'Starter bok…',
+      ERR_LOAD_SHELF: 'Kunne ikke hente bokhylla: %s',
+      TAB_IN_PROGRESS: 'Påbegynt',
+      TAB_NEW: 'Nye',
+      TAB_PODCASTS: 'Podkaster',
+      LOADING: 'Henter…',
+      RESUME_TIME: 'Fortsett %s',
+      NO_EPISODES_HERE: 'Ingen episoder her.',
+      ERR_FMT: 'Feil: %s',
+      PODCAST: 'Podkast',
+      LOADING_EPISODES: 'Henter episoder…',
+      RESUME_OF: 'Fortsett %s av %s',
+      NO_EPISODES: 'Ingen episoder.',
+      BTN_BACK_SUBS: '‹ Tilbake til abonnementer',
+      EPISODE_LOWER: 'episode',
+      TAB_FAVS: 'Favoritter',
+      TAB_LIVE: 'Direktekanaler',
+      TAB_DRAMA_CAT: 'Hørespill & Kategorier',
+      TAB_SEARCH: 'Søk',
+      SUB_POD_SERIES: 'Podkast / Serie',
+      NO_NRK_FAVS: 'Ingen NRK-favoritter lagt inn ennå.',
+      SUB_LIVE_3H: 'Direkte · 3t tidsskift',
+      TITLE_NRK_LIVE: 'NRK Direktekanaler',
+      BTN_ALL_CATS: '‹ Alle kategorier',
+      TITLE_NRK_CAT: 'NRK Kategori',
+      TITLE_NRK_CATS: 'NRK Kategorier & Hørespill',
+      PLACEHOLDER_NRK_SEARCH: 'Søk etter NRK-podkast eller serie',
+      NO_HITS: 'Ingen treff.',
+      TITLE_NRK_SEARCH: 'Søk i NRK Radio',
+      NO_EPISODES_FOUND: 'Ingen episoder funnet.',
+      TOAST_STARTING_EP: 'Starter episode…',
+      SLEEP_OFF: 'Slå av sovetimer',
+      SLEEP_IN_MIN: 'Stopp om %s minutter',
+      TITLE_SLEEP: 'Sovetimer',
+      TOAST_SLEEP_OFF: 'Sovetimer slått av',
+      TOAST_SLEEP_SET: 'Sovetimer satt til %s min',
+      TITLE_ALARM: 'Vekkerklokke',
+      ALARM_LOCKED: 'Endring av alarmer er låst i denne barne-/gjesteprofilen.',
+      LOADING_ALARMS: 'Henter alarmer…',
+      NO_ALARMS: 'Ingen alarmer er satt på denne spilleren.',
+      TOAST_ALARM_ON: 'Alarm slått på',
+      TOAST_ALARM_OFF: 'Alarm slått av',
+      ERR_LOAD_ALARMS: 'Kunne ikke hente alarmer.',
+      BTN_OPEN_MATERIAL: 'Åpne Material Skin for denne spilleren →'
+    },
+    en: {
+      PAGE_TITLE: 'RallarMekk Mobile – Touch Mirror',
+      HEADER_TITLE: 'RallarMekk Mobile',
+      STATUS_CONNECTING: 'Connecting ...',
+      ARIA_SELECT_PLAYER: 'Select player',
+      POWER_TOGGLE: 'Off/On',
+      TITLE_POWER: 'Turn player off or on',
+      TITLE_VIEW_TOGGLE: 'Switch between 2-column mobile and Touch grid',
+      LOADING_BOARD: 'Loading tile board ...',
+      ARIA_TILE_BOARD: 'Tile board',
+      ARIA_DOCK: 'Now Playing and volume',
+      DOCK_TAP_TILE: 'Tap a tile',
+      DOCK_TAP_OPEN: 'Tap here to open Now Playing / 2-stage seeker',
+      ARIA_PLAY_PAUSE: 'Play or pause',
+      ARIA_STOP: 'Stop',
+      ARIA_VOL_DOWN: 'Volume down',
+      ARIA_VOLUME: 'Volume',
+      ARIA_VOL_UP: 'Volume up',
+      BTN_CLOSE: 'Close',
+      UNIT_H: 'h',
+      ERR_RPC: 'RPC error',
+      NOTHING_PLAYING: 'Nothing playing',
+      PLAYER_MOBILE_TAG: ' (mobile/app)',
+      NO_PLAYERS: 'No players',
+      STATUS_DEMO: 'Demo mode',
+      STATUS_DISCONNECTED: 'No connection – retrying ...',
+      STATUS_CONNECTED: 'Connected',
+      ON: 'On',
+      OFF: 'Off',
+      VIEW_MOBILE_2COL: 'Mobile 2-col',
+      META_MAX_VOL: 'Max volume %s %',
+      META_LOCKED_PROFILE: 'Locked profile',
+      WARN_STANDBY: 'The player is turned off (standby). Tap "Off" at the top or choose a tile to start.',
+      WARN_DISCONNECTED: 'Lost connection to Lyrion. Check that the SSH tunnel is up – reconnecting automatically.',
+      ARIA_PAGE_N: 'Page %s',
+      DOCK_PLAYING: 'Playing',
+      LIVE_BEHIND: '-%s behind live',
+      LIVE_BROADCAST: 'Live broadcast',
+      DOCK_TAP_NP: 'Tap for Now Playing',
+      DOCK_NOTHING: 'Nothing playing right now',
+      DOCK_TAP_START: 'Tap a tile to start audio or an app',
+      BADGE_BOOK: 'BOOK',
+      BADGE_POD: 'POD',
+      FALLBACK_APP_DESC: 'This app is controlled via Material Skin or the Touch screen.',
+      FALLBACK_LMS_APP_DESC: 'The Lyrion app "%s" opens directly in Material Skin.',
+      TOAST_STARTING: 'Starting %s ...',
+      FAVOURITE: 'Favourite',
+      ERR_GENERIC: 'Error',
+      TOAST_START_FAIL: 'Could not start: %s',
+      TOAST_PAUSE_ERR: 'Error toggling play/pause',
+      TOAST_STOPPED: 'Stopped',
+      TOAST_STOP_ERR: 'Error stopping playback',
+      TOAST_VOL_LIMIT: 'Volume limit: max %s %',
+      NP_TIMESHIFT_LAG: 'Timeshift: -%s behind live',
+      NP_LIVE_READY: 'Live broadcast (3h timeshift ready)',
+      NP_VOLUME: 'Volume %s %',
+      BADGE_AUDIO: 'AUDIO',
+      NP_UNDO_PROMPT: 'Just seeked? Go back to %s',
+      BTN_UNDO_JUMP: 'Undo jump',
+      LIVE_UPPER: 'LIVE',
+      TIMESHIFT_3H: '3-hour timeshift',
+      BTN_OPEN_SEEK: 'Open 2-stage precision seeker (hours + seconds)',
+      BTN_FROM_START: 'From start',
+      BTN_PAUSE: 'Pause',
+      BTN_PLAY: 'Play',
+      BTN_LIVE: 'Live',
+      BTN_SEGMENTS: 'Segments',
+      BTN_CHAPTERS: 'Chapters',
+      BTN_DONE: 'Done',
+      BTN_SLEEP_SHORT: 'Sleep',
+      BTN_STOP: 'Stop',
+      TITLE_NOW_PLAYING: 'Now Playing',
+      TOAST_BACK_TO: 'Back to %s',
+      TOAST_PC_DONE: 'Marked as played in Pocket Casts',
+      TOAST_FROM_START: 'Starting programme from the beginning ...',
+      TOAST_JUMP_LIVE: 'Jumping to live ...',
+      TOAST_DUR_NOT_READY: 'Duration is not ready yet',
+      SEEK_NOW: 'Now: %s',
+      SEEK_COARSE_LBL: '1. Whole book (00:00 → %s)',
+      SEEK_FINE_LBL: '2. Fine zoom (± 10 min around point)',
+      BTN_BACK: 'Back',
+      BTN_JUMP_HERE: 'Jump here ›',
+      TITLE_SEEK: '2-stage precision seek',
+      SEEK_CHAPTER: 'Chapter: %s',
+      TOAST_JUMPED_TO: 'Jumped to %s',
+      CHAPTER_NUM: 'Chapter %s',
+      CHAPTER_START: 'Start time: %s',
+      NO_CHAPTERS: 'No chapters available.',
+      TITLE_SEGMENTS: 'Segments in broadcast',
+      TITLE_CHAPTERS: 'Chapters (%s)',
+      TITLE_ST_SHELF: 'Storytel · Bookshelf',
+      LOADING_SHELF: 'Loading bookshelf ...',
+      RESUME_PCT: 'Resume %s (%s %)',
+      DURATION_FMT: 'Duration %s',
+      SHELF_EMPTY: 'The bookshelf is empty.',
+      BOOKSHELF: 'Bookshelf',
+      BTN_BROWSE_ST_MATERIAL: 'Browse all of Storytel (Material) →',
+      TOAST_STARTING_BOOK: 'Starting book ...',
+      ERR_LOAD_SHELF: 'Could not load bookshelf: %s',
+      TAB_IN_PROGRESS: 'In Progress',
+      TAB_NEW: 'New',
+      TAB_PODCASTS: 'Podcasts',
+      LOADING: 'Loading ...',
+      RESUME_TIME: 'Resume %s',
+      NO_EPISODES_HERE: 'No episodes here.',
+      ERR_FMT: 'Error: %s',
+      PODCAST: 'Podcast',
+      LOADING_EPISODES: 'Loading episodes ...',
+      RESUME_OF: 'Resume %s of %s',
+      NO_EPISODES: 'No episodes.',
+      BTN_BACK_SUBS: '‹ Back to subscriptions',
+      EPISODE_LOWER: 'episode',
+      TAB_FAVS: 'Favourites',
+      TAB_LIVE: 'Live channels',
+      TAB_DRAMA_CAT: 'Radio drama & Categories',
+      TAB_SEARCH: 'Search',
+      SUB_POD_SERIES: 'Podcast / Series',
+      NO_NRK_FAVS: 'No NRK favourites added yet.',
+      SUB_LIVE_3H: 'Live · 3h timeshift',
+      TITLE_NRK_LIVE: 'NRK Live channels',
+      BTN_ALL_CATS: '‹ All categories',
+      TITLE_NRK_CAT: 'NRK Category',
+      TITLE_NRK_CATS: 'NRK Categories & Radio drama',
+      PLACEHOLDER_NRK_SEARCH: 'Search for NRK podcast or series',
+      NO_HITS: 'No hits.',
+      TITLE_NRK_SEARCH: 'Search NRK Radio',
+      NO_EPISODES_FOUND: 'No episodes found.',
+      TOAST_STARTING_EP: 'Starting episode ...',
+      SLEEP_OFF: 'Turn off sleep timer',
+      SLEEP_IN_MIN: 'Stop in %s minutes',
+      TITLE_SLEEP: 'Sleep Timer',
+      TOAST_SLEEP_OFF: 'Sleep timer turned off',
+      TOAST_SLEEP_SET: 'Sleep timer set to %s min',
+      TITLE_ALARM: 'Alarm Clock',
+      ALARM_LOCKED: 'Changing alarms is locked in this child/guest profile.',
+      LOADING_ALARMS: 'Loading alarms ...',
+      NO_ALARMS: 'No alarms are set on this player.',
+      TOAST_ALARM_ON: 'Alarm turned on',
+      TOAST_ALARM_OFF: 'Alarm turned off',
+      ERR_LOAD_ALARMS: 'Could not load alarms.',
+      BTN_OPEN_MATERIAL: 'Open Material Skin for this player →'
+    }
+  };
+  const I18N_LANG = (() => {
+    const q = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
+    if (q === 'en' || q === 'no' || q === 'nb' || q === 'nn') return q === 'en' ? 'en' : 'no';
+    return /^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en';
+  })();
+  let I18N = Object.assign({}, I18N_FALLBACK[I18N_LANG]);
+  function tr(k, ...args) {
+    const s = I18N[k] ?? I18N_FALLBACK[I18N_LANG][k] ?? I18N_FALLBACK.en[k] ?? k;
+    let i = 0;
+    return args.length ? String(s).replace(/%s/g, () => (i < args.length ? String(args[i++]) : '%s')) : String(s);
+  }
+  function applyStaticI18n() {
+    document.documentElement.lang = (I18N.PAGE_TITLE === I18N_FALLBACK.no.PAGE_TITLE) ? 'no' : 'en';
+    document.title = tr('PAGE_TITLE');
+    document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = tr(el.dataset.i18nTitle); });
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.i18nAria)); });
+  }
+  async function loadI18n() {
+    if (!DEMO) {
+      const keys = Object.keys(I18N_FALLBACK.en).map(k => I18N_PREFIX + k);
+      for (let i = 0; i < keys.length; i += 60) {
+        const chunk = keys.slice(i, i + 60);
+        try {
+          const res = await rpc('', ['getstring', chunk.join(',')]);
+          if (chunk.length === 1 && typeof res._string === 'string' && res._string.length && res._string !== chunk[0]) {
+            I18N[chunk[0].slice(I18N_PREFIX.length)] = res._string;
+          } else {
+            for (const fk of chunk) {
+              if (typeof res[fk] === 'string' && res[fk].length && res[fk] !== fk) {
+                I18N[fk.slice(I18N_PREFIX.length)] = res[fk];
+              }
+            }
+          }
+        } catch (e) { break; }
+      }
+    }
+    applyStaticI18n();
+  }
 
   const RUTENETT = { '4x2': [4, 2], '3x2': [3, 2], '2x2': [2, 2] };
   const IMG_KINDS = ['resume_st', 'st_book', 'resume_pc'];
@@ -409,7 +736,7 @@
     const sign = n >= 0 ? '+' : '-';
     const a = Math.abs(n);
     const h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), s = a % 60;
-    if (h > 0) return sign + h + 't ' + String(m).padStart(2, '0') + 'm';
+    if (h > 0) return sign + h + tr('UNIT_H') + ' ' + String(m).padStart(2, '0') + 'm';
     if (m > 0) return sign + m + 'm ' + String(s).padStart(2, '0') + 's';
     return sign + s + 's';
   }
@@ -492,7 +819,7 @@
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const json = await r.json();
-    if (json && json.error) throw new Error(json.error.message || 'RPC-feil');
+    if (json && json.error) throw new Error(json.error.message || tr('ERR_RPC'));
     return (json && json.result) || {};
   }
 
@@ -509,6 +836,7 @@
 
   // ---------- Lasting og oppdatering ----------
   async function init() {
+    await loadI18n();
     if (!DEMO && location.protocol !== 'file:') {
       try {
         const list = await (await fetch('logos/logos.json')).json();
@@ -619,7 +947,7 @@
         SESS = {
           active: false,
           source: 'music',
-          title: STATUS.title || 'Ingenting spilles',
+          title: STATUS.title || tr('NOTHING_PLAYING'),
           subtitle: STATUS.artist || STATUS.remote || '',
           badge: 'Lyrion',
           pos: Number(st.time || 0),
@@ -687,30 +1015,30 @@
   function renderHeader() {
     const sel = document.getElementById('spillerVelger');
     sel.innerHTML = PLAYERS.map(p => {
-      const tag = p.model === 'fab4' ? '' : ' (mobil/app)';
+      const tag = p.model === 'fab4' ? '' : tr('PLAYER_MOBILE_TAG');
       return '<option value="' + esc(p.playerid) + '"' + (p.playerid === MAC ? ' selected' : '') + '>' +
         esc(p.name || p.playerid) + esc(tag) + '</option>';
-    }).join('') || '<option value="">Ingen spillere</option>';
+    }).join('') || '<option value="">' + esc(tr('NO_PLAYERS')) + '</option>';
 
     const m = document.getElementById('statusMerke');
     if (DEMO) {
       m.className = 'merke-pill demo';
-      m.textContent = 'Eksempelmodus';
+      m.textContent = tr('STATUS_DEMO');
     } else if (!CONN_OK) {
       m.className = 'merke-pill feil';
-      m.textContent = 'Ingen kontakt – prøver på nytt…';
+      m.textContent = tr('STATUS_DISCONNECTED');
     } else {
       m.className = 'merke-pill ok';
-      m.textContent = 'Tilkoblet';
+      m.textContent = tr('STATUS_CONNECTED');
     }
 
     const pBtn = document.getElementById('powerBtn');
     const on = Number(STATUS.power) === 1;
-    pBtn.textContent = on ? 'På' : 'Av';
+    pBtn.textContent = on ? tr('ON') : tr('OFF');
     pBtn.className = 'knapp ' + (on ? 'pa' : 'av');
 
     const vBtn = document.getElementById('visBryter');
-    vBtn.textContent = TOUCH_FRAME ? 'Mobil 2-kol' : (BRETT.grid || '4x2').replace('x', '×');
+    vBtn.textContent = TOUCH_FRAME ? tr('VIEW_MOBILE_2COL') : (BRETT.grid || '4x2').replace('x', '×');
 
     document.getElementById('materialLenke').href = '/material/?player=' + encodeURIComponent(MAC);
   }
@@ -744,8 +1072,8 @@
     const metaSub = [
       BRETT.label || 'RallarMekk',
       (BRETT.grid || '4x2').replace('x', ' × '),
-      maxV < 100 ? 'Maks volum ' + maxV + ' %' : null,
-      isLocked() ? 'Låst profil' : null
+      maxV < 100 ? tr('META_MAX_VOL', maxV) : null,
+      isLocked() ? tr('META_LOCKED_PROFILE') : null
     ].filter(Boolean).join(' · ');
 
     document.getElementById('brettTittel').innerHTML =
@@ -754,10 +1082,10 @@
     const warn = document.getElementById('varselBoks');
     if (Number(STATUS.power) === 0) {
       warn.hidden = false;
-      warn.textContent = 'Spilleren er slått av (standby). Trykk «Av» øverst eller velg en flis for å starte.';
+      warn.textContent = tr('WARN_STANDBY');
     } else if (!CONN_OK && !DEMO) {
       warn.hidden = false;
-      warn.textContent = 'Mistet kontakten med Lyrion. Sjekk at SSH-tunnelen er oppe – kobler automatisk til igjen.';
+      warn.textContent = tr('WARN_DISCONNECTED');
     } else {
       warn.hidden = true;
     }
@@ -796,7 +1124,7 @@
     const dotsEl = document.getElementById('sidePrikker');
     dotsEl.innerHTML = nPages > 1
       ? Array.from({ length: nPages }, (_, s) =>
-          '<button type="button" class="side-prikk" aria-label="Side ' + (s + 1) + '" aria-current="' + (s === PAGE) + '" data-page="' + s + '"></button>'
+          '<button type="button" class="side-prikk" aria-label="' + esc(tr('ARIA_PAGE_N', s + 1)) + '" aria-current="' + (s === PAGE) + '" data-page="' + s + '"></button>'
         ).join('')
       : '';
 
@@ -833,21 +1161,21 @@
     const imgEl = document.getElementById('dokkOmslag');
 
     if (STATUS.mode === 'play' || STATUS.mode === 'pause' || SESS.active) {
-      tEl.textContent = (SESS.title || STATUS.title || 'Spiller');
+      tEl.textContent = (SESS.title || STATUS.title || tr('DOCK_PLAYING'));
       const timeTxt = SESS.is_live
-        ? (SESS.lag > 0 ? '-' + fmtHMS(SESS.lag) + ' bak direkte' : 'Direktesending')
+        ? (SESS.lag > 0 ? tr('LIVE_BEHIND', fmtHMS(SESS.lag)) : tr('LIVE_BROADCAST'))
         : (SESS.duration > 0 ? fmtHMS(SESS.pos) + ' / ' + fmtHMS(SESS.duration) : '');
-      sEl.textContent = [SESS.subtitle || STATUS.artist || STATUS.remote, timeTxt].filter(Boolean).join(' · ') || 'Trykk for Spiller nå';
+      sEl.textContent = [SESS.subtitle || STATUS.artist || STATUS.remote, timeTxt].filter(Boolean).join(' · ') || tr('DOCK_TAP_NP');
     } else {
-      tEl.textContent = 'Ingenting spilles nå';
-      sEl.textContent = 'Trykk på en flis for å starte lyd eller app';
+      tEl.textContent = tr('DOCK_NOTHING');
+      sEl.textContent = tr('DOCK_TAP_START');
     }
 
     const art = SESS.image || STATUS.artwork;
     if (art) {
       imgEl.innerHTML = '<img src="' + esc(art) + '" alt="" onerror="this.remove()">';
     } else {
-      imgEl.textContent = SESS.source === 'storytel' ? 'BOK' : (SESS.source === 'pocket' ? 'POD' : (SESS.is_live ? 'NRK' : 'RM'));
+      imgEl.textContent = SESS.source === 'storytel' ? tr('BADGE_BOOK') : (SESS.source === 'pocket' ? tr('BADGE_POD') : (SESS.is_live ? 'NRK' : 'RM'));
     }
 
     const playBtn = document.getElementById('dokkPlayBtn');
@@ -876,10 +1204,10 @@
       if (t.ref === 'horespill') return openNrkSheet('drama');
       if (t.ref === 'sleep') return openSleepSheet();
       if (t.ref === 'alarm') return openAlarmSheet();
-      return openMaterialFallbackSheet(t.name, 'Denne appen styres via Material Skin eller Touch-skjermen.');
+      return openMaterialFallbackSheet(t.name, tr('FALLBACK_APP_DESC'));
     }
     if (kind === 'lms_app') {
-      return openMaterialFallbackSheet(t.name, 'Lyrion-appen «' + t.name + '» åpnes direkte i Material Skin.');
+      return openMaterialFallbackSheet(t.name, tr('FALLBACK_LMS_APP_DESC', t.name));
     }
 
     const playingGlobal = findPlayingTileIdx();
@@ -891,7 +1219,7 @@
     STARTING_IDX = i;
     STARTING_AT = Date.now();
     renderGrid();
-    toast('Starter ' + t.name + '…');
+    toast(tr('TOAST_STARTING', t.name));
 
     try {
       if (kind === 'resume_st') {
@@ -920,12 +1248,12 @@
         await refreshStatus();
         openNowPlayingSheet();
       } else if (t.url) {
-        await rpc(MAC, ['playlist', 'play', t.url, t.name || 'Favoritt']);
+        await rpc(MAC, ['playlist', 'play', t.url, t.name || tr('FAVOURITE')]);
         await refreshStatus();
       }
     } catch (e) {
       STARTING_IDX = null;
-      toast('Kunne ikke starte: ' + (e.message || 'Feil'));
+      toast(tr('TOAST_START_FAIL', e.message || tr('ERR_GENERIC')));
     }
     renderAll();
   }
@@ -937,7 +1265,7 @@
       }
       await rpc(MAC, ['pause']);
       await refreshStatus();
-    } catch (e) { toast('Feil ved pause/spill'); }
+    } catch (e) { toast(tr('TOAST_PAUSE_ERR')); }
     renderAll();
     if (NP_OPEN && !SEEK_OPEN) renderNowPlayingSheet();
   }
@@ -948,8 +1276,8 @@
       await rpc(MAC, ['stop']);
       STARTING_IDX = null;
       await refreshStatus();
-      toast('Stoppet');
-    } catch (e) { toast('Feil ved stopp'); }
+      toast(tr('TOAST_STOPPED'));
+    } catch (e) { toast(tr('TOAST_STOP_ERR')); }
     renderAll();
     if (NP_OPEN) closeSheet();
   }
@@ -959,7 +1287,7 @@
     let target = Math.max(0, Math.round(Number(val)));
     if (target > maxV) {
       target = maxV;
-      toast('Volumsperre: maks ' + maxV + ' %');
+      toast(tr('TOAST_VOL_LIMIT', maxV));
     }
     STATUS.volume = target;
     renderDock();
@@ -972,7 +1300,7 @@
     const maxV = effectiveMaxVol();
     const cur = Math.round(STATUS.volume || 0);
     if (delta > 0 && cur >= maxV && maxV < 100) {
-      return toast('Volumsperre: maks ' + maxV + ' %');
+      return toast(tr('TOAST_VOL_LIMIT', maxV));
     }
     await setVolumeExact(cur + delta);
   }
@@ -1014,23 +1342,23 @@
     const ch = findChapter(s.pos || 0);
     const sub = [s.subtitle, ch && ch.title].filter(Boolean).join(' · ');
     const info = s.is_live
-      ? (s.lag > 0 ? 'Tidsskift: -' + fmtHMS(s.lag) + ' bak direkte' : 'Direktesending (3t tidsskift klar)')
-      : ('Volum ' + Math.round(STATUS.volume || 0) + ' %' + (s.duration > 0 ? ' · ' + fmtHMS(s.pos) + ' / ' + fmtHMS(s.duration) : ''));
+      ? (s.lag > 0 ? tr('NP_TIMESHIFT_LAG', fmtHMS(s.lag)) : tr('NP_LIVE_READY'))
+      : (tr('NP_VOLUME', Math.round(STATUS.volume || 0)) + (s.duration > 0 ? ' · ' + fmtHMS(s.pos) + ' / ' + fmtHMS(s.duration) : ''));
 
     const art = s.image || STATUS.artwork;
     const artHtml = art
       ? '<img src="' + esc(art) + '" alt="">'
-      : (s.source === 'storytel' ? 'BOK' : (s.source === 'pocket' ? 'POD' : 'LYD'));
+      : (s.source === 'storytel' ? tr('BADGE_BOOK') : (s.source === 'pocket' ? tr('BADGE_POD') : tr('BADGE_AUDIO')));
 
     const undoHtml = (UNDO_POS !== null && !s.is_live)
-      ? '<div class="angre-bar"><span>Spolet nettopp? Gå tilbake til ' + fmtHMS(UNDO_POS) + '</span>' +
-        '<button type="button" class="knapp hoved" id="npUndoBtn">Angre hopp</button></div>'
+      ? '<div class="angre-bar"><span>' + esc(tr('NP_UNDO_PROMPT', fmtHMS(UNDO_POS))) + '</span>' +
+        '<button type="button" class="knapp hoved" id="npUndoBtn">' + esc(tr('BTN_UNDO_JUMP')) + '</button></div>'
       : '';
 
     let progHtml = '';
     if (s.is_live) {
       progHtml = '<div class="spoler-boks">' +
-        '<div class="spoler-rad"><span>' + (s.lag > 0 ? '-' + fmtHMS(s.lag) : 'DIREKTE') + '</span><span>3 timers tidsskift</span></div>' +
+        '<div class="spoler-rad"><span>' + (s.lag > 0 ? '-' + fmtHMS(s.lag) : esc(tr('LIVE_UPPER'))) + '</span><span>' + esc(tr('TIMESHIFT_3H')) + '</span></div>' +
         '<div class="dokk-fremdrift"><i style="width:' + (s.lag > 0 ? Math.max(10, 100 - Math.min(100, (s.lag / 10800) * 100)) : 100) + '%;background:var(--bla)"></i></div>' +
         '</div>';
     } else if (s.duration > 0) {
@@ -1038,32 +1366,32 @@
       progHtml = '<div class="spoler-boks">' +
         '<div class="spoler-rad"><span>' + fmtHMS(s.pos) + '</span><span>' + fmtHMS(s.duration) + '</span></div>' +
         '<div class="dokk-fremdrift"><i style="width:' + pct + '%"></i></div>' +
-        '<button type="button" class="knapp bla" id="npOpenSeekBtn">Åpne 2-trinns presisjonsspoler (timer + sekunder)</button>' +
+        '<button type="button" class="knapp bla" id="npOpenSeekBtn">' + esc(tr('BTN_OPEN_SEEK')) + '</button>' +
         '</div>';
     }
 
     let btnHtml = '';
     if (s.is_live) {
       btnHtml =
-        '<button type="button" class="knapp bla" id="npLiveStartBtn">Fra start</button>' +
+        '<button type="button" class="knapp bla" id="npLiveStartBtn">' + esc(tr('BTN_FROM_START')) + '</button>' +
         '<button type="button" class="knapp" id="npLiveBackBtn">-30s</button>' +
-        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
-        '<button type="button" class="knapp ' + (s.lag > 0 ? 'rod' : '') + '" id="npLiveNowBtn">Direkte</button>';
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + esc(STATUS.mode === 'play' ? tr('BTN_PAUSE') : tr('BTN_PLAY')) + '</button>' +
+        '<button type="button" class="knapp ' + (s.lag > 0 ? 'rod' : '') + '" id="npLiveNowBtn">' + esc(tr('BTN_LIVE')) + '</button>';
     } else if (isLong) {
       const hasCh = Array.isArray(s.chapters) && s.chapters.length > 0;
       btnHtml =
         '<button type="button" class="knapp" id="npM15Btn">-15s</button>' +
-        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + esc(STATUS.mode === 'play' ? tr('BTN_PAUSE') : tr('BTN_PLAY')) + '</button>' +
         '<button type="button" class="knapp" id="npP30Btn">+30s</button>' +
-        (hasCh ? '<button type="button" class="knapp" id="npChaptersBtn">' + (s.source === 'nrk_prog' ? 'Innslag' : 'Kapitler') + '</button>' : '') +
-        (s.source === 'pocket' ? '<button type="button" class="knapp" id="npPcDoneBtn">Ferdig</button>' : '') +
-        '<button type="button" class="knapp" id="npSleepBtn">Sov</button>' +
-        '<button type="button" class="knapp rod" id="npStopBtn">Stopp</button>';
+        (hasCh ? '<button type="button" class="knapp" id="npChaptersBtn">' + esc(s.source === 'nrk_prog' ? tr('BTN_SEGMENTS') : tr('BTN_CHAPTERS')) + '</button>' : '') +
+        (s.source === 'pocket' ? '<button type="button" class="knapp" id="npPcDoneBtn">' + esc(tr('BTN_DONE')) + '</button>' : '') +
+        '<button type="button" class="knapp" id="npSleepBtn">' + esc(tr('BTN_SLEEP_SHORT')) + '</button>' +
+        '<button type="button" class="knapp rod" id="npStopBtn">' + esc(tr('BTN_STOP')) + '</button>';
     } else {
       btnHtml =
         '<button type="button" class="knapp" id="npVolMBtn">Vol -5</button>' +
-        '<button type="button" class="knapp gronn" id="npPlayBtn">' + (STATUS.mode === 'play' ? 'Pause' : 'Spill') + '</button>' +
-        '<button type="button" class="knapp rod" id="npStopBtn">Stopp</button>' +
+        '<button type="button" class="knapp gronn" id="npPlayBtn">' + esc(STATUS.mode === 'play' ? tr('BTN_PAUSE') : tr('BTN_PLAY')) + '</button>' +
+        '<button type="button" class="knapp rod" id="npStopBtn">' + esc(tr('BTN_STOP')) + '</button>' +
         '<button type="button" class="knapp" id="npVolPBtn">Vol +5</button>';
     }
 
@@ -1072,7 +1400,7 @@
         '<div class="np-bilde">' + artHtml + '</div>' +
         '<div class="np-meta">' +
           '<div class="np-badge">' + esc(s.badge || 'RallarMekk') + '</div>' +
-          '<div class="np-tittel">' + esc(s.title || STATUS.title || 'Spiller nå') + '</div>' +
+          '<div class="np-tittel">' + esc(s.title || STATUS.title || tr('TITLE_NOW_PLAYING')) + '</div>' +
           (sub ? '<div class="np-sub">' + esc(sub) + '</div>' : '') +
           '<div class="np-info">' + esc(info) + '</div>' +
         '</div>' +
@@ -1081,7 +1409,7 @@
       progHtml +
       '<div class="np-knapper">' + btnHtml + '</div>';
 
-    showSheet('Spiller nå', html, () => { NP_OPEN = false; SEEK_OPEN = false; });
+    showSheet(tr('TITLE_NOW_PLAYING'), html, () => { NP_OPEN = false; SEEK_OPEN = false; });
     bindNowPlayingActions();
   }
 
@@ -1100,7 +1428,7 @@
       UNDO_POS = null;
       SESS.pos = target;
       await rpc(MAC, ['trm', 'seek', 'pos:' + target]);
-      toast('Tilbake til ' + fmtHMS(target));
+      toast(tr('TOAST_BACK_TO', fmtHMS(target)));
       await refreshStatus();
       renderDock();
       renderNowPlayingSheet();
@@ -1109,13 +1437,13 @@
     if (byId('npP30Btn')) byId('npP30Btn').onclick = () => relativeSeek(30);
     if (byId('npPcDoneBtn')) byId('npPcDoneBtn').onclick = async () => {
       await rpc(MAC, ['trm', 'pc_done']);
-      toast('Markert som ferdigspilt i Pocket Casts');
+      toast(tr('TOAST_PC_DONE'));
       await refreshStatus();
       renderAll();
       closeSheet();
     };
     if (byId('npLiveStartBtn')) byId('npLiveStartBtn').onclick = async () => {
-      toast('Starter programmet fra begynnelsen…');
+      toast(tr('TOAST_FROM_START'));
       await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + SESS.channel, 'from_start:1']);
       await refreshStatus();
       renderAll();
@@ -1129,7 +1457,7 @@
       renderNowPlayingSheet();
     };
     if (byId('npLiveNowBtn')) byId('npLiveNowBtn').onclick = async () => {
-      toast('Hopper til direkte…');
+      toast(tr('TOAST_JUMP_LIVE'));
       await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + SESS.channel]);
       await refreshStatus();
       renderAll();
@@ -1153,7 +1481,7 @@
 
   function openPrecisionSeek() {
     const dur = Number(SESS.duration) || 0;
-    if (dur <= 0) return toast('Lengde er ikke klar ennå');
+    if (dur <= 0) return toast(tr('TOAST_DUR_NOT_READY'));
     SEEK_OPEN = true;
     SEEK_COARSE = Number(SESS.pos) || 0;
     SEEK_FINE = 0;
@@ -1167,16 +1495,16 @@
       '<div class="spoler-boks">' +
         '<div class="spoler-rad">' +
           '<b id="skTarget" style="font-size:17px;color:var(--gul)"></b>' +
-          '<span id="skNow" style="color:var(--dempet)">Nå: ' + fmtHMS(SESS.pos) + '</span>' +
+          '<span id="skNow" style="color:var(--dempet)">' + esc(tr('SEEK_NOW', fmtHMS(SESS.pos))) + '</span>' +
         '</div>' +
         '<div id="skChapter" style="font-size:13px;color:var(--bla)"></div>' +
         '<div class="spoler-slider-wrap">' +
-          '<div class="spoler-rad"><span>1. Hele boka (00:00 &rarr; ' + fmtHMS(dur) + ')</span><span id="skCoarseLbl"></span></div>' +
+          '<div class="spoler-rad"><span>' + esc(tr('SEEK_COARSE_LBL', fmtHMS(dur))) + '</span><span id="skCoarseLbl"></span></div>' +
           '<input id="skCoarse" type="range" min="0" max="' + Math.floor(dur) + '" value="' + Math.floor(SEEK_COARSE) + '">' +
           '<div class="kap-prikker">' + ticks + '</div>' +
         '</div>' +
         '<div class="spoler-slider-wrap fin">' +
-          '<div class="spoler-rad"><span>2. Fin-zoom (&plusmn; 10 min rundt punktet)</span><span id="skFineLbl"></span></div>' +
+          '<div class="spoler-rad"><span>' + esc(tr('SEEK_FINE_LBL')) + '</span><span id="skFineLbl"></span></div>' +
           '<input id="skFine" type="range" min="-600" max="600" value="0">' +
         '</div>' +
         '<div class="nudge-grid">' +
@@ -1186,11 +1514,11 @@
         '</div>' +
       '</div>' +
       '<div class="np-knapper">' +
-        '<button type="button" class="knapp" id="skAvbrytBtn">Tilbake</button>' +
-        '<button type="button" class="knapp gronn" id="skHoppBtn">Hopp hit ›</button>' +
+        '<button type="button" class="knapp" id="skAvbrytBtn">' + esc(tr('BTN_BACK')) + '</button>' +
+        '<button type="button" class="knapp gronn" id="skHoppBtn">' + esc(tr('BTN_JUMP_HERE')) + '</button>' +
       '</div>';
 
-    showSheet('2-trinns presisjonssøk', html, () => { SEEK_OPEN = false; });
+    showSheet(tr('TITLE_SEEK'), html, () => { SEEK_OPEN = false; });
 
     const refreshPreview = () => {
       const target = seekTarget();
@@ -1199,7 +1527,7 @@
       document.getElementById('skCoarseLbl').textContent = fmtHMS(SEEK_COARSE);
       document.getElementById('skFineLbl').textContent = fmtSigned(SEEK_FINE);
       const ch = findChapter(target);
-      document.getElementById('skChapter').textContent = ch ? ('Kapittel: ' + ch.title) : (SESS.title || '');
+      document.getElementById('skChapter').textContent = ch ? tr('SEEK_CHAPTER', ch.title) : (SESS.title || '');
       document.getElementById('skCoarse').value = String(Math.floor(SEEK_COARSE));
       document.getElementById('skFine').value = String(Math.floor(SEEK_FINE));
     };
@@ -1229,7 +1557,7 @@
       SESS.pos = target;
       SEEK_OPEN = false;
       await rpc(MAC, ['trm', 'seek', 'pos:' + target]);
-      toast('Hoppet til ' + fmtHMS(target));
+      toast(tr('TOAST_JUMPED_TO', fmtHMS(target)));
       await refreshStatus();
       renderDock();
       renderNowPlayingSheet();
@@ -1243,11 +1571,11 @@
       const nxt = chs[idx + 1] ? Number(chs[idx + 1].start || 0) : (SESS.duration || 999999);
       const active = (SESS.pos || 0) >= st && (SESS.pos || 0) < nxt;
       return '<button type="button" class="liste-rad" data-ch-pos="' + st + '">' +
-        '<div><b>' + (active ? '▶ ' : '') + esc(c.title || ('Kapittel ' + (idx + 1))) + '</b>' +
-        '<small>Starttid: ' + fmtHMS(st) + '</small></div>' +
+        '<div><b>' + (active ? '▶ ' : '') + esc(c.title || tr('CHAPTER_NUM', idx + 1)) + '</b>' +
+        '<small>' + esc(tr('CHAPTER_START', fmtHMS(st))) + '</small></div>' +
         '</button>';
-    }).join('') || '<p>Ingen kapitler tilgjengelig.</p>';
-    showSheet(SESS.source === 'nrk_prog' ? 'Innslag i sendingen' : 'Kapitler (' + chs.length + ')', html);
+    }).join('') || '<p>' + esc(tr('NO_CHAPTERS')) + '</p>';
+    showSheet(SESS.source === 'nrk_prog' ? tr('TITLE_SEGMENTS') : tr('TITLE_CHAPTERS', chs.length), html);
     document.querySelectorAll('[data-ch-pos]').forEach(btn => {
       btn.onclick = async () => {
         const st = Number(btn.dataset.chPos);
@@ -1263,7 +1591,7 @@
 
   // ---------- App-skuffer (Storytel, Pocket Casts, NRK, Sovetimer, Alarm) ----------
   async function openStorytelSheet(acc) {
-    showSheet('Storytel · Bokhylle', '<p>Henter bokhylla…</p>');
+    showSheet(tr('TITLE_ST_SHELF'), '<p>' + esc(tr('LOADING_SHELF')) + '</p>');
     try {
       const cmd = ['trm', 'st_books'];
       if (acc) cmd.push('acc:' + acc);
@@ -1272,17 +1600,17 @@
       const rows = books.map(b => {
         const dur = Number(b.duration || 0), pos = Number(b.pos || 0);
         const pct = dur > 0 ? Math.floor((pos / dur) * 100) : 0;
-        const sub = [b.author, pos > 30 ? ('Fortsett ' + fmtHMS(pos) + ' (' + pct + ' %)') : (dur > 0 ? 'Lengde ' + fmtHMS(dur) : '')].filter(Boolean).join(' · ');
+        const sub = [b.author, pos > 30 ? tr('RESUME_PCT', fmtHMS(pos), pct) : (dur > 0 ? tr('DURATION_FMT', fmtHMS(dur)) : '')].filter(Boolean).join(' · ');
         return '<button type="button" class="liste-rad" data-st-id="' + esc(b.id) + '">' +
           '<div><b>' + esc(b.title) + '</b><small>' + esc(sub) + '</small></div><span>▶</span></button>';
-      }).join('') || '<p>Bokhylla er tom.</p>';
-      showSheet('Storytel · ' + (res.account_label || 'Bokhylle'),
-        rows + '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">Bla i hele Storytel (Material) &rarr;</a>');
+      }).join('') || '<p>' + esc(tr('SHELF_EMPTY')) + '</p>';
+      showSheet('Storytel · ' + (res.account_label || tr('BOOKSHELF')),
+        rows + '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">' + esc(tr('BTN_BROWSE_ST_MATERIAL')) + '</a>');
       document.querySelectorAll('[data-st-id]').forEach(btn => {
         btn.onclick = async () => {
           const cmd2 = ['trm', 'st_play', 'id:' + btn.dataset.stId];
           if (acc) cmd2.push('acc:' + acc);
-          toast('Starter bok…');
+          toast(tr('TOAST_STARTING_BOOK'));
           await rpc(MAC, cmd2);
           UNDO_POS = null;
           await refreshStatus();
@@ -1291,17 +1619,17 @@
         };
       });
     } catch (e) {
-      showSheet('Storytel', '<p>Kunne ikke hente bokhylla: ' + esc(e.message) + '</p>');
+      showSheet('Storytel', '<p>' + esc(tr('ERR_LOAD_SHELF', e.message)) + '</p>');
     }
   }
 
   async function openPocketSheet(acc, tab) {
     const activeTab = tab || 'in_progress';
-    const tabs = [['in_progress','Påbegynt'],['up_next','Up Next'],['new_releases','Nye'],['subs','Podkaster']];
+    const tabs = [['in_progress', tr('TAB_IN_PROGRESS')], ['up_next', 'Up Next'], ['new_releases', tr('TAB_NEW')], ['subs', tr('TAB_PODCASTS')]];
     const tabHtml = '<div class="faner">' + tabs.map(t =>
-      '<button type="button" data-pc-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + t[1] + '</button>'
+      '<button type="button" data-pc-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + esc(t[1]) + '</button>'
     ).join('') + '</div>';
-    showSheet('Pocket Casts', tabHtml + '<p>Henter…</p>');
+    showSheet('Pocket Casts', tabHtml + '<p>' + esc(tr('LOADING')) + '</p>');
     try {
       const cmd = ['trm', 'pc_list', 'tab:' + activeTab];
       if (acc) cmd.push('acc:' + acc);
@@ -1316,12 +1644,12 @@
       } else {
         rows = items.map((ep, idx) => {
           const pos = Number(ep.pos || 0), dur = Number(ep.duration || 0);
-          const info = [ep.podcast_title, pos > 15 ? 'Fortsett ' + fmtHMS(pos) : (dur > 0 ? Math.floor(dur / 60) + ' min' : '')].filter(Boolean).join(' · ');
+          const info = [ep.podcast_title, pos > 15 ? tr('RESUME_TIME', fmtHMS(pos)) : (dur > 0 ? Math.floor(dur / 60) + ' min' : '')].filter(Boolean).join(' · ');
           return '<button type="button" class="liste-rad" data-pc-ep="' + idx + '">' +
             '<div><b>' + esc(ep.title) + '</b><small>' + esc(info) + '</small></div><span>▶</span></button>';
         }).join('');
       }
-      showSheet('Pocket Casts', tabHtml + (rows || '<p>Ingen episoder her.</p>'));
+      showSheet('Pocket Casts', tabHtml + (rows || '<p>' + esc(tr('NO_EPISODES_HERE')) + '</p>'));
       document.querySelectorAll('[data-pc-tab]').forEach(b => { b.onclick = () => openPocketSheet(acc, b.dataset.pcTab); });
       document.querySelectorAll('[data-pc-ep]').forEach(b => {
         b.onclick = () => playPocketEp(items[Number(b.dataset.pcEp)], acc);
@@ -1330,29 +1658,29 @@
         b.onclick = () => openPocketPod(b.dataset.pcPod, b.dataset.pcTitle, acc);
       });
     } catch (e) {
-      showSheet('Pocket Casts', tabHtml + '<p>Feil: ' + esc(e.message) + '</p>');
+      showSheet('Pocket Casts', tabHtml + '<p>' + esc(tr('ERR_FMT', e.message)) + '</p>');
     }
   }
 
   async function openPocketPod(uuid, title, acc) {
-    showSheet(title || 'Podkast', '<p>Henter episoder…</p>');
+    showSheet(title || tr('PODCAST'), '<p>' + esc(tr('LOADING_EPISODES')) + '</p>');
     const cmd = ['trm', 'pc_pod', 'uuid:' + uuid];
     if (acc) cmd.push('acc:' + acc);
     const res = await rpc(MAC, cmd);
     const eps = res.episodes_loop || [];
     const rows = eps.map((ep, idx) => {
       const pos = Number(ep.pos || 0), dur = Number(ep.duration || 0);
-      const sub = pos > 15 ? ('Fortsett ' + fmtHMS(pos) + ' av ' + fmtHMS(dur)) : ('Lengde ' + fmtHMS(dur));
+      const sub = pos > 15 ? tr('RESUME_OF', fmtHMS(pos), fmtHMS(dur)) : tr('DURATION_FMT', fmtHMS(dur));
       return '<button type="button" class="liste-rad" data-pc-ep="' + idx + '"><div><b>' + esc(ep.title) + '</b><small>' + esc(sub) + '</small></div><span>▶</span></button>';
-    }).join('') || '<p>Ingen episoder.</p>';
-    showSheet(title || 'Podkast', '<button type="button" class="knapp" id="pcTilbakeBtn">&lsaquo; Tilbake til abonnementer</button>' + rows);
+    }).join('') || '<p>' + esc(tr('NO_EPISODES')) + '</p>';
+    showSheet(title || tr('PODCAST'), '<button type="button" class="knapp" id="pcTilbakeBtn">' + esc(tr('BTN_BACK_SUBS')) + '</button>' + rows);
     document.getElementById('pcTilbakeBtn').onclick = () => openPocketSheet(acc, 'subs');
     document.querySelectorAll('[data-pc-ep]').forEach(b => { b.onclick = () => playPocketEp(eps[Number(b.dataset.pcEp)], acc); });
   }
 
   async function playPocketEp(ep, acc) {
     if (!ep) return;
-    toast('Starter ' + (ep.title || 'episode') + '…');
+    toast(tr('TOAST_STARTING', ep.title || tr('EPISODE_LOWER')));
     const cmd = ['trm', 'pc_play', 'uuid:' + (ep.uuid || ''), 'podcast:' + (ep.podcast_uuid || ''), 'url:' + (ep.url || ''),
       'title:' + (ep.title || 'Episode'), 'pod_title:' + (ep.podcast_title || 'Pocket Casts'),
       'pos:' + (ep.pos || 0), 'duration:' + (ep.duration || 0)];
@@ -1366,11 +1694,11 @@
 
   async function openNrkSheet(tab, pageId, query) {
     const activeTab = tab || 'favs';
-    const tabs = [['favs','Favoritter'],['live','Direktekanaler'],['drama','Hørespill & Kategorier'],['search','Søk']];
+    const tabs = [['favs', tr('TAB_FAVS')], ['live', tr('TAB_LIVE')], ['drama', tr('TAB_DRAMA_CAT')], ['search', tr('TAB_SEARCH')]];
     const tabHtml = '<div class="faner">' + tabs.map(t =>
-      '<button type="button" data-nrk-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + t[1] + '</button>'
+      '<button type="button" data-nrk-tab="' + t[0] + '" aria-pressed="' + (activeTab === t[0]) + '">' + esc(t[1]) + '</button>'
     ).join('') + '</div>';
-    showSheet('NRK Radio', tabHtml + '<p>Henter…</p>');
+    showSheet('NRK Radio', tabHtml + '<p>' + esc(tr('LOADING')) + '</p>');
     let body = tabHtml;
     try {
       if (activeTab === 'favs') {
@@ -1378,8 +1706,8 @@
         const favs = res.favs_loop || [];
         body += favs.map((f, idx) =>
           '<button type="button" class="liste-rad" data-nrk-fav="' + idx + '"><div><b>' + esc(f.name) + '</b><small>' +
-          (f.kind === 'nrk_live' ? 'Direkte' : 'Podkast / Serie') + '</small></div><span>▶</span></button>'
-        ).join('') || '<p>Ingen NRK-favoritter lagt inn ennå.</p>';
+          esc(f.kind === 'nrk_live' ? tr('BTN_LIVE') : tr('SUB_POD_SERIES')) + '</small></div><span>▶</span></button>'
+        ).join('') || '<p>' + esc(tr('NO_NRK_FAVS')) + '</p>';
         showSheet('NRK Radio', body);
         document.querySelectorAll('[data-nrk-fav]').forEach(b => {
           const f = favs[Number(b.dataset.nrkFav)];
@@ -1389,9 +1717,9 @@
         const res = await rpc('', ['trm', 'nrk_live']);
         const chs = res.channels_loop || [];
         body += chs.map(c =>
-          '<button type="button" class="liste-rad" data-nrk-ch="' + esc(c.id) + '" data-nrk-name="' + esc(c.name) + '"><div><b>' + esc(c.name) + '</b><small>Direkte · 3t tidsskift</small></div><span>▶</span></button>'
+          '<button type="button" class="liste-rad" data-nrk-ch="' + esc(c.id) + '" data-nrk-name="' + esc(c.name) + '"><div><b>' + esc(c.name) + '</b><small>' + esc(tr('SUB_LIVE_3H')) + '</small></div><span>▶</span></button>'
         ).join('');
-        showSheet('NRK Direktekanaler', body);
+        showSheet(tr('TITLE_NRK_LIVE'), body);
         document.querySelectorAll('[data-nrk-ch]').forEach(b => {
           b.onclick = () => playNrkLive(b.dataset.nrkCh, b.dataset.nrkName);
         });
@@ -1399,12 +1727,12 @@
         const cmd = pageId ? ['trm', 'nrk_pages', 'page:' + pageId] : ['trm', 'nrk_pages'];
         const res = await rpc('', cmd);
         const items = res.items_loop || [];
-        body += (pageId ? '<button type="button" class="knapp" id="nrkRootBtn">&lsaquo; Alle kategorier</button>' : '') +
+        body += (pageId ? '<button type="button" class="knapp" id="nrkRootBtn">' + esc(tr('BTN_ALL_CATS')) + '</button>' : '') +
           items.map(it =>
             '<button type="button" class="liste-rad" data-nrk-it="' + esc(it.id) + '" data-nrk-kind="' + esc(it.kind) + '" data-nrk-title="' + esc(it.title) + '">' +
             '<div><b>' + esc(it.title) + '</b><small>' + esc(it.section || it.kind || '') + '</small></div><span>›</span></button>'
           ).join('');
-        showSheet(pageId ? 'NRK Kategori' : 'NRK Kategorier & Hørespill', body);
+        showSheet(pageId ? tr('TITLE_NRK_CAT') : tr('TITLE_NRK_CATS'), body);
         if (document.getElementById('nrkRootBtn')) document.getElementById('nrkRootBtn').onclick = () => openNrkSheet('drama');
         document.querySelectorAll('[data-nrk-it]').forEach(b => {
           b.onclick = () => {
@@ -1414,7 +1742,7 @@
           };
         });
       } else {
-        body += '<form id="nrkSearchForm" class="sok-rad"><input id="nrkSearchInput" type="search" placeholder="Søk etter NRK-podkast eller serie" value="' + esc(query || '') + '"><button type="submit" class="knapp bla">Søk</button></form>';
+        body += '<form id="nrkSearchForm" class="sok-rad"><input id="nrkSearchInput" type="search" placeholder="' + esc(tr('PLACEHOLDER_NRK_SEARCH')) + '" value="' + esc(query || '') + '"><button type="submit" class="knapp bla">' + esc(tr('TAB_SEARCH')) + '</button></form>';
         let hits = [];
         if (query) {
           const res = await rpc('', ['trm', 'nrk_search', 'q:' + query]);
@@ -1422,9 +1750,9 @@
           body += hits.map(h =>
             '<button type="button" class="liste-rad" data-nrk-hit="' + esc(h.id) + '" data-nrk-kind="' + esc(h.kind) + '" data-nrk-title="' + esc(h.title) + '">' +
             '<div><b>' + esc(h.title) + '</b><small>' + esc(h.kind || '') + '</small></div><span>›</span></button>'
-          ).join('') || '<p>Ingen treff.</p>';
+          ).join('') || '<p>' + esc(tr('NO_HITS')) + '</p>';
         }
-        showSheet('Søk i NRK Radio', body);
+        showSheet(tr('TITLE_NRK_SEARCH'), body);
         document.getElementById('nrkSearchForm').onsubmit = e => {
           e.preventDefault();
           const q = document.getElementById('nrkSearchInput').value.trim();
@@ -1435,7 +1763,7 @@
         });
       }
     } catch (e) {
-      showSheet('NRK Radio', body + '<p>Feil: ' + esc(e.message) + '</p>');
+      showSheet('NRK Radio', body + '<p>' + esc(tr('ERR_FMT', e.message)) + '</p>');
     }
     document.querySelectorAll('[data-nrk-tab]').forEach(b => {
       b.onclick = () => openNrkSheet(b.dataset.nrkTab, b.dataset.nrkTab === 'drama' ? 'drama' : null);
@@ -1443,7 +1771,7 @@
   }
 
   async function playNrkLive(id, name) {
-    toast('Starter ' + (name || id) + '…');
+    toast(tr('TOAST_STARTING', name || id));
     await rpc(MAC, ['trm', 'nrk_play_live', 'id:' + id]);
     await refreshStatus();
     renderAll();
@@ -1451,17 +1779,17 @@
   }
 
   async function openNrkSeries(ref, title) {
-    showSheet(title || 'NRK', '<p>Henter episoder…</p>');
+    showSheet(title || 'NRK', '<p>' + esc(tr('LOADING_EPISODES')) + '</p>');
     const res = await rpc('', ['trm', 'nrk_series', 'id:' + ref]);
     const eps = res.episodes_loop || [];
     const rows = eps.map(ep =>
       '<button type="button" class="liste-rad" data-ep-id="' + esc(ep.id) + '" data-ep-pod="' + esc(ep.pod || ref) + '">' +
       '<div><b>' + esc(ep.title) + '</b><small>' + esc(ep.date || ep.subtitle || '') + '</small></div><span>▶</span></button>'
-    ).join('') || '<p>Ingen episoder funnet.</p>';
+    ).join('') || '<p>' + esc(tr('NO_EPISODES_FOUND')) + '</p>';
     showSheet(res.title || title || 'NRK', rows);
     document.querySelectorAll('[data-ep-id]').forEach(b => {
       b.onclick = async () => {
-        toast('Starter episode…');
+        toast(tr('TOAST_STARTING_EP'));
         await rpc(MAC, ['trm', 'nrk_play_ep', 'pod:' + b.dataset.epPod, 'id:' + b.dataset.epId]);
         UNDO_POS = null;
         await refreshStatus();
@@ -1475,14 +1803,14 @@
     const mins = [0, 15, 30, 45, 60, 90];
     const html = mins.map(m =>
       '<button type="button" class="liste-rad" data-sleep="' + m + '"><div><b>' +
-      (m === 0 ? 'Slå av sovetimer' : ('Stopp om ' + m + ' minutter')) + '</b></div></button>'
+      esc(m === 0 ? tr('SLEEP_OFF') : tr('SLEEP_IN_MIN', m)) + '</b></div></button>'
     ).join('');
-    showSheet('Sovetimer', html);
+    showSheet(tr('TITLE_SLEEP'), html);
     document.querySelectorAll('[data-sleep]').forEach(b => {
       b.onclick = async () => {
         const m = Number(b.dataset.sleep);
         await rpc(MAC, ['sleep', m * 60]);
-        toast(m === 0 ? 'Sovetimer slått av' : ('Sovetimer satt til ' + m + ' min'));
+        toast(m === 0 ? tr('TOAST_SLEEP_OFF') : tr('TOAST_SLEEP_SET', m));
         closeSheet();
       };
     });
@@ -1490,9 +1818,9 @@
 
   async function openAlarmSheet() {
     if (isLocked()) {
-      return showSheet('Vekkerklokke', '<p>Endring av alarmer er låst i denne barne-/gjesteprofilen.</p>');
+      return showSheet(tr('TITLE_ALARM'), '<p>' + esc(tr('ALARM_LOCKED')) + '</p>');
     }
-    showSheet('Vekkerklokke', '<p>Henter alarmer…</p>');
+    showSheet(tr('TITLE_ALARM'), '<p>' + esc(tr('LOADING_ALARMS')) + '</p>');
     try {
       const res = await rpc(MAC, ['alarms', 0, 50, 'filter:all']);
       const list = res.alarms_loop || [];
@@ -1502,27 +1830,27 @@
         const hh = String(Math.floor(sec / 3600)).padStart(2, '0');
         const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
         return '<button type="button" class="liste-rad" data-al-id="' + esc(a.id) + '" data-al-on="' + (on ? 1 : 0) + '">' +
-          '<div><b>' + hh + ':' + mm + '</b><small>' + esc(a.title || 'Alarm') + ' · ' + (on ? 'På' : 'Av') + '</small></div>' +
-          '<span class="knapp ' + (on ? 'pa' : 'av') + '">' + (on ? 'På' : 'Av') + '</span></button>';
-      }).join('') || '<p>Ingen alarmer er satt på denne spilleren.</p>';
-      showSheet('Vekkerklokke', rows);
+          '<div><b>' + hh + ':' + mm + '</b><small>' + esc(a.title || 'Alarm') + ' · ' + esc(on ? tr('ON') : tr('OFF')) + '</small></div>' +
+          '<span class="knapp ' + (on ? 'pa' : 'av') + '">' + esc(on ? tr('ON') : tr('OFF')) + '</span></button>';
+      }).join('') || '<p>' + esc(tr('NO_ALARMS')) + '</p>';
+      showSheet(tr('TITLE_ALARM'), rows);
       document.querySelectorAll('[data-al-id]').forEach(b => {
         b.onclick = async () => {
           const next = Number(b.dataset.alOn) === 1 ? 0 : 1;
           await rpc(MAC, ['alarm', 'update', 'id:' + b.dataset.alId, 'enabled:' + next]);
-          toast(next ? 'Alarm slått på' : 'Alarm slått av');
+          toast(next ? tr('TOAST_ALARM_ON') : tr('TOAST_ALARM_OFF'));
           openAlarmSheet();
         };
       });
     } catch (e) {
-      showSheet('Vekkerklokke', '<p>Kunne ikke hente alarmer.</p>');
+      showSheet(tr('TITLE_ALARM'), '<p>' + esc(tr('ERR_LOAD_ALARMS')) + '</p>');
     }
   }
 
   function openMaterialFallbackSheet(title, desc) {
     showSheet(title || 'App',
       '<p>' + esc(desc) + '</p>' +
-      '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">Åpne Material Skin for denne spilleren &rarr;</a>');
+      '<a class="knapp bla" href="/material/?player=' + encodeURIComponent(MAC) + '" target="_blank" rel="noopener">' + esc(tr('BTN_OPEN_MATERIAL')) + '</a>');
   }
 
   // ---------- Hendelser & Sveip ----------
