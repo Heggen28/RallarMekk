@@ -1,7 +1,159 @@
 PLUGIN_TRMRETTIGHETER
-	NO	RallarMekk Rettigheter
 	EN	RallarMekk Permissions
+	NO	RallarMekk Rettigheter
 
 PLUGIN_TRMRETTIGHETER_DESC
-	NO	Låste rettigheter per spiller: volumgrense dag og natt, tidsvindu, menylås og kopier oppsett.
 	EN	Locked permissions per player: volume limit day and night, time window, menu lock and copy setup.
+	NO	Låste rettigheter per spiller: volumgrense dag og natt, tidsvindu, menylås og kopier oppsett.
+
+PLUGIN_TRMRETTIGHETER_FAV_BLOCKED
+	EN	New favourites are blocked on this player
+	NO	Nye favoritter er sperret på denne spilleren
+
+PLUGIN_TRMRETTIGHETER_ALARM_CLASSIC_BELL
+	EN	Classic alarm bell
+	NO	Klassisk ringeklokke
+
+PLUGIN_TRMRETTIGHETER_ALARM_BACKUP_SOUND
+	EN	Lyrion backup sound
+	NO	Lyrions reservelyd
+
+PLUGIN_TRMRETTIGHETER_ALARM_SOUNDS
+	EN	Alarm clock sounds
+	NO	Vekkerklokkelyder
+
+PLUGIN_TRMRETTIGHETER_ALARM_APPROVED_BY_ADMIN
+	EN	Approved by administrator
+	NO	Godkjent av administrator
+
+PLUGIN_TRMRETTIGHETER_ERR_SSH_TUNNEL_RPC
+	EN	Permission changes are not allowed over SSH tunnel
+	NO	Rettighetsendring tillates ikke over SSH-tunnel
+
+PLUGIN_TRMRETTIGHETER_ERR_MISSING_MAC_JSON
+	EN	Missing MAC or valid JSON
+	NO	Mangler mac eller gyldig json
+
+PLUGIN_TRMRETTIGHETER_ERR_SAME_PLAYER
+	EN	Select two different players
+	NO	Velg to forskjellige spillere
+
+PLUGIN_TRMRETTIGHETER_ERR_INVALID_HOST
+	EN	Rejected invalid Host/Origin header (DNS rebinding protection).
+	NO	Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).
+
+PLUGIN_TRMRETTIGHETER_ERR_POST_REQUIRED
+	EN	Action requires HTTP POST.
+	NO	Handling krever HTTP POST.
+
+PLUGIN_TRMRETTIGHETER_ERR_SSH_TUNNEL_WEB
+	EN	Security block: changing permissions is not allowed over SSH tunnel.
+	NO	Sikkerhetssperre: endring av rettigheter tillates ikke over SSH-tunnel.
+
+PLUGIN_TRMRETTIGHETER_ERR_CSRF
+	EN	Invalid or expired CSRF token. Reload the page.
+	NO	Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.
+
+PLUGIN_TRMRETTIGHETER_COPY_DONE
+	EN	Setup copied.
+	NO	Oppsettet er kopiert.
+
+PLUGIN_TRMRETTIGHETER_PER_PLAYER_TITLE
+	EN	Permissions per player
+	NO	Rettigheter per spiller
+
+PLUGIN_TRMRETTIGHETER_PER_PLAYER_DESC
+	EN	Limits apply regardless of whether the Touch, Orange Squeeze or the browser is in control. Players with active limits have a max volume of 65 on the alarm clock. Players with a neutral setup have no limits and no locks.
+	NO	Grensene gjelder uansett om Touch-en, Orange Squeeze eller nettleseren styrer. Spillere med aktive grenser har maks volum 65 på vekkerklokka. Spillere med nøytralt oppsett har ingen grenser og ingen låser.
+
+PLUGIN_TRMRETTIGHETER_READONLY_TITLE
+	EN	Read-only mode
+	NO	Skrivebeskyttet modus
+
+PLUGIN_TRMRETTIGHETER_READONLY_DESC_1
+	EN	Changing permissions is blocked over SSH tunnel or
+	NO	Endring av rettigheter er sperret over SSH-tunnel eller
+
+PLUGIN_TRMRETTIGHETER_READONLY_DESC_2
+	EN	with an active SSH tunnel. If you are local, open Lyrion via the server's LAN IP
+	NO	med aktiv SSH-tunnel. Sitter du lokalt, åpne Lyrion via serverens LAN-IP
+
+PLUGIN_TRMRETTIGHETER_READONLY_DESC_3
+	EN	instead of
+	NO	i stedet for
+
+PLUGIN_TRMRETTIGHETER_ADMIN_PIN
+	EN	Admin PIN
+	NO	Admin-PIN
+
+PLUGIN_TRMRETTIGHETER_ADMIN_PIN_PLACEHOLDER
+	EN	From RallarMekk Mobile Server
+	NO	Fra RallarMekk Mobilserver
+
+PLUGIN_TRMRETTIGHETER_NEUTRAL_SETUP
+	EN	neutral setup
+	NO	nøytralt oppsett
+
+PLUGIN_TRMRETTIGHETER_MAX_VOL_DAY
+	EN	Max volume day
+	NO	Maks volum dag
+
+PLUGIN_TRMRETTIGHETER_MAX_VOL_NIGHT
+	EN	Max volume night
+	NO	Maks volum natt
+
+PLUGIN_TRMRETTIGHETER_NIGHT_FROM
+	EN	Night from
+	NO	Natt fra
+
+PLUGIN_TRMRETTIGHETER_TO
+	EN	to
+	NO	til
+
+PLUGIN_TRMRETTIGHETER_WINDOW_FROM
+	EN	Time window: can play from
+	NO	Tidsvindu: kan spille fra
+
+PLUGIN_TRMRETTIGHETER_LOCK_MENU
+	EN	Menu lock (hold home button 5 s)
+	NO	Menylås (hold hus-knappen 5 s)
+
+PLUGIN_TRMRETTIGHETER_HIDE_SETTINGS
+	EN	Hide Settings
+	NO	Skjul Innstillinger
+
+PLUGIN_TRMRETTIGHETER_BLOCK_FAVS
+	EN	Block new favourites
+	NO	Sperr nye favoritter
+
+PLUGIN_TRMRETTIGHETER_APPS
+	EN	Apps
+	NO	Apper
+
+PLUGIN_TRMRETTIGHETER_ALARM_RESTRICT
+	EN	Restrict alarm sounds
+	NO	Begrens vekkerlyder
+
+PLUGIN_TRMRETTIGHETER_ALARM_RESTRICT_HINT
+	EN	The alarm clock sounds are always included. Plus up to 5 approved sources; the alarm plays for at most 30 min.
+	NO	Vekkerklokkelydene er alltid med. I tillegg opptil 5 godkjente kilder; alarmen spiller høyst 30 min.
+
+PLUGIN_TRMRETTIGHETER_NONE
+	EN	(none)
+	NO	(ingen)
+
+PLUGIN_TRMRETTIGHETER_COPY_TITLE
+	EN	Copy setup
+	NO	Kopier oppsett
+
+PLUGIN_TRMRETTIGHETER_COPY_DESC
+	EN	Copies permissions and tile board from one player to another. Pocket Casts is personal and is not copied.
+	NO	Kopierer rettigheter og flisbrett fra én spiller til en annen. Pocket Casts er personlig og kopieres ikke.
+
+PLUGIN_TRMRETTIGHETER_COPY_DESC_STORYTEL
+	EN	Copies permissions and tile board from one player to another. Storytel is included. Pocket Casts is personal and is not copied.
+	NO	Kopierer rettigheter og flisbrett fra én spiller til en annen. Storytel følger med. Pocket Casts er personlig og kopieres ikke.
+
+PLUGIN_TRMRETTIGHETER_COPY_BTN
+	EN	Copy
+	NO	Kopier

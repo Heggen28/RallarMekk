@@ -7,8 +7,15 @@ use base qw(Slim::Web::Settings);
 use Slim::Control::Request;
 use Slim::Player::Client;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 
 my $prefs = preferences('plugin.trmrettigheter');
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub name { 'PLUGIN_TRMRETTIGHETER' }
 sub page { 'plugins/TrmRettigheter/settings/basic.html' }
@@ -18,7 +25,7 @@ sub handler {
 	my ($callback, $httpClient, $response) = @rest;
 	my $req = defined $response ? eval { $response->request } : undef;
 	if (defined $req && !Plugins::TrmRettigheter::Plugin::_isValidLocalHostHeader($req)) {
-		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).';
+		$params->{feil} = _tr($client, 'PLUGIN_TRMRETTIGHETER_ERR_INVALID_HOST');
 		$params->{er_lan_klient} = 0;
 		$params->{krever_admin_pin} = Plugins::TrmRettigheter::Plugin::kreverAdminPin();
 		$params->{rows} = [];
@@ -44,13 +51,13 @@ sub handler {
 	my $mutationAllowed = 1;
 	if ($wantsMutation) {
 		if (!$erPost) {
-			$params->{feil} = 'Handling krever HTTP POST.';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMRETTIGHETER_ERR_POST_REQUIRED');
 			$mutationAllowed = 0;
 		} elsif (!$erLan) {
-			$params->{feil} = 'Sikkerhetssperre: endring av rettigheter tillates ikke over SSH-tunnel.';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMRETTIGHETER_ERR_SSH_TUNNEL_WEB');
 			$mutationAllowed = 0;
 		} elsif (!Plugins::TrmRettigheter::Plugin::verifiserCsrfToken($params->{trm_csrf})) {
-			$params->{feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMRETTIGHETER_ERR_CSRF');
 			$mutationAllowed = 0;
 		} elsif (Plugins::TrmRettigheter::Plugin::kreverAdminPin()) {
 			my ($pinOk, $pinFeil) = Plugins::TrmRettigheter::Plugin::verifiserAdminPin($peer, $params->{trm_admin_pin});
@@ -89,7 +96,7 @@ sub handler {
 		$prefs->set('rights', $all);
 		if ($params->{copy_go}) {
 			my $err = Plugins::TrmRettigheter::Plugin::copySetup($params->{copy_from}, $params->{copy_to});
-			$params->{copy_msg} = $err || 'Oppsettet er kopiert.';
+			$params->{copy_msg} = $err || _tr($client, 'PLUGIN_TRMRETTIGHETER_COPY_DONE');
 		}
 	}
 	$params->{trm_csrf} = $erLan ? Plugins::TrmRettigheter::Plugin::hentCsrfToken() : '';

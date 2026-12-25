@@ -29,6 +29,7 @@ use Slim::Utils::Log;
 use Slim::Utils::Misc;
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Web::HTTP;
 use Slim::Utils::Timers;
 use Slim::Utils::Alarm;
@@ -41,6 +42,12 @@ my $log = Slim::Utils::Log->addLogCategory({
 });
 
 my $prefs = preferences('plugin.trmrettigheter');
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 use constant ALARM_MAX => 65;
 use constant TICK      => 30;
@@ -422,8 +429,6 @@ sub shutdownPlugin {
 
 # ---------- favorittsperre ----------
 
-use constant FAV_BLOCKED => 'Nye favoritter er sperret på denne spilleren';
-
 sub _favBlocked {
 	my ($client) = @_;
 	return 0 unless $client;
@@ -435,10 +440,11 @@ sub _favAdd {
 	my $client  = $request->client;
 	my $which   = $request->getRequest(1) || 'add';
 	if (_favBlocked($client)) {
+		my $msg = _tr($client, 'PLUGIN_TRMRETTIGHETER_FAV_BLOCKED');
 		$log->warn('TRM: ' . $client->name . ": favorites $which avvist (sperret)");
-		$request->addResult('error', FAV_BLOCKED);
+		$request->addResult('error', $msg);
 		$request->addResult('count', 0);
-		eval { $client->showBriefly({ line => [FAV_BLOCKED], jive => { type => 'popupplay', text => [FAV_BLOCKED] } }) };
+		eval { $client->showBriefly({ line => [$msg], jive => { type => 'popupplay', text => [$msg] } }) };
 		return $request->setStatusDone();
 	}
 	my $favKey = $which eq 'addlevel' ? 'addlevel' : ($which eq 'delete' ? 'delete' : 'add');
@@ -455,7 +461,7 @@ sub _jiveFav {
 		$log->warn('TRM: ' . $client->name . ': jivefavorites add avvist (sperret)');
 		$request->addResult('offset', 0);
 		$request->addResult('count', 1);
-		$request->addResult('item_loop', [{ text => FAV_BLOCKED, style => 'itemNoAction', action => 'none' }]);
+		$request->addResult('item_loop', [{ text => _tr($client, 'PLUGIN_TRMRETTIGHETER_FAV_BLOCKED'), style => 'itemNoAction', action => 'none' }]);
 		return $request->setStatusDone();
 	}
 	my $orig = $origFav{jive} or return $request->setStatusBadDispatch();
@@ -655,15 +661,16 @@ sub _vekkerlyder {
 
 # Standard vekkerlyd: den lokale fila når den finnes på disken, ellers Lyrions egen reservelyd
 sub _reserveLyd {
+	my ($client) = @_;
 	my $fil = eval { Slim::Utils::Misc::pathFromFileURL(ALARM_STANDARD) };
-	return (ALARM_STANDARD, 'Klassisk ringeklokke') if $fil && -f $fil;
-	return (ALARM_RESERVE, 'Lyrions reservelyd');
+	return (ALARM_STANDARD, _tr($client, 'PLUGIN_TRMRETTIGHETER_ALARM_CLASSIC_BELL')) if $fil && -f $fil;
+	return (ALARM_RESERVE, _tr($client, 'PLUGIN_TRMRETTIGHETER_ALARM_BACKUP_SOUND'));
 }
 
 sub _standardLyd {
 	my ($client) = @_;
 	my $l = _vekkerlyder($client);
-	return @$l ? ($l->[0]{url}, $l->[0]{title}) : _reserveLyd();
+	return @$l ? ($l->[0]{url}, $l->[0]{title}) : _reserveLyd($client);
 }
 
 # Bytt kilden på alarmer som ikke er godkjent til standard vekkerlyd (bare begrensede spillere)
@@ -736,13 +743,13 @@ sub _alarmPlaylists {
 	my ($class, $client) = @_;
 	return $origGetPlaylists->(@_) unless _alarmBegrenset($client);
 	my $r = get($client->id);
-	my @typer = ({ type => 'Vekkerklokkelyder', items => _vekkerlyder($client) });
+	my @typer = ({ type => _tr($client, 'PLUGIN_TRMRETTIGHETER_ALARM_SOUNDS'), items => _vekkerlyder($client) });
 	if (!@{ $typer[0]{items} }) {
-		my ($url, $tittel) = _reserveLyd();
+		my ($url, $tittel) = _reserveLyd($client);
 		$typer[0]{items} = [ { title => $tittel, url => $url } ];
 	}
 	if (@{ $r->{alarm_allowed} || [] }) {
-		push @typer, { type => 'Godkjent av administrator',
+		push @typer, { type => _tr($client, 'PLUGIN_TRMRETTIGHETER_ALARM_APPROVED_BY_ADMIN'),
 		               items => [ map { +{ title => $_->{title}, url => $_->{url} } } @{ $r->{alarm_allowed} } ] };
 	}
 	return \@typer;
@@ -801,7 +808,7 @@ sub _authorizeRpcMutation {
 	my $peer = _extractRpcPeerIp($request);
 	if (!_isLanPeer($peer)) {
 		$log->warn("TRM Rettigheter: avviste ekstern/tunnel endring fra '$peer'");
-		return (0, 'Rettighetsendring tillates ikke over SSH-tunnel');
+		return (0, _tr($request->client, 'PLUGIN_TRMRETTIGHETER_ERR_SSH_TUNNEL_RPC'));
 	}
 	if (kreverAdminPin()) {
 		my ($ok, $err) = verifiserAdminPin($peer, $request->getParam('pin'));
@@ -824,7 +831,7 @@ sub rightsSaveCmd {
 	# vekkerlyd-tittel ga «Mangler mac eller gyldig json». Prøv da på nytt med teksten som UTF-8 (1.2.3).
 	$r = eval { from_json(Encode::encode('UTF-8', $raw)) } unless ref($r) eq 'HASH';
 	unless ($mac && ref($r) eq 'HASH') {
-		$request->addResult('error', 'Mangler mac eller gyldig json');
+		$request->addResult('error', _tr($request->client, 'PLUGIN_TRMRETTIGHETER_ERR_MISSING_MAC_JSON'));
 		return $request->setStatusDone();
 	}
 	_set($mac, $r);
@@ -836,7 +843,7 @@ sub rightsSaveCmd {
 # Kopier rettigheter og flisbrett fra én spiller til en annen
 sub copySetup {
 	my ($from, $to) = (lc($_[0] || ''), lc($_[1] || ''));
-	return 'Velg to forskjellige spillere' unless $from && $to && $from ne $to;
+	return string('PLUGIN_TRMRETTIGHETER_ERR_SAME_PLAYER') unless $from && $to && $from ne $to;
 	_set($to, get($from));
 
 	my $st = Slim::Control::Request::executeRequest(undef, ['can', 'trm', 'admin_state', '?']);

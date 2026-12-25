@@ -8,53 +8,53 @@
 .trm-row input[type=number]{width:52px}
 .trm-row input[type=time]{width:90px}
 </style>
-[% WRAPPER setting title="Rettigheter per spiller" desc="Grensene gjelder uansett om Touch-en, Orange Squeeze eller nettleseren styrer. Spillere med aktive grenser har maks volum 65 p&#229; vekkerklokka. Spillere med n&#248;ytralt oppsett har ingen grenser og ingen l&#229;ser." %]
+[% WRAPPER setting title="PLUGIN_TRMRETTIGHETER_PER_PLAYER_TITLE" desc="PLUGIN_TRMRETTIGHETER_PER_PLAYER_DESC" %]
 	<input type="hidden" name="trm_csrf" value="[% trm_csrf | html %]">
 	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
 	[% IF !er_lan_klient %]
-	<div class="trm-card" style="color:#991b1b"><b>Skrivebeskyttet modus:</b> Endring av rettigheter er sperret over SSH-tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
+	<div class="trm-card" style="color:#991b1b"><b>[% "PLUGIN_TRMRETTIGHETER_READONLY_TITLE" | string %]:</b> [% "PLUGIN_TRMRETTIGHETER_READONLY_DESC_1" | string %] <code>localhost</code> [% "PLUGIN_TRMRETTIGHETER_READONLY_DESC_2" | string %] (<code>http://&lt;LAN-IP&gt;:9000</code>) [% "PLUGIN_TRMRETTIGHETER_READONLY_DESC_3" | string %] <code>localhost</code>.</div>
 	[% ELSIF krever_admin_pin %]
-	<div class="trm-card"><div class="trm-row"><label for="trm_admin_pin"><b>Admin-PIN:</b></label><input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="Fra RallarMekk Mobilserver"></div></div>
+	<div class="trm-card"><div class="trm-row"><label for="trm_admin_pin"><b>[% "PLUGIN_TRMRETTIGHETER_ADMIN_PIN" | string %]:</b></label><input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="[% "PLUGIN_TRMRETTIGHETER_ADMIN_PIN_PLACEHOLDER" | string | html %]"></div></div>
 	[% END %]
 	[% FOREACH p IN rows %]
 	<div class="trm-card">
 		<h3>[% p.name | html %] <span style="color:#777;font-weight:normal;font-size:12px">[% p.model %] &#183; [% p.mac %]</span>
-		[% UNLESS p.known %]<span class="ny">&#183; n&#248;ytralt oppsett</span>[% END %]</h3>
+		[% UNLESS p.known %]<span class="ny">&#183; [% "PLUGIN_TRMRETTIGHETER_NEUTRAL_SETUP" | string %]</span>[% END %]</h3>
 		<input type="hidden" name="r_[% p.key %]_seen" value="1">
 		<div class="trm-row">
-			<label>Maks volum dag
+			<label>[% "PLUGIN_TRMRETTIGHETER_MAX_VOL_DAY" | string %]
 				<input type="range" min="0" max="100" value="[% p.r.max_vol_day %]" oninput="this.nextElementSibling.value=this.value">
 				<input type="number" min="0" max="100" name="r_[% p.key %]_max_vol_day" value="[% p.r.max_vol_day %]" oninput="this.previousElementSibling.value=this.value"></label>
-			<label>Maks volum natt
+			<label>[% "PLUGIN_TRMRETTIGHETER_MAX_VOL_NIGHT" | string %]
 				<input type="range" min="0" max="100" value="[% p.r.max_vol_night %]" oninput="this.nextElementSibling.value=this.value">
 				<input type="number" min="0" max="100" name="r_[% p.key %]_max_vol_night" value="[% p.r.max_vol_night %]" oninput="this.previousElementSibling.value=this.value"></label>
-			<label>Natt fra <input type="time" name="r_[% p.key %]_night_from" value="[% p.r.night_from %]"></label>
-			<label>til <input type="time" name="r_[% p.key %]_night_to" value="[% p.r.night_to %]"></label>
+			<label>[% "PLUGIN_TRMRETTIGHETER_NIGHT_FROM" | string %] <input type="time" name="r_[% p.key %]_night_from" value="[% p.r.night_from %]"></label>
+			<label>[% "PLUGIN_TRMRETTIGHETER_TO" | string %] <input type="time" name="r_[% p.key %]_night_to" value="[% p.r.night_to %]"></label>
 		</div>
 		<div class="trm-row">
-			<label><input type="checkbox" name="r_[% p.key %]_window_on" value="1" [% IF p.r.window_on %]checked[% END %]> Tidsvindu: kan spille fra</label>
+			<label><input type="checkbox" name="r_[% p.key %]_window_on" value="1" [% IF p.r.window_on %]checked[% END %]> [% "PLUGIN_TRMRETTIGHETER_WINDOW_FROM" | string %]</label>
 			<input type="time" name="r_[% p.key %]_window_from" value="[% p.r.window_from %]">
-			<label>til <input type="time" name="r_[% p.key %]_window_to" value="[% p.r.window_to %]"></label>
+			<label>[% "PLUGIN_TRMRETTIGHETER_TO" | string %] <input type="time" name="r_[% p.key %]_window_to" value="[% p.r.window_to %]"></label>
 		</div>
 		<div class="trm-row">
-			<label><input type="checkbox" name="r_[% p.key %]_lock_menu" value="1" [% IF p.r.lock_menu %]checked[% END %]> Menyl&#229;s (hold hus-knappen 5 s)</label>
-			<label><input type="checkbox" name="r_[% p.key %]_hide_settings" value="1" [% IF p.r.hide_settings %]checked[% END %]> Skjul Innstillinger</label>
-			<label><input type="checkbox" name="r_[% p.key %]_block_favs" value="1" [% IF p.r.block_favs %]checked[% END %]> Sperr nye favoritter</label>
+			<label><input type="checkbox" name="r_[% p.key %]_lock_menu" value="1" [% IF p.r.lock_menu %]checked[% END %]> [% "PLUGIN_TRMRETTIGHETER_LOCK_MENU" | string %]</label>
+			<label><input type="checkbox" name="r_[% p.key %]_hide_settings" value="1" [% IF p.r.hide_settings %]checked[% END %]> [% "PLUGIN_TRMRETTIGHETER_HIDE_SETTINGS" | string %]</label>
+			<label><input type="checkbox" name="r_[% p.key %]_block_favs" value="1" [% IF p.r.block_favs %]checked[% END %]> [% "PLUGIN_TRMRETTIGHETER_BLOCK_FAVS" | string %]</label>
 		</div>
 		<div class="trm-row">
-			<span>Apper:</span>
+			<span>[% "PLUGIN_TRMRETTIGHETER_APPS" | string %]:</span>
 			<label><input type="checkbox" name="r_[% p.key %]_app_nrkradio" value="1" [% IF p.r.app_nrkradio %]checked[% END %]> NRK Radio</label>
 			[% IF har_storytel %]<label><input type="checkbox" name="r_[% p.key %]_app_storytel" value="1" [% IF p.r.app_storytel %]checked[% END %]> Storytel</label>[% END %]
 			<label><input type="checkbox" name="r_[% p.key %]_app_pocketcasts" value="1" [% IF p.r.app_pocketcasts %]checked[% END %]> Pocket Casts</label>
 		</div>
 		<div class="trm-row">
-			<label><input type="checkbox" name="r_[% p.key %]_alarm_restrict" value="1" [% IF p.r.alarm_restrict %]checked[% END %]> Begrens vekkerlyder</label>
-			<span style="color:#777;font-size:12px">Vekkerklokkelydene er alltid med. I tillegg opptil 5 godkjente kilder; alarmen spiller h&#248;yst 30 min.</span>
+			<label><input type="checkbox" name="r_[% p.key %]_alarm_restrict" value="1" [% IF p.r.alarm_restrict %]checked[% END %]> [% "PLUGIN_TRMRETTIGHETER_ALARM_RESTRICT" | string %]</label>
+			<span style="color:#777;font-size:12px">[% "PLUGIN_TRMRETTIGHETER_ALARM_RESTRICT_HINT" | string %]</span>
 		</div>
 		<div class="trm-row">
 			[% FOREACH i IN [0, 1, 2, 3, 4] %][% cur = p.r.alarm_allowed.$i.url %]
 			<select name="r_[% p.key %]_alarm_url_[% i + 1 %]" style="max-width:220px">
-				<option value="">(ingen)</option>
+				<option value="">[% "PLUGIN_TRMRETTIGHETER_NONE" | string %]</option>
 				[% found = 0 %][% FOREACH c IN alarm_choices %]<option value="[% c.url | html %]" [% IF cur && cur == c.url %]selected[% found = 1 %][% END %]>[% c.label | html %]</option>[% END %]
 				[% IF cur && !found %]<option value="[% cur | html %]" selected>[% p.r.alarm_allowed.$i.title | html %]</option>[% END %]
 			</select>
@@ -63,12 +63,12 @@
 	</div>
 	[% END %]
 [% END %]
-[% IF har_storytel; trm_kopitekst = " Storytel f&#248;lger med."; ELSE; trm_kopitekst = ""; END %]
-[% WRAPPER setting title="Kopier oppsett" desc="Kopierer rettigheter og flisbrett fra &#233;n spiller til en annen.$trm_kopitekst Pocket Casts er personlig og kopieres ikke." %]
+[% IF har_storytel; trm_kopidesc = "PLUGIN_TRMRETTIGHETER_COPY_DESC_STORYTEL"; ELSE; trm_kopidesc = "PLUGIN_TRMRETTIGHETER_COPY_DESC"; END %]
+[% WRAPPER setting title="PLUGIN_TRMRETTIGHETER_COPY_TITLE" desc=trm_kopidesc %]
 	<select name="copy_from">[% FOREACH p IN rows %]<option value="[% p.mac %]">[% p.name | html %]</option>[% END %]</select>
 	&rarr;
 	<select name="copy_to">[% FOREACH p IN rows %]<option value="[% p.mac %]">[% p.name | html %]</option>[% END %]</select>
-	<input type="submit" name="copy_go" value="Kopier">
+	<input type="submit" name="copy_go" value="[% "PLUGIN_TRMRETTIGHETER_COPY_BTN" | string | html %]">
 	[% IF copy_msg %]<div style="margin-top:6px"><b>[% copy_msg | html %]</b></div>[% END %]
 [% END %]
 [% PROCESS settings/footer.html %]
