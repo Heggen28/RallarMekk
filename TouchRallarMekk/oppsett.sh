@@ -96,10 +96,11 @@ fi
 for d in $APPLETS; do
   if ! { rm -rf "$A/$d" && cp -r "$I/pakke/$d" "$A/"; }; then
     echo "FEIL-KOPI $d, legger tilbake sikkerhetskopien"
+    # Free the unpacked package and the partial copy first, so the backup has room if storage is full
+    rm -rf "$I/pakke" "$A/$d"
     for g in $APPLETS; do
       [ ! -d "$K/$g" ] || { rm -rf "$A/$g"; cp -r "$K/$g" "$A/"; }
     done
-    rm -rf "$I/pakke"
     exit 4
   fi
 done
