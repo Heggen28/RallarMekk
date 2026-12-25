@@ -2,6 +2,10 @@ TRMAPP_TITLE
 	EN	RallarMekk Apps
 	NO	RallarMekk Apper
 
+TRMAPP_LANG_CODE
+	EN	EN
+	NO	NO
+
 TRMAPP_VOLUME_WAIT
 	EN	Reading the volume ...
 	NO	Henter volum ...
@@ -350,6 +354,66 @@ TRMAPP_PC_DISCOVER_TITLE
 	EN	Discover
 	NO	Oppdag
 
+TRMAPP_PC_DISC_FEATURED
+	EN	Featured
+	NO	Utvalgte
+
+TRMAPP_PC_DISC_TRENDING
+	EN	Trending
+	NO	Trender
+
+TRMAPP_PC_DISC_POPULAR
+	EN	Popular
+	NO	Populært
+
+TRMAPP_PC_DISC_POPULAR_IN
+	EN	Popular in %s
+	NO	Populært i %s
+
+TRMAPP_PC_DISC_TOP_OF
+	EN	Top %s of %s
+	NO	Topp %s i %s
+
+TRMAPP_PC_DISC_TOP_N
+	EN	Top %s
+	NO	Topp %s
+
+TRMAPP_PC_DISC_BEST_OF
+	EN	Best of %s
+	NO	Det beste fra %s
+
+TRMAPP_PC_DISC_STAFF_PICKS
+	EN	Staff Picks
+	NO	Redaksjonens utvalgte
+
+TRMAPP_PC_DISC_MIGHT_LIKE
+	EN	You Might Like
+	NO	Du vil kanskje like
+
+TRMAPP_PC_DISC_LOVED_BY
+	EN	Loved by listeners of
+	NO	Likt av lyttere på
+
+TRMAPP_PC_DISC_BECAUSE
+	EN	Because you like
+	NO	Fordi du liker
+
+TRMAPP_PC_DISC_NETWORKS
+	EN	Podcast Networks
+	NO	Podkastnettverk
+
+TRMAPP_PC_DISC_NEW_NOTE
+	EN	New & Noteworthy
+	NO	Nytt og verdt å høre
+
+TRMAPP_PC_DISC_FEAT_EPS
+	EN	Featured Episodes
+	NO	Utvalgte episoder
+
+TRMAPP_PC_DISC_MOST_POP_IN
+	EN	Most Popular in %s
+	NO	Mest populært i %s
+
 TRMAPP_PC_CATEGORIES_MENU
 	EN	Categories
 	NO	Kategorier
@@ -457,6 +521,110 @@ TRMAPP_PC_ABOUT_PODCAST
 TRMAPP_PC_NO_DESC
 	EN	No description available.
 	NO	Ingen beskrivelse tilgjengelig.
+
+TRMAPP_PC_SHOW_NOTES
+	EN	Show notes
+	NO	Episodetekst
+
+TRMAPP_PC_NO_SHOW_NOTES
+	EN	No show notes available.
+	NO	Ingen episodetekst tilgjengelig.
+
+TRMAPP_PC_NO_CHAPTERS
+	EN	No chapters in this episode
+	NO	Ingen kapitler i denne episoden
+
+TRMAPP_PC_PLAY_NEXT
+	EN	Play next
+	NO	Spill neste
+
+TRMAPP_PC_PLAY_LAST
+	EN	Add last
+	NO	Legg til sist
+
+TRMAPP_PC_MOVE_UP
+	EN	Move up
+	NO	Flytt opp
+
+TRMAPP_PC_MOVE_DOWN
+	EN	Move down
+	NO	Flytt ned
+
+TRMAPP_PC_MOVE_TOP
+	EN	Move to top
+	NO	Flytt øverst
+
+TRMAPP_PC_REMOVE_UPNEXT
+	EN	Remove from Up Next
+	NO	Fjern fra Up Next
+
+TRMAPP_PC_CLEAR_QUEUE_ROW
+	EN	Clear queue...
+	NO	Tøm kø...
+
+TRMAPP_PC_CLEAR_QUEUE_TITLE
+	EN	Clear queue?
+	NO	Tømme køen?
+
+TRMAPP_PC_CLEAR_QUEUE_MSG
+	EN	Remove all episodes from Up Next?
+	NO	Fjerne alle episoder fra Up Next?
+
+TRMAPP_PC_CLEAR_QUEUE_CONFIRM
+	EN	Clear queue
+	NO	Tøm kø
+
+TRMAPP_PC_QUEUE_UPDATED
+	EN	Up Next updated
+	NO	Up Next oppdatert
+
+TRMAPP_PC_QUEUE_CLEARED
+	EN	Up Next cleared
+	NO	Up Next tømt
+
+TRMAPP_PC_MARK_PLAYED
+	EN	Mark as played
+	NO	Merk som spilt
+
+TRMAPP_PC_MARK_UNPLAYED
+	EN	Mark as unplayed
+	NO	Merk som uspilt
+
+TRMAPP_PC_STAR
+	EN	Star
+	NO	Stjernemerk
+
+TRMAPP_PC_UNSTAR
+	EN	Remove star
+	NO	Fjern stjerne
+
+TRMAPP_PC_ARCHIVE
+	EN	Archive
+	NO	Arkiver
+
+TRMAPP_PC_UNARCHIVE
+	EN	Unarchive
+	NO	Fjern fra arkiv
+
+TRMAPP_PC_UPDATED
+	EN	Updated
+	NO	Oppdatert
+
+TRMAPP_PC_ARCHIVED_TAG
+	EN	[Archived]
+	NO	[Arkivert]
+
+TRMAPP_PC_SHOW_ARCHIVED
+	EN	Show archived
+	NO	Vis arkiverte
+
+TRMAPP_PC_HIDE_ARCHIVED
+	EN	Hide archived
+	NO	Skjul arkiverte
+
+TRMAPP_PC_ARCHIVED_SHORT
+	EN	Archived
+	NO	Arkiverte
 
 TRMAPP_NRK_MY_FAVS
 	EN	My NRK Favourites

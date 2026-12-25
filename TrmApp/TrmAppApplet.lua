@@ -932,6 +932,39 @@ local function _pcCleanText(s, maxLen)
 	return s
 end
 
+local function _pcCleanShowNotes(s)
+	s = tostring(s or "")
+	s = string.gsub(s, "\r\n", "\n")
+	s = string.gsub(s, "<[bB][rR]%s*/?>", "\n")
+	s = string.gsub(s, "</[pP]>", "\n\n")
+	s = string.gsub(s, "</[dD][iI][vV]>", "\n")
+	s = string.gsub(s, "</[lL][iI]>", "\n")
+	s = string.gsub(s, "<[lL][iI][^>]*>", "- ")
+	s = string.gsub(s, "<[^>]+>", "")
+	s = string.gsub(s, "&nbsp;", " ")
+	s = string.gsub(s, "&amp;", "&")
+	s = string.gsub(s, "&lt;", "<")
+	s = string.gsub(s, "&gt;", ">")
+	s = string.gsub(s, "&quot;", "\"")
+	s = string.gsub(s, "&#39;", "'")
+	s = string.gsub(s, "\n%s*\n%s*\n+", "\n\n")
+	s = string.gsub(s, "^%s+", "")
+	s = string.gsub(s, "%s+$", "")
+	return s
+end
+
+local function _pcEpSubtitle(self, ep, baseInfo)
+	local s = tostring(baseInfo or "")
+	if tonumber(ep.archived) == 1 then
+		local tag = _T(self, "TRMAPP_PC_ARCHIVED_TAG")
+		s = (s ~= "") and (s .. " · " .. tag) or tag
+	end
+	if tonumber(ep.starred) == 1 then
+		s = (s ~= "") and ("★ " .. s) or "★"
+	end
+	return s
+end
+
 local function _pcSortLabel(self, sortKey)
 	if sortKey == "oldest" then return _T(self, "TRMAPP_PC_SORT_OLDEST") end
 	if sortKey == "shortest" then return _T(self, "TRMAPP_PC_SORT_SHORTEST") end
@@ -952,6 +985,7 @@ end
 function openPocketApp(self, accOverride)
 	self._pcCanExplore = false
 	self._pcCanDiscover = false
+	self._pcCanDel2 = false
 	self._pcLocked = _pcLocalKidsMode()
 
 	local w = Window("text_list", "Pocket Casts")
@@ -989,11 +1023,13 @@ function openPocketApp(self, accOverride)
 
 	local canSearch = false
 	local canDiscover = false
+	local canDel2 = false
 	local appPocket = 1
 	local rightsLock = false
 	local boardLock = false
+	local boardOk = false
 	local pocketAcc = ""
-	local pending = 4
+	local pending = 5
 
 	local function finishGate()
 		pending = pending - 1
@@ -1007,10 +1043,11 @@ function openPocketApp(self, accOverride)
 		self._pcLocked = locked
 		self._pcCanExplore = canExplore
 		self._pcCanDiscover = canDiscover and canExplore
+		self._pcCanDel2 = canDel2 and allowed and (hasAcc or not boardOk)
 
 		if not allowed then
 			menu:setItems({ { text = _T(self, "TRMAPP_PC_UNAVAILABLE") .. "\n" .. _T(self, "TRMAPP_PC_UNAVAILABLE_HINT") } })
-		elseif not hasAcc then
+		elseif boardOk and not hasAcc then
 			menu:setItems({ { text = _T(self, "TRMAPP_PC_NO_ACCOUNT") .. "\n" .. _T(self, "TRMAPP_PC_NO_ACCOUNT_HINT") } })
 		elseif canExplore then
 			local items = {}
@@ -1034,6 +1071,11 @@ function openPocketApp(self, accOverride)
 		finishGate()
 	end, false)
 
+	self:_rpc({ "can", "trm", "pc_ep_state", "?" }, function(d)
+		canDel2 = (d and tonumber(d._can) == 1) or false
+		finishGate()
+	end, false)
+
 	self:_rpc({ "trm", "rights" }, function(d)
 		if d then
 			if d.app_pocketcasts ~= nil then appPocket = tonumber(d.app_pocketcasts) or 1 end
@@ -1046,8 +1088,9 @@ function openPocketApp(self, accOverride)
 	local pid = p and p:getId() or ""
 	local boardCmd = { "trm", "board" }
 	if pid ~= "" then table.insert(boardCmd, "mac:" .. pid) end
-	self:_rpc(boardCmd, function(d)
-		if d then
+	self:_rpc(boardCmd, function(d, err)
+		if not err and type(d) == "table" and d.pocket_acc ~= nil then
+			boardOk = true
 			pocketAcc = tostring(d.pocket_acc or "")
 			if tonumber(d.lock_menu) == 1 then boardLock = true end
 		end
@@ -1113,45 +1156,169 @@ function _openPocketSearchResults(self, q, accOverride)
 			menu:setItems({ { text = _T(self, "TRMAPP_SEARCH_FAILED") .. "\n" .. tostring(err or "") } })
 			return
 		end
-		local items = {}
-		for _, p in ipairs(d.podcasts_loop or {}) do
-			local sub = _T(self, "TRMAPP_PC_TAG_PODCAST")
-			local author = tostring(p.author or "")
-			if author ~= "" then sub = sub .. " · " .. author end
-			if tonumber(p.subscribed) == 1 then sub = sub .. " · " .. _T(self, "TRMAPP_PC_SUBSCRIBED") end
-			table.insert(items, {
-				text = tostring(p.title or _T(self, "TRMAPP_PODCAST")) .. "\n" .. sub,
-				sound = "WINDOWSHOW",
-				callback = function()
-					self:_openPocketPodcast(p.uuid, p.title, accOverride)
-					return EVENT_CONSUME
-				end,
-			})
-		end
-		for _, ep in ipairs(d.episodes_loop or {}) do
-			local dur = tonumber(ep.duration) or 0
-			local info = tostring(ep.podcast_title or "")
-			if dur > 0 then
-				info = (info ~= "" and (info .. " · ") or "") .. math.floor(dur / 60) .. " min"
+		local pods = d.podcasts_loop or {}
+		local eps = d.episodes_loop or {}
+		local function rebuildSearch()
+			local items = {}
+			for _, p in ipairs(pods) do
+				local sub = _T(self, "TRMAPP_PC_TAG_PODCAST")
+				local author = tostring(p.author or "")
+				if author ~= "" then sub = sub .. " · " .. author end
+				if tonumber(p.subscribed) == 1 then sub = sub .. " · " .. _T(self, "TRMAPP_PC_SUBSCRIBED") end
+				table.insert(items, {
+					text = tostring(p.title or _T(self, "TRMAPP_PODCAST")) .. "\n" .. sub,
+					sound = "WINDOWSHOW",
+					callback = function()
+						self:_openPocketPodcast(p.uuid, p.title, accOverride)
+						return EVENT_CONSUME
+					end,
+				})
 			end
-			table.insert(items, {
-				text = tostring(ep.title or "Episode") .. "\n" .. info,
-				sound = "WINDOWSHOW",
-				callback = function()
-					self:_playPocketEp(ep, accOverride)
-					return EVENT_CONSUME
-				end,
-				cmCallback = function()
-					self:_openPocketEpActions(ep, accOverride)
-					return EVENT_CONSUME
-				end,
-			})
+			for _, ep in ipairs(eps) do
+				local dur = tonumber(ep.duration) or 0
+				local info = tostring(ep.podcast_title or "")
+				if dur > 0 then
+					info = (info ~= "" and (info .. " · ") or "") .. math.floor(dur / 60) .. " min"
+				end
+				table.insert(items, {
+					text = tostring(ep.title or "Episode") .. "\n" .. _pcEpSubtitle(self, ep, info),
+					sound = "WINDOWSHOW",
+					callback = function()
+						self:_playPocketEp(ep, accOverride)
+						return EVENT_CONSUME
+					end,
+					cmCallback = function()
+						self:_openPocketEpActions(ep, accOverride, { fromTab = "search", onChanged = rebuildSearch })
+						return EVENT_CONSUME
+					end,
+				})
+			end
+			if #items == 0 then
+				table.insert(items, { text = _T(self, "TRMAPP_SEARCH_NO_HITS", tostring(q)) .. "\n" .. _T(self, "TRMAPP_SEARCH_TRY_ANOTHER") })
+			end
+			menu:setItems(items)
 		end
-		if #items == 0 then
-			table.insert(items, { text = _T(self, "TRMAPP_SEARCH_NO_HITS", tostring(q)) .. "\n" .. _T(self, "TRMAPP_SEARCH_TRY_ANOTHER") })
-		end
-		menu:setItems(items)
+		rebuildSearch()
 	end, true)
+end
+
+local PC_DISC = {
+	head = {
+		["featured"]              = "TRMAPP_PC_DISC_FEATURED",
+		["trending"]              = "TRMAPP_PC_DISC_TRENDING",
+		["popular"]               = "TRMAPP_PC_DISC_POPULAR",
+		["staff picks"]           = "TRMAPP_PC_DISC_STAFF_PICKS",
+		["you might like"]        = "TRMAPP_PC_DISC_MIGHT_LIKE",
+		["loved by listeners of"] = "TRMAPP_PC_DISC_LOVED_BY",
+		["because you like"]      = "TRMAPP_PC_DISC_BECAUSE",
+		["browse by category"]    = "TRMAPP_PC_CATEGORIES_MENU",
+		["categories"]            = "TRMAPP_PC_CATEGORIES_MENU",
+		["networks"]              = "TRMAPP_PC_DISC_NETWORKS",
+		["podcast networks"]      = "TRMAPP_PC_DISC_NETWORKS",
+		["new & noteworthy"]      = "TRMAPP_PC_DISC_NEW_NOTE",
+		["featured episodes"]     = "TRMAPP_PC_DISC_FEAT_EPS",
+		["fresh episodes"]        = "TRMAPP_PC_DISC_FEAT_EPS",
+	},
+	cat = {
+		["arts"]                    = "Kunst",
+		["business"]                = "Næringsliv",
+		["comedy"]                  = "Humor",
+		["education"]               = "Utdanning",
+		["leisure"]                 = "Fritid",
+		["government"]              = "Myndigheter",
+		["health & fitness"]        = "Helse og trening",
+		["health"]                  = "Helse og trening",
+		["kids & family"]           = "Barn og familie",
+		["family"]                  = "Barn og familie",
+		["music"]                   = "Musikk",
+		["news"]                    = "Nyheter",
+		["religion & spirituality"] = "Religion og livssyn",
+		["spirituality"]            = "Religion og livssyn",
+		["science"]                 = "Vitenskap",
+		["society & culture"]       = "Samfunn og kultur",
+		["culture"]                 = "Samfunn og kultur",
+		["sports"]                  = "Sport",
+		["technology"]              = "Teknologi",
+		["tv & film"]               = "TV og film",
+		["fiction"]                 = "Fiksjon",
+		["history"]                 = "Historie",
+		["true crime"]              = "Krim",
+	},
+	reg = {
+		at = "Østerrike", au = "Australia", be = "Belgia", br = "Brasil",
+		ca = "Canada", ch = "Sveits", cn = "Kina", cz = "Tsjekkia",
+		de = "Tyskland", dk = "Danmark", es = "Spania", fi = "Finland",
+		fr = "Frankrike", gb = "Storbritannia", global = "Hele verden", hk = "Hongkong",
+		ie = "Irland", il = "Israel", ["in"] = "India", it = "Italia",
+		jp = "Japan", kr = "Sør-Korea", mx = "Mexico", nl = "Nederland",
+		no = "Norge", nz = "New Zealand", ph = "Filippinene", pl = "Polen",
+		pt = "Portugal", ru = "Russland", sa = "Saudi-Arabia", se = "Sverige",
+		sg = "Singapore", tr = "Tyrkia", tw = "Taiwan", ua = "Ukraina",
+		us = "USA", za = "Sør-Afrika",
+	},
+	regName = {
+		["austria"] = "Østerrike", ["australia"] = "Australia", ["belgium"] = "Belgia",
+		["brazil"] = "Brasil", ["canada"] = "Canada", ["switzerland"] = "Sveits",
+		["china"] = "Kina", ["czechia"] = "Tsjekkia", ["czech republic"] = "Tsjekkia",
+		["germany"] = "Tyskland", ["denmark"] = "Danmark", ["spain"] = "Spania",
+		["finland"] = "Finland", ["france"] = "Frankrike", ["united kingdom"] = "Storbritannia",
+		["uk"] = "Storbritannia", ["worldwide"] = "Hele verden", ["hong kong"] = "Hongkong",
+		["ireland"] = "Irland", ["israel"] = "Israel", ["india"] = "India",
+		["italy"] = "Italia", ["japan"] = "Japan", ["south korea"] = "Sør-Korea",
+		["mexico"] = "Mexico", ["netherlands"] = "Nederland", ["norway"] = "Norge",
+		["new zealand"] = "New Zealand", ["philippines"] = "Filippinene", ["poland"] = "Polen",
+		["portugal"] = "Portugal", ["russia"] = "Russland", ["saudi arabia"] = "Saudi-Arabia",
+		["sweden"] = "Sverige", ["singapore"] = "Singapore", ["turkey"] = "Tyrkia",
+		["türkiye"] = "Tyrkia", ["taiwan"] = "Taiwan", ["ukraine"] = "Ukraina",
+		["united states"] = "USA", ["usa"] = "USA", ["south africa"] = "Sør-Afrika",
+	},
+}
+
+function _pcLocalizeRegion(self, code, name)
+	local raw = tostring(name or code or "")
+	if _T(self, "TRMAPP_LANG_CODE") ~= "NO" then return raw end
+	if code and code ~= "" then
+		local byCode = PC_DISC.reg[string.lower(tostring(code))]
+		if byCode then return byCode end
+	end
+	local ln = string.lower((tostring(name or "")):gsub("^%s+", ""):gsub("%s+$", ""))
+	return PC_DISC.regName[ln] or PC_DISC.reg[ln] or raw
+end
+
+function _pcLocalizeCategory(self, name)
+	local raw = tostring(name or "")
+	if _T(self, "TRMAPP_LANG_CODE") ~= "NO" then return raw end
+	local lc = string.lower(raw:gsub("^%s+", ""):gsub("%s+$", ""))
+	return PC_DISC.cat[lc] or raw
+end
+
+function _pcLocalizeDiscoverTitle(self, title)
+	local raw = tostring(title or "")
+	if _T(self, "TRMAPP_LANG_CODE") ~= "NO" or raw == "" then return raw end
+	local t = raw:gsub("^%s+", ""):gsub("%s+$", "")
+	local lc = string.lower(t)
+	local key = PC_DISC.head[lc]
+	if key then return _T(self, key) end
+	if PC_DISC.cat[lc] then return PC_DISC.cat[lc] end
+	if lc:sub(1, 16) == "most popular in " then
+		return _T(self, "TRMAPP_PC_DISC_MOST_POP_IN", self:_pcLocalizeCategory(t:sub(17)))
+	end
+	if lc:sub(1, 11) == "popular in " then
+		return _T(self, "TRMAPP_PC_DISC_POPULAR_IN", self:_pcLocalizeRegion("", t:sub(12)))
+	end
+	local n, yr = lc:match("^top (%d+) of (%d%d%d%d)$")
+	if n and yr then return _T(self, "TRMAPP_PC_DISC_TOP_OF", n, yr) end
+	local topN = lc:match("^top (%d+)$")
+	if topN then return _T(self, "TRMAPP_PC_DISC_TOP_N", topN) end
+	local bestYr = lc:match("^best of (%d%d%d%d)$")
+	if bestYr then return _T(self, "TRMAPP_PC_DISC_BEST_OF", bestYr) end
+	if lc:sub(1, 22) == "loved by listeners of " then
+		return _T(self, "TRMAPP_PC_DISC_LOVED_BY") .. " " .. t:sub(23)
+	end
+	if lc:sub(1, 17) == "because you like " then
+		return _T(self, "TRMAPP_PC_DISC_BECAUSE") .. " " .. t:sub(18)
+	end
+	return raw
 end
 
 function _openPocketDiscover(self, accOverride)
@@ -1162,7 +1329,7 @@ function _openPocketDiscover(self, accOverride)
 
 	local function loadDiscover(regionCode, saveRegion)
 		menu:setItems({ { text = _T(self, "TRMAPP_PC_LOADING") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") } })
-		local cmd = { "trm", "pc_discover" }
+		local cmd = { "trm", "pc_discover", "lang:" .. _T(self, "TRMAPP_LANG_CODE") }
 		if regionCode and regionCode ~= "" then table.insert(cmd, "region:" .. regionCode) end
 		if saveRegion then table.insert(cmd, "save_region:1") end
 		if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
@@ -1173,15 +1340,16 @@ function _openPocketDiscover(self, accOverride)
 				return
 			end
 			local curRegion = tostring(d.region or "")
-			local regionName = tostring(d.region_name or curRegion)
+			local regionName = self:_pcLocalizeRegion(curRegion, d.region_name or curRegion)
 			local items = {}
 			for _, sec in ipairs(d.sections_loop or {}) do
 				if sec.source_id and sec.source_id ~= "" then
+					local secTitle = self:_pcLocalizeDiscoverTitle(sec.title or sec.id or "")
 					table.insert(items, {
-						text = tostring(sec.title or sec.id or ""),
+						text = secTitle,
 						sound = "WINDOWSHOW",
 						callback = function()
-							self:_openPocketDiscoverList(sec.source_id, sec.title, accOverride, curRegion)
+							self:_openPocketDiscoverList(sec.source_id, secTitle, accOverride, curRegion)
 							return EVENT_CONSUME
 						end,
 					})
@@ -1227,11 +1395,12 @@ function _openPocketDiscoverCategories(self, cats, accOverride, region)
 	local items = {}
 	for _, c in ipairs(cats or {}) do
 		if c.source_id and c.source_id ~= "" then
+			local catName = self:_pcLocalizeCategory(c.name or "")
 			table.insert(items, {
-				text = tostring(c.name or ""),
+				text = catName,
 				sound = "WINDOWSHOW",
 				callback = function()
-					self:_openPocketDiscoverList(c.source_id, c.name, accOverride, region)
+					self:_openPocketDiscoverList(c.source_id, catName, accOverride, region)
 					return EVENT_CONSUME
 				end,
 			})
@@ -1247,7 +1416,7 @@ function _openPocketRegionPicker(self, regions, curRegion, onPick)
 	local items = {}
 	for _, r in ipairs(regions or {}) do
 		local code = tostring(r.code or "")
-		local name = tostring(r.name or code)
+		local name = self:_pcLocalizeRegion(code, r.name or code)
 		local prefix = (code == curRegion) and "* " or ""
 		table.insert(items, {
 			text = prefix .. name,
@@ -1265,7 +1434,7 @@ function _openPocketRegionPicker(self, regions, curRegion, onPick)
 end
 
 function _openPocketDiscoverList(self, sourceId, title, accOverride, region)
-	local w = Window("play_list", tostring(title or _T(self, "TRMAPP_PC_DISCOVER_TITLE")))
+	local w = Window("play_list", self:_pcLocalizeDiscoverTitle(title or _T(self, "TRMAPP_PC_DISCOVER_TITLE")))
 	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_PC_LOADING") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
@@ -1287,14 +1456,14 @@ function _openPocketDiscoverList(self, sourceId, title, accOverride, region)
 					info = (info ~= "" and (info .. " · ") or "") .. math.floor(dur / 60) .. " min"
 				end
 				table.insert(items, {
-					text = tostring(it.title or "Episode") .. "\n" .. info,
+					text = tostring(it.title or "Episode") .. "\n" .. _pcEpSubtitle(self, it, info),
 					sound = "WINDOWSHOW",
 					callback = function()
 						self:_playPocketEp(it, accOverride)
 						return EVENT_CONSUME
 					end,
 					cmCallback = function()
-						self:_openPocketEpActions(it, accOverride)
+						self:_openPocketEpActions(it, accOverride, { fromTab = "discover", onChanged = rebuildMenu })
 						return EVENT_CONSUME
 					end,
 				})
@@ -1335,6 +1504,7 @@ function _openPocketDiscoverList(self, sourceId, title, accOverride, region)
 			"source_id:" .. tostring(sourceId),
 			"offset:" .. tostring(offset),
 			"limit:" .. tostring(PC_BATCH),
+			"lang:" .. _T(self, "TRMAPP_LANG_CODE"),
 		}
 		if region and region ~= "" then table.insert(cmd, "region:" .. region) end
 		if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
@@ -1350,7 +1520,7 @@ function _openPocketDiscoverList(self, sourceId, title, accOverride, region)
 				return
 			end
 			if offset == 0 and d.title and d.title ~= "" then
-				w:setTitle(tostring(d.title))
+				w:setTitle(self:_pcLocalizeDiscoverTitle(d.title))
 			end
 			for _, it in ipairs(d.items_loop or {}) do
 				table.insert(loaded, it)
@@ -1377,6 +1547,14 @@ function _openPocketTab(self, tab, title, accOverride)
 
 	local loadPage
 
+	local function reloadTab()
+		loaded = {}
+		total = 0
+		hasMore = false
+		menu:setItems({ { text = _T(self, "TRMAPP_PC_LOADING") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") } })
+		loadPage(0)
+	end
+
 	local function rebuildMenu()
 		local items = {}
 		if tab == "subs" then
@@ -1401,14 +1579,14 @@ function _openPocketTab(self, tab, title, accOverride)
 					info = info .. " · " .. math.floor(dur / 60) .. " min"
 				end
 				table.insert(items, {
-					text = tostring(ep.title or "Episode") .. "\n" .. info,
+					text = tostring(ep.title or "Episode") .. "\n" .. _pcEpSubtitle(self, ep, info),
 					sound = "WINDOWSHOW",
 					callback = function()
 						self:_playPocketEp(ep, accOverride)
 						return EVENT_CONSUME
 					end,
 					cmCallback = function()
-						self:_openPocketEpActions(ep, accOverride)
+						self:_openPocketEpActions(ep, accOverride, { fromTab = tab, onChanged = reloadTab })
 						return EVENT_CONSUME
 					end,
 				})
@@ -1416,15 +1594,27 @@ function _openPocketTab(self, tab, title, accOverride)
 		end
 		if #items == 0 then
 			table.insert(items, { text = _T(self, "TRMAPP_PC_EMPTY_TITLE") .. "\n" .. _T(self, "TRMAPP_PC_EMPTY_HINT") })
-		elseif hasMore then
-			table.insert(items, {
-				text = _pcLoadMoreLabel(self, #loaded, total),
-				sound = "WINDOWSHOW",
-				callback = function()
-					if not loading then loadPage(#loaded) end
-					return EVENT_CONSUME
-				end,
-			})
+		else
+			if hasMore then
+				table.insert(items, {
+					text = _pcLoadMoreLabel(self, #loaded, total),
+					sound = "WINDOWSHOW",
+					callback = function()
+						if not loading then loadPage(#loaded) end
+						return EVENT_CONSUME
+					end,
+				})
+			end
+			if tab == "up_next" and self._pcCanDel2 and (not self._pcLocked) then
+				table.insert(items, {
+					text = _T(self, "TRMAPP_PC_CLEAR_QUEUE_ROW"),
+					sound = "WINDOWSHOW",
+					callback = function()
+						self:_confirmPocketClearUpNext(accOverride, reloadTab)
+						return EVENT_CONSUME
+					end,
+				})
+			end
 		end
 		menu:setItems(items)
 	end
@@ -1469,6 +1659,7 @@ function _openPocketPodcast(self, uuid, title, accOverride, opts)
 
 	local curSort = (opts and opts.sort) or "newest"
 	local curQ = (opts and opts.q) or ""
+	local curArchived = (opts and opts.include_archived) and true or false
 	local loadedEps = {}
 	local podInfo = {
 		uuid = tostring(uuid or ""),
@@ -1485,38 +1676,46 @@ function _openPocketPodcast(self, uuid, title, accOverride, opts)
 
 	local loadPage
 
+	local function reloadPod()
+		loadedEps = {}
+		totalEps = 0
+		hasMore = false
+		menu:setItems({ { text = _T(self, "TRMAPP_LOADING_EPISODES") .. "\n" .. podInfo.title } })
+		loadPage(0)
+	end
+
 	local function rebuildMenu()
 		local items = {}
-		if hasMeta and (not self._pcLocked) and self._pcCanExplore then
-			local subStatus = podInfo.subscribed and _T(self, "TRMAPP_PC_SUBSCRIBED") or _T(self, "TRMAPP_PC_FOLLOW")
-			if podInfo.author ~= "" then
-				subStatus = subStatus .. " · " .. podInfo.author
+		if hasMeta and (not self._pcLocked) and (self._pcCanExplore or self._pcCanDel2) then
+			if self._pcCanExplore then
+				local subStatus = podInfo.subscribed and _T(self, "TRMAPP_PC_SUBSCRIBED") or _T(self, "TRMAPP_PC_FOLLOW")
+				if podInfo.author ~= "" then
+					subStatus = subStatus .. " · " .. podInfo.author
+				end
+				table.insert(items, {
+					text = _T(self, "TRMAPP_PC_ABOUT_FOLLOW") .. "\n" .. subStatus,
+					sound = "WINDOWSHOW",
+					callback = function()
+						self:_openPocketPodcastInfo(podInfo, accOverride, function(newSub)
+							podInfo.subscribed = newSub
+							rebuildMenu()
+						end)
+						return EVENT_CONSUME
+					end,
+				})
 			end
-			table.insert(items, {
-				text = _T(self, "TRMAPP_PC_ABOUT_FOLLOW") .. "\n" .. subStatus,
-				sound = "WINDOWSHOW",
-				callback = function()
-					self:_openPocketPodcastInfo(podInfo, accOverride, function(newSub)
-						podInfo.subscribed = newSub
-						rebuildMenu()
-					end)
-					return EVENT_CONSUME
-				end,
-			})
 			local sortSub = _pcSortLabel(self, curSort)
 			if curQ ~= "" then sortSub = sortSub .. " · " .. curQ end
+			if curArchived then sortSub = sortSub .. " · " .. _T(self, "TRMAPP_PC_ARCHIVED_SHORT") end
 			table.insert(items, {
 				text = _T(self, "TRMAPP_PC_SORT_SEARCH") .. "\n" .. sortSub,
 				sound = "WINDOWSHOW",
 				callback = function()
-					self:_openPocketSortSearchMenu(curSort, curQ, function(newSort, newQ)
+					self:_openPocketSortSearchMenu(curSort, curQ, curArchived, function(newSort, newQ, newArchived)
 						curSort = newSort
 						curQ = newQ
-						loadedEps = {}
-						totalEps = 0
-						hasMore = false
-						menu:setItems({ { text = _T(self, "TRMAPP_LOADING_EPISODES") .. "\n" .. podInfo.title } })
-						loadPage(0)
+						curArchived = newArchived and true or false
+						reloadPod()
 					end)
 					return EVENT_CONSUME
 				end,
@@ -1528,17 +1727,22 @@ function _openPocketPodcast(self, uuid, title, accOverride, opts)
 			local dur = tonumber(ep.duration) or 0
 			local sub = pos > 15 and _T(self, "TRMAPP_RESUME_OF", _fmtHMS(pos), _fmtHMS(dur)) or (_T(self, "TRMAPP_DURATION") .. " " .. _fmtHMS(dur))
 			table.insert(items, {
-				text = tostring(ep.title or "Episode") .. "\n" .. sub,
+				text = tostring(ep.title or "Episode") .. "\n" .. _pcEpSubtitle(self, ep, sub),
 				sound = "WINDOWSHOW",
 				callback = function()
 					self:_playPocketEp(ep, accOverride)
 					return EVENT_CONSUME
 				end,
 				cmCallback = function()
-					self:_openPocketEpActions(ep, accOverride, hasMeta and podInfo or nil, function(newSub)
-						podInfo.subscribed = newSub
-						rebuildMenu()
-					end)
+					self:_openPocketEpActions(ep, accOverride, {
+						podUuid = podInfo.uuid,
+						podInfo = hasMeta and podInfo or nil,
+						onSubChanged = function(newSub)
+							podInfo.subscribed = newSub
+							rebuildMenu()
+						end,
+						onChanged = reloadPod,
+					})
 					return EVENT_CONSUME
 				end,
 			})
@@ -1575,6 +1779,7 @@ function _openPocketPodcast(self, uuid, title, accOverride, opts)
 			"sort:" .. tostring(curSort),
 		}
 		if curQ ~= "" then table.insert(cmd, "q:" .. curQ) end
+		if curArchived then table.insert(cmd, "include_archived:1") end
 		if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
 
 		self:_rpc(cmd, function(d, err)
@@ -1709,7 +1914,7 @@ function _confirmPocketUnsubscribe(self, podInfo, accOverride, onDone)
 	self:tieAndShowWindow(w)
 end
 
-function _openPocketSortSearchMenu(self, curSort, curQ, onApply)
+function _openPocketSortSearchMenu(self, curSort, curQ, curArchived, onApply)
 	local w = Window("text_list", _T(self, "TRMAPP_PC_SORT_SEARCH"))
 	local items = {
 		{
@@ -1721,7 +1926,7 @@ function _openPocketSortSearchMenu(self, curSort, curQ, onApply)
 				local v = Textinput.textValue(curQ or "", 0, 60)
 				local ti = Textinput("textinput", v, function(_, val)
 					kw:hide()
-					if onApply then onApply(curSort, tostring(val or "")) end
+					if onApply then onApply(curSort, tostring(val or ""), curArchived) end
 					return true
 				end)
 				local kb = Keyboard("keyboard", "qwerty", ti)
@@ -1741,7 +1946,18 @@ function _openPocketSortSearchMenu(self, curSort, curQ, onApply)
 			sound = "WINDOWSHOW",
 			callback = function()
 				w:hide()
-				if onApply then onApply(curSort, "") end
+				if onApply then onApply(curSort, "", curArchived) end
+				return EVENT_CONSUME
+			end,
+		})
+	end
+	if self._pcCanDel2 then
+		table.insert(items, {
+			text = curArchived and _T(self, "TRMAPP_PC_HIDE_ARCHIVED") or _T(self, "TRMAPP_PC_SHOW_ARCHIVED"),
+			sound = "WINDOWSHOW",
+			callback = function()
+				w:hide()
+				if onApply then onApply(curSort, curQ, not curArchived) end
 				return EVENT_CONSUME
 			end,
 		})
@@ -1760,7 +1976,7 @@ function _openPocketSortSearchMenu(self, curSort, curQ, onApply)
 			sound = "WINDOWSHOW",
 			callback = function()
 				w:hide()
-				if onApply then onApply(s.key, curQ) end
+				if onApply then onApply(s.key, curQ, curArchived) end
 				return EVENT_CONSUME
 			end,
 		})
@@ -1770,7 +1986,112 @@ function _openPocketSortSearchMenu(self, curSort, curQ, onApply)
 	self:tieAndShowWindow(w)
 end
 
-function _openPocketEpActions(self, ep, accOverride, podInfo, onSubChanged)
+function _confirmPocketClearUpNext(self, accOverride, onDone)
+	local w = Window("text_list", _T(self, "TRMAPP_PC_CLEAR_QUEUE_TITLE"))
+	local menu = SimpleMenu("menu", {
+		{
+			text = _T(self, "TRMAPP_PC_CLEAR_QUEUE_CONFIRM"),
+			sound = "WINDOWSHOW",
+			callback = function()
+				local cmd = { "trm", "pc_upnext", "op:clear", "confirm:1" }
+				if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
+				self:_rpc(cmd, function(d, err)
+					w:hide()
+					if err or not d or tonumber(d.ok) ~= 1 then
+						self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err or "")))
+						return
+					end
+					self:_toast(_T(self, "TRMAPP_PC_QUEUE_CLEARED"))
+					if onDone then onDone() end
+				end, true)
+				return EVENT_CONSUME
+			end,
+		},
+		{
+			text = _T(self, "TRMAPP_BTN_CANCEL"),
+			sound = "WINDOWHIDE",
+			callback = function()
+				w:hide()
+				return EVENT_CONSUME
+			end,
+		},
+	})
+	menu:setHeaderWidget(Textarea("help_text", _T(self, "TRMAPP_PC_CLEAR_QUEUE_MSG")))
+	w:addWidget(menu)
+	self:tieAndShowWindow(w)
+end
+
+function _openPocketShowNotes(self, ep, accOverride)
+	local w = Window("text_list", tostring(ep.title or _T(self, "TRMAPP_PC_SHOW_NOTES")))
+	local ta = Textarea("text", _T(self, "TRMAPP_PC_LOADING"))
+	w:addWidget(ta)
+	self:tieAndShowWindow(w)
+
+	local cmd = {
+		"trm", "pc_episode_info",
+		"uuid:" .. tostring(ep.uuid or ""),
+		"podcast:" .. tostring(ep.podcast_uuid or ""),
+	}
+	if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
+	self:_rpc(cmd, function(d, err)
+		if err or not d then
+			ta:setValue(_T(self, "TRMAPP_ERR_PREFIX", tostring(err or "")))
+			return
+		end
+		local txt = _pcCleanShowNotes(d.show_notes)
+		if txt == "" then txt = _T(self, "TRMAPP_PC_NO_SHOW_NOTES") end
+		ta:setValue(txt)
+	end, true)
+end
+
+function _openPocketEpChapters(self, ep, accOverride)
+	local w = Window("text_list", _T(self, "TRMAPP_BTN_CHAPTERS"))
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_PC_LOADING") } })
+	w:addWidget(menu)
+	self:tieAndShowWindow(w)
+
+	local cmd = {
+		"trm", "pc_episode_info",
+		"uuid:" .. tostring(ep.uuid or ""),
+		"podcast:" .. tostring(ep.podcast_uuid or ""),
+	}
+	if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
+	self:_rpc(cmd, function(d, err)
+		if err or not d then
+			menu:setItems({ { text = _T(self, "TRMAPP_ERR_PREFIX", tostring(err or "")) } })
+			return
+		end
+		local items = {}
+		for i, ch in ipairs(d.chapters_loop or {}) do
+			local st = math.max(0, math.floor(tonumber(ch.start) or 0))
+			local chTitle = tostring(ch.title or "")
+			if chTitle == "" then chTitle = _T(self, "TRMAPP_CHAPTER_NUM", i) end
+			table.insert(items, {
+				text = _fmtHMS(st) .. " " .. chTitle,
+				sound = "WINDOWSHOW",
+				callback = function()
+					w:hide()
+					if self.sess.active and self.sess.source == "pocket" and self._pcLastPlayedUuid == tostring(ep.uuid or "") then
+						self:_rpc({ "trm", "seek", "pos:" .. tostring(st) }, function()
+							self:_toast(_T(self, "TRMAPP_TOAST_JUMPED_TO", _fmtHMS(st)))
+							self:openNowPlaying()
+						end, true)
+					else
+						self:_playPocketEp(ep, accOverride, st)
+					end
+					return EVENT_CONSUME
+				end,
+			})
+		end
+		if #items == 0 then
+			table.insert(items, { text = _T(self, "TRMAPP_PC_NO_CHAPTERS") })
+		end
+		menu:setItems(items)
+	end, true)
+end
+
+function _openPocketEpActions(self, ep, accOverride, ctx)
+	ctx = ctx or {}
 	local w = Window("text_list", _T(self, "TRMAPP_PC_EP_ACTIONS"))
 	local items = {
 		{
@@ -1783,17 +2104,143 @@ function _openPocketEpActions(self, ep, accOverride, podInfo, onSubChanged)
 			end,
 		},
 	}
-	if podInfo then
+
+	if self._pcCanDel2 then
+		table.insert(items, {
+			text = _T(self, "TRMAPP_PC_SHOW_NOTES"),
+			sound = "WINDOWSHOW",
+			callback = function()
+				w:hide()
+				self:_openPocketShowNotes(ep, accOverride)
+				return EVENT_CONSUME
+			end,
+		})
+		table.insert(items, {
+			text = _T(self, "TRMAPP_BTN_CHAPTERS"),
+			sound = "WINDOWSHOW",
+			callback = function()
+				w:hide()
+				self:_openPocketEpChapters(ep, accOverride)
+				return EVENT_CONSUME
+			end,
+		})
+	end
+
+	if self._pcCanDel2 and (not self._pcLocked) then
+		local function runUpNext(op, extra)
+			local cmd = { "trm", "pc_upnext", "op:" .. op, "uuid:" .. tostring(ep.uuid or "") }
+			if extra then
+				for _, kv in ipairs(extra) do table.insert(cmd, kv) end
+			end
+			if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
+			self:_rpc(cmd, function(d, err)
+				w:hide()
+				if err or not d or tonumber(d.ok) ~= 1 then
+					self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err or "")))
+					return
+				end
+				self:_toast(_T(self, "TRMAPP_PC_QUEUE_UPDATED"))
+				if ctx.onChanged then ctx.onChanged() end
+			end, true)
+		end
+
+		local function runEpState(field, val)
+			local cmd = {
+				"trm", "pc_ep_state",
+				"uuid:" .. tostring(ep.uuid or ""),
+				"podcast:" .. tostring(ep.podcast_uuid or ""),
+				field .. ":" .. tostring(val),
+			}
+			local dur = tonumber(ep.duration) or 0
+			if dur > 0 then table.insert(cmd, "duration:" .. tostring(math.floor(dur))) end
+			if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
+			self:_rpc(cmd, function(d, err)
+				w:hide()
+				if err or not d or tonumber(d.ok) ~= 1 then
+					self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err or "")))
+					return
+				end
+				if d.status ~= nil then ep.status = tonumber(d.status) or ep.status
+				elseif field == "played" then ep.status = (val == 1) and 3 or 1 end
+				if d.starred ~= nil then ep.starred = tonumber(d.starred) or 0
+				elseif field == "starred" then ep.starred = val end
+				if d.archived ~= nil then ep.archived = tonumber(d.archived) or 0
+				elseif field == "archived" then ep.archived = val end
+				self:_toast(_T(self, "TRMAPP_PC_UPDATED"))
+				if ctx.onChanged then ctx.onChanged() end
+			end, true)
+		end
+
+		if ctx.fromTab == "up_next" then
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_MOVE_UP"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("move", { "dir:up" }); return EVENT_CONSUME end,
+			})
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_MOVE_DOWN"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("move", { "dir:down" }); return EVENT_CONSUME end,
+			})
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_MOVE_TOP"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("move", { "dir:top" }); return EVENT_CONSUME end,
+			})
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_REMOVE_UPNEXT"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("remove"); return EVENT_CONSUME end,
+			})
+		else
+			local addExtra = {}
+			if ep.podcast_uuid and ep.podcast_uuid ~= "" then table.insert(addExtra, "podcast:" .. tostring(ep.podcast_uuid)) end
+			if ep.title and ep.title ~= "" then table.insert(addExtra, "title:" .. tostring(ep.title)) end
+			if ep.url and ep.url ~= "" then table.insert(addExtra, "url:" .. tostring(ep.url)) end
+			if ep.published and ep.published ~= "" then table.insert(addExtra, "published:" .. tostring(ep.published)) end
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_PLAY_NEXT"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("play_next", addExtra); return EVENT_CONSUME end,
+			})
+			table.insert(items, {
+				text = _T(self, "TRMAPP_PC_PLAY_LAST"),
+				sound = "WINDOWSHOW",
+				callback = function() runUpNext("play_last", addExtra); return EVENT_CONSUME end,
+			})
+		end
+
+		local isPlayed = (tonumber(ep.status) == 3)
+		table.insert(items, {
+			text = isPlayed and _T(self, "TRMAPP_PC_MARK_UNPLAYED") or _T(self, "TRMAPP_PC_MARK_PLAYED"),
+			sound = "WINDOWSHOW",
+			callback = function() runEpState("played", isPlayed and 0 or 1); return EVENT_CONSUME end,
+		})
+		local isStarred = (tonumber(ep.starred) == 1)
+		table.insert(items, {
+			text = isStarred and _T(self, "TRMAPP_PC_UNSTAR") or _T(self, "TRMAPP_PC_STAR"),
+			sound = "WINDOWSHOW",
+			callback = function() runEpState("starred", isStarred and 0 or 1); return EVENT_CONSUME end,
+		})
+		local isArchived = (tonumber(ep.archived) == 1)
+		table.insert(items, {
+			text = isArchived and _T(self, "TRMAPP_PC_UNARCHIVE") or _T(self, "TRMAPP_PC_ARCHIVE"),
+			sound = "WINDOWSHOW",
+			callback = function() runEpState("archived", isArchived and 0 or 1); return EVENT_CONSUME end,
+		})
+	end
+
+	if ctx.podInfo then
 		table.insert(items, {
 			text = _T(self, "TRMAPP_PC_ABOUT_PODCAST"),
 			sound = "WINDOWSHOW",
 			callback = function()
 				w:hide()
-				self:_openPocketPodcastInfo(podInfo, accOverride, onSubChanged)
+				self:_openPocketPodcastInfo(ctx.podInfo, accOverride, ctx.onSubChanged)
 				return EVENT_CONSUME
 			end,
 		})
-	elseif ep.podcast_uuid and ep.podcast_uuid ~= "" then
+	elseif ep.podcast_uuid and ep.podcast_uuid ~= "" and tostring(ep.podcast_uuid) ~= tostring(ctx.podUuid or "") then
 		table.insert(items, {
 			text = _T(self, "TRMAPP_PC_OPEN_PODCAST"),
 			sound = "WINDOWSHOW",
@@ -1809,15 +2256,16 @@ function _openPocketEpActions(self, ep, accOverride, podInfo, onSubChanged)
 	self:tieAndShowWindow(w)
 end
 
-function _playPocketEp(self, ep, accOverride)
+function _playPocketEp(self, ep, accOverride, startPos)
 	self:_toast(_T(self, "TRMAPP_STARTING", tostring(ep.title or "episode")))
+	local posVal = (startPos ~= nil) and startPos or (ep.pos or 0)
 	local cmd = {
 		"trm", "pc_play",
 		"uuid:" .. tostring(ep.uuid or ""),
 		"podcast:" .. tostring(ep.podcast_uuid or ""),
 		"title:" .. tostring(ep.title or "Episode"),
 		"pod_title:" .. tostring(ep.podcast_title or "Pocket Casts"),
-		"pos:" .. tostring(ep.pos or 0),
+		"pos:" .. tostring(posVal),
 		"duration:" .. tostring(ep.duration or 0),
 	}
 	if ep.url and ep.url ~= "" then table.insert(cmd, "url:" .. tostring(ep.url)) end
@@ -1825,6 +2273,7 @@ function _playPocketEp(self, ep, accOverride)
 	self:_rpc(cmd, function(_, err)
 		if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err)))
 		else
+			self._pcLastPlayedUuid = tostring(ep.uuid or "")
 			self.undoPos = nil
 			self:openNowPlaying()
 		end
