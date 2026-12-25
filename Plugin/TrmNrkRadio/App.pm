@@ -18,6 +18,7 @@ use Slim::Control::Request;
 use Slim::Player::ProtocolHandlers;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 
 use Plugins::TrmNrkRadio::Api;
@@ -30,6 +31,12 @@ my $SCHEME = 'trmnrk';
 my %itemMeta;   # trmnrk://-adresse => { title, artist, cover }
 
 sub getDisplayName { 'PLUGIN_TRMNRKRADIO_APP' }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub _pluginDataFor {
 	my ($class, $key) = @_;
@@ -99,20 +106,21 @@ sub _remember {
 }
 
 sub _fmtTime {
-	my $s = int(shift || 0);
-	return sprintf('%d t %02d min', int($s / 3600), int(($s % 3600) / 60)) if $s >= 3600;
-	return sprintf('%d min', int($s / 60));
+	my ($s, $client) = @_;
+	$s = int($s || 0);
+	return _tr($client, 'PLUGIN_TRMNRKRADIO_FMT_HOURS_MIN', int($s / 3600), int(($s % 3600) / 60)) if $s >= 3600;
+	return _tr($client, 'PLUGIN_TRMNRKRADIO_FMT_MIN', int($s / 60));
 }
 
 sub _errItems {
-	my ($err) = @_;
-	return { items => [ { name => 'NRK: ' . ($err || 'Ukjent feil'), type => 'text' } ] };
+	my ($err, $client) = @_;
+	return { items => [ { name => 'NRK: ' . ($err || _tr($client, 'PLUGIN_TRMNRKRADIO_UNKNOWN_ERROR')), type => 'text' } ] };
 }
 
 sub _liveItem {
-	my ($chId, $name) = @_;
+	my ($chId, $name, $client) = @_;
 	my $url = _url('live', $chId);
-	_remember($url, { title => $name, artist => 'NRK Radio Direkte' });
+	_remember($url, { title => $name, artist => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE') });
 	return {
 		name      => $name,
 		type      => 'audio',
@@ -123,10 +131,10 @@ sub _liveItem {
 }
 
 sub _epItem {
-	my ($pod, $e) = @_;
+	my ($pod, $e, $client) = @_;
 	my $url = _url('ep', $e->{pod} || $pod || '', $e->{id});
 	_remember($url, { title => $e->{title}, artist => $e->{subtitle} || 'NRK Radio', cover => $e->{image} });
-	my @l2 = grep { $_ } ($e->{date}, ($e->{duration} ? _fmtTime($e->{duration}) : undef));
+	my @l2 = grep { $_ } ($e->{date}, ($e->{duration} ? _fmtTime($e->{duration}, $client) : undef));
 	return {
 		name      => $e->{title},
 		line1     => $e->{title},
@@ -154,9 +162,9 @@ sub _seriesItem {
 			Plugins::TrmNrkRadio::Api::series_episodes($ref, sub {
 				my $d = shift || {};
 				my @eps = @{ $d->{episodes} || [] };
-				return $cb->({ items => [ { name => 'Ingen episoder', type => 'text' } ] }) unless @eps;
-				$cb->({ items => [ map { _epItem($ref, $_) } @eps ] });
-			}, sub { $cb->(_errItems($_[0])) });
+				return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMNRKRADIO_NO_EPISODES'), type => 'text' } ] }) unless @eps;
+				$cb->({ items => [ map { _epItem($ref, $_, $client) } @eps ] });
+			}, sub { $cb->(_errItems($_[0], $client)) });
 		},
 	};
 }
@@ -164,7 +172,7 @@ sub _seriesItem {
 sub _liveFeed {
 	my ($client, $cb) = @_;
 	my $chs = Plugins::TrmNrkRadio::Api::channels_static() || [];
-	$cb->({ items => [ map { _liveItem($_->{id}, $_->{name}) } @$chs ] });
+	$cb->({ items => [ map { _liveItem($_->{id}, $_->{name}, $client) } @$chs ] });
 }
 
 sub _favsFeed {
@@ -173,22 +181,22 @@ sub _favsFeed {
 	for my $f (@{ $prefs->get('favorites') || [] }) {
 		next unless ref($f) eq 'HASH' && $f->{ref};
 		if ($f->{kind} eq 'nrk_live') {
-			push @items, _liveItem($f->{ref}, $f->{name} || $f->{ref});
+			push @items, _liveItem($f->{ref}, $f->{name} || $f->{ref}, $client);
 		} elsif ($f->{kind} eq 'nrk_pod') {
 			push @items, _seriesItem($f->{ref}, $f->{name} || $f->{ref}, undef,
-				$f->{ref} =~ /^serie:/ ? 'Radioserie' : 'Podkast');
+				$f->{ref} =~ /^serie:/ ? _tr($client, 'PLUGIN_TRMNRKRADIO_RADIO_SERIES') : _tr($client, 'PLUGIN_TRMNRKRADIO_PODCAST'));
 		}
 	}
-	return $cb->({ items => [ { name => 'Ingen NRK-favoritter er lagt inn ennå', type => 'text' } ] }) unless @items;
+	return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMNRKRADIO_NO_FAVS'), type => 'text' } ] }) unless @items;
 	$cb->({ items => \@items });
 }
 
 sub _pageItems {
-	my ($list) = @_;
+	my ($list, $client) = @_;
 	return [ map {
 		my $it = $_;
 		_seriesItem(($it->{kind} eq 'series' ? "serie:$it->{id}" : $it->{id}), $it->{title}, $it->{image},
-			$it->{section} || ($it->{kind} eq 'series' ? 'Radioserie' : 'Podkast'))
+			$it->{section} || ($it->{kind} eq 'series' ? _tr($client, 'PLUGIN_TRMNRKRADIO_RADIO_SERIES') : _tr($client, 'PLUGIN_TRMNRKRADIO_PODCAST')))
 	} grep { $_->{kind} && ($_->{kind} eq 'series' || $_->{kind} eq 'podcast') } @$list ];
 }
 
@@ -205,14 +213,14 @@ sub _pagesFeed {
 				url   => sub {
 					my ($client, $cb2) = @_;
 					Plugins::TrmNrkRadio::Api::pages($pg->{id}, sub {
-						my $items = _pageItems(shift || []);
-						return $cb2->({ items => [ { name => 'Tom side', type => 'text' } ] }) unless @$items;
+						my $items = _pageItems(shift || [], $client);
+						return $cb2->({ items => [ { name => _tr($client, 'PLUGIN_TRMNRKRADIO_EMPTY_PAGE'), type => 'text' } ] }) unless @$items;
 						$cb2->({ items => $items });
-					}, sub { $cb2->(_errItems($_[0])) });
+					}, sub { $cb2->(_errItems($_[0], $client)) });
 				},
 			}
 		} @$list ] });
-	}, sub { $cb->(_errItems($_[0])) });
+	}, sub { $cb->(_errItems($_[0], $client)) });
 }
 
 sub _searchFeed {
@@ -223,27 +231,27 @@ sub _searchFeed {
 		my @items;
 		for my $h (@$hits) {
 			if ($h->{kind} eq 'channel') {
-				push @items, _liveItem($h->{id}, $h->{title});
+				push @items, _liveItem($h->{id}, $h->{title}, $client);
 			} elsif ($h->{kind} eq 'series' || $h->{kind} eq 'podcast') {
 				push @items, _seriesItem(($h->{kind} eq 'series' ? "serie:$h->{id}" : $h->{id}),
 					$h->{title}, $h->{image}, $h->{subtitle});
 			} elsif ($h->{kind} eq 'episode') {
 				# id er «serie::episode» når serien er kjent; Api-et deler den selv
-				push @items, _epItem('', { id => $h->{id}, title => $h->{title}, subtitle => $h->{subtitle}, image => $h->{image} });
+				push @items, _epItem('', { id => $h->{id}, title => $h->{title}, subtitle => $h->{subtitle}, image => $h->{image} }, $client);
 			}
 		}
-		return $cb->({ items => [ { name => "Fant ingenting for «$q»", type => 'text' } ] }) unless @items;
+		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMNRKRADIO_NO_SEARCH_HITS', $q), type => 'text' } ] }) unless @items;
 		$cb->({ items => \@items });
-	}, sub { $cb->(_errItems($_[0])) });
+	}, sub { $cb->(_errItems($_[0], $client)) });
 }
 
 sub handleFeed {
 	my ($client, $cb, $args) = @_;
 	$cb->({ items => [
-		{ name => 'Direkte',          type => 'link',   url => \&_liveFeed },
-		{ name => 'Mine favoritter',  type => 'link',   url => \&_favsFeed },
-		{ name => 'Kategorier',       type => 'link',   url => \&_pagesFeed },
-		{ name => 'Søk',              type => 'search', url => \&_searchFeed },
+		{ name => _tr($client, 'PLUGIN_TRMNRKRADIO_MENU_LIVE'),       type => 'link',   url => \&_liveFeed },
+		{ name => _tr($client, 'PLUGIN_TRMNRKRADIO_MENU_FAVS'),       type => 'link',   url => \&_favsFeed },
+		{ name => _tr($client, 'PLUGIN_TRMNRKRADIO_MENU_CATEGORIES'), type => 'link',   url => \&_pagesFeed },
+		{ name => _tr($client, 'PLUGIN_TRMNRKRADIO_MENU_SEARCH'),     type => 'search', url => \&_searchFeed },
 	] });
 }
 
@@ -299,13 +307,13 @@ sub resolve {
 	$kind //= '';
 
 	if ($kind eq 'live') {
-		my $chId = $rest[0] or return $fail->('Mangler kanal');
+		my $chId = $rest[0] or return $fail->(_tr($client, 'PLUGIN_TRMNRKRADIO_MISSING_CHANNEL'));
 		return Plugins::TrmNrkRadio::Api::resolve_live_channel($chId, {}, sub {
 			my $d = shift;
 			_p('_rememberUrlMeta', $d->{url}, {
 				title  => $d->{program} || $d->{name},
 				artist => $d->{name},
-				album  => 'NRK Radio Direkte',
+				album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
 				($d->{raw_cover} ? (cover => $d->{raw_cover}, icon => $d->{raw_cover}) : ()),
 			});
 			my $sess = {
@@ -316,8 +324,8 @@ sub resolve {
 				lag        => $d->{lag} || 0,
 				url        => $d->{url},
 				title      => $d->{name},
-				subtitle   => $d->{program} || 'Direktesending',
-				badge      => ($d->{lag} ? 'NRK Tidsskift' : 'NRK Direkte'),
+				subtitle   => $d->{program} || _tr($client, 'PLUGIN_TRMNRKRADIO_LIVE_BROADCAST'),
+				badge      => ($d->{lag} ? _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_TIMESHIFT') : _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_LIVE')),
 				duration   => 0,
 				chapters   => [],
 				image      => $d->{image},
@@ -334,7 +342,7 @@ sub resolve {
 
 	if ($kind eq 'ep') {
 		my ($pod, $epId) = @rest;
-		return $fail->('Mangler episode') unless $epId;
+		return $fail->(_tr($client, 'PLUGIN_TRMNRKRADIO_MISSING_EPISODE')) unless $epId;
 		return Plugins::TrmNrkRadio::Api::resolve_episode($pod || '', $epId, sub {
 			my $d = shift;
 			_p('_rememberUrlMeta', $d->{url}, {
@@ -363,7 +371,7 @@ sub resolve {
 		}, $fail);
 	}
 
-	$fail->('Ugyldig NRK-adresse');
+	$fail->(_tr($client, 'PLUGIN_TRMNRKRADIO_INVALID_ADDRESS'));
 }
 
 sub whenSongPlays {

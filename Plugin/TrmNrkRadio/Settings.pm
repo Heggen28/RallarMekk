@@ -5,6 +5,7 @@ use warnings;
 use utf8;
 use base qw(Slim::Web::Settings);
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 
 my $prefs = preferences('plugin.trmnrkradio');
 my $SLOTS = 20;
@@ -12,6 +13,12 @@ my $SLOTS = 20;
 sub name  { 'PLUGIN_TRMNRKRADIO' }
 sub page  { 'plugins/TrmNrkRadio/settings/basic.html' }
 sub prefs { return ($prefs, qw(use_icecast)) }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub _hasSshTunnelExposure {
 	return 1 if -d '/usr/local/etc/ssh/tunnel' || -d '/etc/trm-ssh-tunnel' || -f '/usr/local/sbin/trm-tunnel-nokkel.sh';
@@ -64,7 +71,7 @@ sub handler {
 	my @favs = grep { ref($_) eq 'HASH' && $_->{ref} } @{ $prefs->get('favorites') || [] };
 	$params->{fav_slots} = [ map { my $f = $favs[$_ - 1]; { n => $_, value => ($f ? "$f->{kind}|$f->{ref}|$f->{name}" : '') } } 1 .. $SLOTS ];
 	$params->{fav_channels} = [ map { { value => "nrk_live|$_->{id}|$_->{name}", name => $_->{name} } } @{ Plugins::TrmNrkRadio::Api::channels_static() } ];
-	$params->{fav_pods} = [ map { { value => "$_->{kind}|$_->{ref}|$_->{name}", name => $_->{name} . ($_->{ref} =~ /^serie:/ ? ' (serie)' : ' (podkast)') } } grep { $_->{kind} eq 'nrk_pod' } @favs ];
+	$params->{fav_pods} = [ map { { value => "$_->{kind}|$_->{ref}|$_->{name}", name => $_->{name} . ' ' . ($_->{ref} =~ /^serie:/ ? _tr($client, 'PLUGIN_TRMNRKRADIO_TYPE_SERIES') : _tr($client, 'PLUGIN_TRMNRKRADIO_TYPE_PODCAST')) } } grep { $_->{kind} eq 'nrk_pod' } @favs ];
 	return $class->SUPER::handler($client, $params, @rest);
 }
 

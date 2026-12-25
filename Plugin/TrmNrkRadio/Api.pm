@@ -13,6 +13,7 @@ use JSON::XS::VersionOneAndTwo;
 use Slim::Networking::SimpleAsyncHTTP;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string);
 use Slim::Web::ImageProxy;
 use URI::Escape qw(uri_escape_utf8);
 
@@ -109,7 +110,7 @@ sub _get {
 			$raw =~ s/^\xef\xbb\xbf//; # fjern ev. UTF-8 BOM
 			my $d = eval { from_json($raw) };
 			if (!ref($d) || (ref($d) ne 'HASH' && ref($d) ne 'ARRAY')) {
-				return $fail->('NRK: uleselig JSON');
+				return $fail->(string('PLUGIN_TRMNRKRADIO_ERR_INVALID_JSON'));
 			}
 			if ($ttl) {
 				_trim_cache();
@@ -229,7 +230,7 @@ sub resolve_live_channel {
 	_get("/playback/manifest/channel/$chId", 120, sub {
 		my $man = shift;
 		my $hls = eval { $man->{playable}{assets}[0]{url} };
-		return $fail->("Fant ingen direktelyd for $chId") unless $hls;
+		return $fail->(sprintf(string('PLUGIN_TRMNRKRADIO_ERR_NO_LIVE_AUDIO'), $chId)) unless $hls;
 
 		my $finish_with_epoch = sub {
 			my ($start_epoch, $prog_title, $raw_cov) = @_;
@@ -460,7 +461,7 @@ sub resolve_episode {
 	_get($man_path, 300, sub {
 		my $man = shift;
 		my $u = eval { $man->{playable}{assets}[0]{url} };
-		return $fail->('Fant ingen spillbar lydfil hos NRK') unless $u;
+		return $fail->(string('PLUGIN_TRMNRKRADIO_ERR_NO_PLAYABLE_AUDIO')) unless $u;
 
 		_get($meta_path, 300, sub {
 			my $md = shift;
@@ -472,7 +473,7 @@ sub resolve_episode {
 			my @segs;
 			for my $ip (@{ $pre->{indexPoints} || [] }) {
 				push @segs, {
-					title => $ip->{title} || 'Innslag',
+					title => $ip->{title} || string('PLUGIN_TRMNRKRADIO_SEGMENT'),
 					start => parse_iso_duration($ip->{startPoint}),
 				};
 			}
@@ -538,7 +539,7 @@ sub search {
 			my $sub = (ref($obj->{titles}) eq 'HASH' ? $obj->{titles}{subtitle} : undef)
 			       || $obj->{seriesTitle}
 			       || $obj->{subtitle}
-			       || ($kind eq 'series' ? 'Radioserie' : $kind eq 'podcast' ? 'Podkast' : $kind);
+			       || ($kind eq 'series' ? string('PLUGIN_TRMNRKRADIO_RADIO_SERIES') : $kind eq 'podcast' ? string('PLUGIN_TRMNRKRADIO_PODCAST') : $kind);
 			push @out, {
 				id       => ($kind eq 'episode' && $obj->{seriesId} ? "$obj->{seriesId}::$id" : $id),
 				kind     => $kind,

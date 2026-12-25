@@ -9,3 +9,171 @@ PLUGIN_TRMNRKRADIO_DESC
 PLUGIN_TRMNRKRADIO_APP
 	EN	NRK Radio
 	NO	NRK Radio
+
+PLUGIN_TRMNRKRADIO_MISSING_PLAYER
+	EN	Missing player
+	NO	Mangler spiller
+
+PLUGIN_TRMNRKRADIO_PART_N
+	EN	Part %d
+	NO	Del %d
+
+PLUGIN_TRMNRKRADIO_ALBUM_LIVE
+	EN	NRK Radio Live
+	NO	NRK Radio Direkte
+
+PLUGIN_TRMNRKRADIO_LIVE_BROADCAST
+	EN	Live broadcast
+	NO	Direktesending
+
+PLUGIN_TRMNRKRADIO_BADGE_TIMESHIFT
+	EN	NRK Timeshift
+	NO	NRK Tidsskift
+
+PLUGIN_TRMNRKRADIO_BADGE_LIVE
+	EN	NRK Live
+	NO	NRK Direkte
+
+PLUGIN_TRMNRKRADIO_NO_EPISODES_FOUND
+	EN	No episodes found
+	NO	Fant ingen episoder
+
+PLUGIN_TRMNRKRADIO_FMT_HOURS_MIN
+	EN	%d h %02d min
+	NO	%d t %02d min
+
+PLUGIN_TRMNRKRADIO_FMT_MIN
+	EN	%d min
+	NO	%d min
+
+PLUGIN_TRMNRKRADIO_UNKNOWN_ERROR
+	EN	Unknown error
+	NO	Ukjent feil
+
+PLUGIN_TRMNRKRADIO_NO_EPISODES
+	EN	No episodes
+	NO	Ingen episoder
+
+PLUGIN_TRMNRKRADIO_RADIO_SERIES
+	EN	Radio series
+	NO	Radioserie
+
+PLUGIN_TRMNRKRADIO_PODCAST
+	EN	Podcast
+	NO	Podkast
+
+PLUGIN_TRMNRKRADIO_NO_FAVS
+	EN	No NRK favourites added yet
+	NO	Ingen NRK-favoritter er lagt inn ennå
+
+PLUGIN_TRMNRKRADIO_EMPTY_PAGE
+	EN	Empty page
+	NO	Tom side
+
+PLUGIN_TRMNRKRADIO_NO_SEARCH_HITS
+	EN	No results for "%s"
+	NO	Fant ingenting for «%s»
+
+PLUGIN_TRMNRKRADIO_MENU_LIVE
+	EN	Live
+	NO	Direkte
+
+PLUGIN_TRMNRKRADIO_MENU_FAVS
+	EN	My favourites
+	NO	Mine favoritter
+
+PLUGIN_TRMNRKRADIO_MENU_CATEGORIES
+	EN	Categories
+	NO	Kategorier
+
+PLUGIN_TRMNRKRADIO_MENU_SEARCH
+	EN	Search
+	NO	Søk
+
+PLUGIN_TRMNRKRADIO_MISSING_CHANNEL
+	EN	Missing channel
+	NO	Mangler kanal
+
+PLUGIN_TRMNRKRADIO_MISSING_EPISODE
+	EN	Missing episode
+	NO	Mangler episode
+
+PLUGIN_TRMNRKRADIO_INVALID_ADDRESS
+	EN	Invalid NRK address
+	NO	Ugyldig NRK-adresse
+
+PLUGIN_TRMNRKRADIO_ERR_INVALID_JSON
+	EN	NRK: unreadable JSON
+	NO	NRK: uleselig JSON
+
+PLUGIN_TRMNRKRADIO_ERR_NO_LIVE_AUDIO
+	EN	No live audio found for %s
+	NO	Fant ingen direktelyd for %s
+
+PLUGIN_TRMNRKRADIO_ERR_NO_PLAYABLE_AUDIO
+	EN	No playable audio file found at NRK
+	NO	Fant ingen spillbar lydfil hos NRK
+
+PLUGIN_TRMNRKRADIO_SEGMENT
+	EN	Segment
+	NO	Innslag
+
+PLUGIN_TRMNRKRADIO_TYPE_SERIES
+	EN	(series)
+	NO	(serie)
+
+PLUGIN_TRMNRKRADIO_TYPE_PODCAST
+	EN	(podcast)
+	NO	(podkast)
+
+PLUGIN_TRMNRKRADIO_LIVE_TITLE
+	EN	Live broadcasts
+	NO	Direktesendinger
+
+PLUGIN_TRMNRKRADIO_LIVE_DESC
+	EN	Live NRK channels are played as MP3 from NRK (fast start, low server load). HLS is only used for timeshift and "Start from beginning". Turn off only if the MP3 streams ever stop working.
+	NO	Direkte NRK-kanaler spilles som MP3 fra NRK (rask start, lite arbeid for serveren). HLS brukes bare ved tidsskift og «Start fra begynnelsen». Slå av bare hvis MP3-strømmene en dag slutter å virke.
+
+PLUGIN_TRMNRKRADIO_USE_ICECAST
+	EN	Use MP3 stream for live radio (recommended)
+	NO	Bruk MP3-strøm for direkte (anbefalt)
+
+PLUGIN_TRMNRKRADIO_FAVS_TITLE
+	EN	My NRK favourites
+	NO	Mine NRK-favoritter
+
+PLUGIN_TRMNRKRADIO_FAVS_DESC
+	EN	Select up to 20 favourites in the dropdown menus and press OK. The channels are ready in the list. If you want a podcast or series, search for it first, and it will appear in all dropdown menus. Favourites can be added as tiles on the layout page.
+	NO	Velg opptil 20 favoritter i rullegardinene og trykk OK. Kanalene ligger klare i listen. Vil du ha en podkast eller serie, søker du etter den først, så dukker den opp i alle rullegardinene. Favorittene kan legges som fliser på layoutsiden.
+
+PLUGIN_TRMNRKRADIO_SEARCH_PLACEHOLDER
+	EN	Search for podcast or series, e.g. Dagsnytt 18
+	NO	Søk etter podkast eller serie, f.eks. Dagsnytt 18
+
+PLUGIN_TRMNRKRADIO_EMPTY_SLOT
+	EN	(empty)
+	NO	(tomt)
+
+PLUGIN_TRMNRKRADIO_CHANNELS_GROUP
+	EN	Channels
+	NO	Kanaler
+
+PLUGIN_TRMNRKRADIO_PODS_AND_SERIES_GROUP
+	EN	Podcasts and series
+	NO	Podkaster og serier
+
+PLUGIN_TRMNRKRADIO_SEARCHING
+	EN	Searching ...
+	NO	Søker ...
+
+PLUGIN_TRMNRKRADIO_SEARCH_NO_HITS
+	EN	No podcast or series found.
+	NO	Fant ingen podkast eller serie.
+
+PLUGIN_TRMNRKRADIO_SEARCH_ADDED
+	EN	%d hits added to the dropdown menus. Select in an empty slot and press OK.
+	NO	%d treff lagt i rullegardinene. Velg i et tomt felt og trykk OK.
+
+PLUGIN_TRMNRKRADIO_SEARCH_FAILED
+	EN	Search failed.
+	NO	Søket feilet.

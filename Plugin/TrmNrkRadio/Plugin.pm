@@ -22,6 +22,7 @@ use Slim::Formats::RemoteMetadata;
 use Slim::Player::Client;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 use Slim::Web::ImageProxy;
 
@@ -36,6 +37,12 @@ my $log = Slim::Utils::Log->addLogCategory({
 my $prefs = preferences('plugin.trmnrkradio');
 
 sub getDisplayName { 'PLUGIN_TRMNRKRADIO' }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 my %sessions;   # client_id (MAC) => aktiv økt for denne tjenesten
 my %urlMeta;    # strøm-URL => metadata for Lyrions «spilles nå»
@@ -239,7 +246,7 @@ sub shutdownPlugin {
 # trm nrk_session: brukes av TrmTouchBoard (trm session) for å vise «spilles nå»
 sub sessionQuery {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMNRKRADIO_MISSING_PLAYER'));
 	my $sess    = $sessions{ $client->id };
 	if (!$sess || !_sessionMatchesCurrentTrack($client, $sess)) {
 		$request->addResult('active', 0);
@@ -267,7 +274,7 @@ sub sessionQuery {
 	$request->addResult('synced_at',  $sess->{last_sync_epoch} || 0);
 	my $ci = 0;
 	for my $ch (@{ $sess->{chapters} || [] }) {
-		$request->addResultLoop('chapters_loop', $ci, 'title', $ch->{title} || "Del " . ($ci + 1));
+		$request->addResultLoop('chapters_loop', $ci, 'title', $ch->{title} || _tr($client, 'PLUGIN_TRMNRKRADIO_PART_N', $ci + 1));
 		$request->addResultLoop('chapters_loop', $ci, 'start', int($ch->{start} || 0));
 		$ci++;
 	}
@@ -277,7 +284,7 @@ sub sessionQuery {
 
 sub seekCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMNRKRADIO_MISSING_PLAYER'));
 	my $pos     = int($request->getParam('pos') // 0);
 	$pos = 0 if $pos < 0;
 	my $sess = $sessions{ $client->id };
@@ -296,7 +303,7 @@ sub seekCmd {
 
 sub syncNowCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMNRKRADIO_MISSING_PLAYER'));
 	_syncClientSession($client, 1);
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
@@ -351,7 +358,7 @@ sub _playNrkLiveInternal {
 		_rememberUrlMeta($d->{url}, {
 			title  => $d->{program} || $d->{name},
 			artist => $d->{name},
-			album  => 'NRK Radio Direkte',
+			album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
 			($d->{raw_cover} ? (cover => $d->{raw_cover}, icon => $d->{raw_cover}) : ()),
 		});
 
@@ -363,8 +370,8 @@ sub _playNrkLiveInternal {
 			lag      => $d->{lag} || 0,
 			url      => $d->{url},
 			title    => $d->{name},
-			subtitle => $d->{program} || 'Direktesending',
-			badge    => ($d->{lag} ? 'NRK Tidsskift' : 'NRK Direkte'),
+			subtitle => $d->{program} || _tr($client, 'PLUGIN_TRMNRKRADIO_LIVE_BROADCAST'),
+			badge    => ($d->{lag} ? _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_TIMESHIFT') : _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_LIVE')),
 			duration => 0,
 			chapters => [],
 			image    => $d->{image},
@@ -420,7 +427,7 @@ sub _programTimer {
 
 sub nrkPlayLiveCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMNRKRADIO_MISSING_PLAYER'));
 	my $chId    = $request->getParam('id') || 'p1';
 	my $opts    = {
 		from_start  => $request->getParam('from_start') ? 1 : 0,
@@ -467,7 +474,7 @@ sub nrkSeriesQuery {
 }
 sub nrkPlayEpCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMNRKRADIO_MISSING_PLAYER'));
 	my $pod     = $request->getParam('pod') || '';
 	my $epId    = $request->getParam('id')  || '';
 
@@ -512,7 +519,7 @@ sub nrkPlayEpCmd {
 	if (!$epId || $request->getParam('latest')) {
 		return Plugins::TrmNrkRadio::Api::series_episodes($pod || 'dagsnytt_atten', sub {
 			my $s = shift;
-			my $e0 = ($s->{episodes} || [])->[0] or return _fail($request, 'Fant ingen episoder');
+			my $e0 = ($s->{episodes} || [])->[0] or return _fail($request, _tr($client, 'PLUGIN_TRMNRKRADIO_NO_EPISODES_FOUND'));
 			$do_resolve->($e0->{pod} || $pod, $e0->{id});
 		}, sub { _fail($request, $_[0]) });
 	}
