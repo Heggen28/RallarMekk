@@ -6,11 +6,12 @@
 Bilderamme med klokke - skjermsparer for Squeezebox Touch.
 Bildene kommer fra Lyrion-pluginen Bilderamme (bilderamme par).
 --]]
-local ipairs, pcall, tonumber, tostring, type = ipairs, pcall, tonumber, tostring, type
+local ipairs, pcall, select, tonumber, tostring, type = ipairs, pcall, select, tonumber, tostring, type
 
 local oo            = require("loop.simple")
 local os            = require("os")
 local math          = require("math")
+local string        = require("string")
 local table         = require("table")
 
 local Applet        = require("jive.Applet")
@@ -64,13 +65,21 @@ function _nyTid(self)
 	if self.sistByttet then self.nesteBilde = self.sistByttet + self:_tid() end
 end
 
-local function _navn(s)
-	if s < 60 then return s .. " sekunder" end
-	if s == 60 then return "1 minutt" end
-	if s < 3600 then return (s / 60) .. " minutter" end
-	if s == 3600 then return "1 time" end
-	if s == 5400 then return "1,5 timer" end
-	return (s / 3600) .. " timer"
+local function _T(self, k, ...)
+	local s = tostring(self:string(k))
+	if select('#', ...) > 0 then
+		return string.format(s, ...)
+	end
+	return s
+end
+
+local function _navn(self, s)
+	if s < 60 then return _T(self, "BILDERAMME_SEKUNDER", s) end
+	if s == 60 then return _T(self, "BILDERAMME_MINUTT_1") end
+	if s < 3600 then return _T(self, "BILDERAMME_MINUTTER", s / 60) end
+	if s == 3600 then return _T(self, "BILDERAMME_TIME_1") end
+	if s == 5400 then return _T(self, "BILDERAMME_TIMER_1_5") end
+	return _T(self, "BILDERAMME_TIMER", s / 3600)
 end
 
 -- Innstillinger > Skjerm > Skjermsparere > Bilderamme: tid per bilde
@@ -88,9 +97,9 @@ function openSettings(self, menuItem)
 			end, valgt == s),
 		}
 	end
-	local valg = { knapp("Følg Lyrion", 0) }
+	local valg = { knapp(_T(self, "BILDERAMME_FOLG_LYRION"), 0) }
 	for _, s in ipairs(TRINN) do
-		valg[#valg + 1] = knapp(_navn(s), s)
+		valg[#valg + 1] = knapp(_navn(self, s), s)
 	end
 	local window = Window("text_list", self:string("BILDERAMME_TID"), 'settingstitle')
 	window:addWidget(SimpleMenu("menu", valg))
@@ -308,7 +317,7 @@ function _tegn(self, screen, sw, sh)
 			self.bilde:blit(screen, math.floor((sw - w) / 2), math.floor((sh - h) / 2))
 		end
 	else
-		local vent = Surface:drawText(self.fontLiten, GRAA, "Henter bilder …")
+		local vent = Surface:drawText(self.fontLiten, GRAA, _T(self, "BILDERAMME_HENTER"))
 		if vent then
 			vent:blit(screen, 16, 16)
 			vent:release()

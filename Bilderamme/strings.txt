@@ -1,7 +1,39 @@
 BILDERAMME_TITLE
-	EN	Photo frame with clock
+	EN	Photo Frame with clock
 	NO	Bilderamme med klokke
 
 BILDERAMME_TID
-	EN	Photo frame: time per photo
+	EN	Photo Frame: time per photo
 	NO	Bilderamme: tid per bilde
+
+BILDERAMME_FOLG_LYRION
+	EN	Follow Lyrion
+	NO	Følg Lyrion
+
+BILDERAMME_SEKUNDER
+	EN	%d seconds
+	NO	%d sekunder
+
+BILDERAMME_MINUTT_1
+	EN	1 minute
+	NO	1 minutt
+
+BILDERAMME_MINUTTER
+	EN	%d minutes
+	NO	%d minutter
+
+BILDERAMME_TIME_1
+	EN	1 hour
+	NO	1 time
+
+BILDERAMME_TIMER_1_5
+	EN	1.5 hours
+	NO	1,5 timer
+
+BILDERAMME_TIMER
+	EN	%d hours
+	NO	%d timer
+
+BILDERAMME_HENTER
+	EN	Loading photos ...
+	NO	Henter bilder …
