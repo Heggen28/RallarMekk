@@ -609,15 +609,17 @@
 		var msg = document.getElementById("trm-qr-copied");
 		if (!ta) return;
 		ta.select();
-		try {
-			if (navigator.clipboard && navigator.clipboard.writeText) {
-				navigator.clipboard.writeText(ta.value);
-			} else {
-				document.execCommand("copy");
-			}
-			if (msg) msg.textContent = t("data-copied", "Copied!");
-		} catch (e) {
-			if (msg) msg.textContent = t("data-copy-manual", "Select the text and copy manually.");
+		var show = function (ok) {
+			if (msg) msg.textContent = ok ? t("data-copied", "Copied!") : t("data-copy-manual", "Select the text and copy manually.");
+		};
+		var oldCopy = function () {
+			try { show(document.execCommand("copy")); } catch (e) { show(false); }
+		};
+		// writeText fails asynchronously, for example when the browser denies access
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(ta.value).then(function () { show(true); }, oldCopy);
+		} else {
+			oldCopy();
 		}
 	};
 

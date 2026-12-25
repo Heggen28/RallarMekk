@@ -67,6 +67,7 @@ FASE2_FILES = [
     "Plugin.pm",
     "Settings.pm",
     "install.xml",
+    "strings.txt",
     "HTML/EN/plugins/TrmTouchBoard/html/layout.html",
     "HTML/EN/plugins/TrmTouchBoard/html/fjern.html",
     "HTML/EN/plugins/TrmTouchBoard/settings/basic.html",
@@ -723,6 +724,7 @@ def main():
         f"[ -f {D}/{BOARD_NAVN}/Plugin.pm ] && sudo cp -p {D}/{BOARD_NAVN}/Plugin.pm $K/{BOARD_NAVN}/; "
         f"[ -f {D}/{BOARD_NAVN}/Settings.pm ] && sudo cp -p {D}/{BOARD_NAVN}/Settings.pm $K/{BOARD_NAVN}/; "
         f"[ -f {D}/{BOARD_NAVN}/install.xml ] && sudo cp -p {D}/{BOARD_NAVN}/install.xml $K/{BOARD_NAVN}/; "
+        f"[ -f {D}/{BOARD_NAVN}/strings.txt ] && sudo cp -p {D}/{BOARD_NAVN}/strings.txt $K/{BOARD_NAVN}/; "
         f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/layout.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/layout.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/; "
         f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/fjern.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/fjern.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/html/; "
         f"[ -f {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/basic.html ] && sudo cp -p {D}/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/basic.html $K/{BOARD_NAVN}/HTML/EN/plugins/{BOARD_NAVN}/settings/; "
