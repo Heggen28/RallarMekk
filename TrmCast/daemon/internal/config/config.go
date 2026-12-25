@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const Version = "0.2.2.c1"
+const Version = "0.2.2.c8"
 
 // Config is owned by Lyrion / administrator and read (never overwritten) by trmcast.
 type Config struct {

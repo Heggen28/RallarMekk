@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"log"
 	"math"
 	"time"
 
@@ -81,9 +82,50 @@ func (p *Player) pushVolumeLocked(volume int) {
 				return
 			}
 			p.volPushed[next] = time.Now()
+			p.volPushLast = next
 			p.mu.Unlock()
-			p.pushLMS("mixer", "volume", next)
+			_ = p.pushLMS("mixer", "volume", next)
+			p.mu.Lock()
+			p.volPushDone = time.Now()
+			p.mu.Unlock()
 			sent = next
 		}
 	}()
+}
+
+// volumeNote is a change of volume that has not been written to the log yet.
+type volumeNote struct {
+	source   string
+	from, to float64
+	timer    *time.Timer
+}
+
+// noteVolumeLocked writes a change of volume to the log, with where it came from. Lyrion and the
+// buttons on a device change it in many small steps, so steps from the same source become one line.
+// Caller holds p.mu.
+func (p *Player) noteVolumeLocked(source string, from, to float64) {
+	note := &p.volNote
+	if note.timer != nil && note.source == source {
+		note.to = to
+		return
+	}
+	p.writeVolumeNoteLocked()
+	*note = volumeNote{source: source, from: from, to: to}
+	note.timer = time.AfterFunc(time.Second, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.writeVolumeNoteLocked()
+	})
+}
+
+func (p *Player) writeVolumeNoteLocked() {
+	note := p.volNote
+	p.volNote = volumeNote{}
+	if note.timer == nil {
+		return
+	}
+	note.timer.Stop()
+	if from, to := math.Round(note.from*100), math.Round(note.to*100); from != to {
+		log.Printf("[%s] Volume %.0f -> %.0f, %s", p.playerName, from, to, note.source)
+	}
 }

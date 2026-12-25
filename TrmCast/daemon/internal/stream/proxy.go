@@ -39,6 +39,12 @@ var (
 	errSessionClosed = errors.New("stream session closed")
 )
 
+// Tests with an artificial clock replace these.
+var (
+	DialContext = (&net.Dialer{Timeout: 8 * time.Second}).DialContext
+	ListenTCP   = net.Listen
+)
+
 type PCMFormat struct {
 	SampleSize byte // '0'=8, '1'=16, '2'=24, '3'=32
 	SampleRate byte // SlimProto rate code
@@ -284,7 +290,7 @@ func NewProxy(bindIP string, port int) (*Proxy, error) {
 		listenHost = "0.0.0.0"
 	}
 	addr := net.JoinHostPort(listenHost, fmt.Sprintf("%d", port))
-	ln, err := net.Listen("tcp", addr)
+	ln, err := ListenTCP("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("stream proxy listen %s: %w", addr, err)
 	}
@@ -657,8 +663,7 @@ func (p *Proxy) handleStream(w http.ResponseWriter, r *http.Request) {
 
 func dialUpstream(ctx context.Context, host string, port int, useTLS bool) (net.Conn, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	d := &net.Dialer{Timeout: 8 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial upstream %s: %w", addr, err)
 	}

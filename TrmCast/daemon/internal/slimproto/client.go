@@ -3,16 +3,31 @@ package slimproto
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const (
 	DeviceIDSqueezePlay byte = 12
+
+	helloReconnect uint16 = 0x4000
+	// reconnectLimit is shorter than GONE_LIMIT in Silence.pm in the plugin.
+	reconnectLimit = 25 * time.Second
+
+	// Lyrion sends something every 5 seconds. When it has been hanging for longer than hangLimit, it
+	// carries out everything that was pressed in the meantime as soon as it wakes up.
+	hangLimit  = 30 * time.Second
+	wakeSettle = 10 * time.Second
 )
+
+// DialContext opens the connection to Lyrion. Tests with an artificial clock replace it.
+var DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext
 
 type StrmCommand struct {
 	Command          byte // 's','p','u','q','f','t','a'
@@ -45,16 +60,16 @@ type AudgCommand struct {
 }
 
 type StatData struct {
-	Event            string // 4-byte code: STMc, STMs, STMt, STMp, STMr, STMd, STMu, STMf, STMn
-	StreamBufSize    uint32
-	StreamBufFull    uint32
-	BytesReceived    uint64
-	OutputBufSize    uint32
-	OutputBufFull    uint32
-	ElapsedSec       uint32
-	ElapsedMs        uint32
-	ServerTimestamp  uint32
-	ErrorCode        uint16
+	Event           string // 4-byte code: STMc, STMs, STMt, STMp, STMr, STMd, STMu, STMf, STMn
+	StreamBufSize   uint32
+	StreamBufFull   uint32
+	BytesReceived   uint64
+	OutputBufSize   uint32
+	OutputBufFull   uint32
+	ElapsedSec      uint32
+	ElapsedMs       uint32
+	ServerTimestamp uint32
+	ErrorCode       uint16
 }
 
 type Handler interface {
@@ -77,6 +92,9 @@ type Client struct {
 	handler       Handler
 
 	startTime time.Time
+	lastFrame time.Time // when Lyrion was last heard; only used by the goroutine in Run
+	refused   bool      // Lyrion was not running at the last attempt; only used by the goroutine in Run
+	wokeAt    time.Time // when Lyrion was last heard again after hanging, protected by connMu
 	writeMu   sync.Mutex
 	connMu    sync.Mutex
 	conn      net.Conn
@@ -103,6 +121,39 @@ func (c *Client) IsConnected() bool {
 	c.connMu.Lock()
 	defer c.connMu.Unlock()
 	return c.connected
+}
+
+// JustWoke reports whether Lyrion has been hanging until a moment ago, so that a command from it may be
+// minutes old.
+func (c *Client) JustWoke() bool {
+	c.connMu.Lock()
+	defer c.connMu.Unlock()
+	return !c.wokeAt.IsZero() && time.Since(c.wokeAt) < wakeSettle
+}
+
+// heard notes that Lyrion has sent something. A Lyrion that has been started again has forgotten
+// everything that was pressed, so then nothing it sends is old.
+func (c *Client) heard() {
+	if gone := time.Since(c.lastFrame); !c.lastFrame.IsZero() && gone > hangLimit && !c.refused {
+		log.Printf("[%s] Lyrion did not answer for %.0f s. Nothing starts from a command that may be old", c.name(), gone.Seconds())
+		c.connMu.Lock()
+		c.wokeAt = time.Now()
+		c.connMu.Unlock()
+	}
+	c.refused = false
+	c.lastFrame = time.Now()
+}
+
+func (c *Client) name() string {
+	if c.handler == nil {
+		return net.HardwareAddr(c.mac[:]).String()
+	}
+	return c.handler.GetPlayerName()
+}
+
+// isRefused reports whether err means that nothing listens at the other end. 10061 is the code on Windows.
+func isRefused(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.Errno(10061))
 }
 
 func (c *Client) jiffies() uint32 {
@@ -152,9 +203,9 @@ func (c *Client) Close() {
 
 func (c *Client) connectAndServe(ctx context.Context) error {
 	addr := net.JoinHostPort(c.serverHost, fmt.Sprintf("%d", c.serverPort))
-	d := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}
-	conn, err := d.DialContext(ctx, "tcp", addr)
+	conn, err := DialContext(ctx, "tcp", addr)
 	if err != nil {
+		c.refused = c.refused || isRefused(err)
 		return err
 	}
 
@@ -199,6 +250,7 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 		if _, err := io.ReadFull(conn, frame); err != nil {
 			return err
 		}
+		c.heard()
 		op := string(frame[0:4])
 		payload := frame[4:]
 		c.dispatch(op, payload)
@@ -280,7 +332,12 @@ func (c *Client) sendHELO(conn net.Conn) error {
 	payload[1] = 0
 	copy(payload[2:8], c.mac[:])
 	copy(payload[8:24], c.uuid[:])
-	binary.BigEndian.PutUint16(payload[24:26], 0)
+	// Tell Lyrion that this is the same process after a short break, so that it neither restarts the
+	// music nor loses a pause. After a longer break the plugin has stopped the room, and Lyrion has to
+	// send that stop again.
+	if !c.lastFrame.IsZero() && time.Since(c.lastFrame) < reconnectLimit {
+		binary.BigEndian.PutUint16(payload[24:26], helloReconnect)
+	}
 	// bytes_received_H, bytes_received_L = 0
 	copy(payload[34:36], "EN")
 	copy(payload[36:], caps)

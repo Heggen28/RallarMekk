@@ -241,6 +241,9 @@ func ParseResponse(pkt []byte, sourceIP string) []DiscoveredDevice {
 	return out
 }
 
+// HTTPTransport is what ProbeEureka uses, nil for the usual one. Tests with an artificial clock replace it.
+var HTTPTransport http.RoundTripper
+
 // ProbeEureka checks HTTP :8008/setup/eureka_info (never touches Cast port 8009).
 // httpAlive is true on any HTTP response from the port; eurekaOK is true on HTTP 200 OK.
 func ProbeEureka(ctx context.Context, ip string, eurekaPort int) (httpAlive bool, eurekaOK bool, uptime float64) {
@@ -251,7 +254,7 @@ func ProbeEureka(ctx context.Context, ip string, eurekaPort int) (httpAlive bool
 		eurekaPort = 8008
 	}
 
-	httpClient := &http.Client{Timeout: 1500 * time.Millisecond}
+	httpClient := &http.Client{Timeout: 1500 * time.Millisecond, Transport: HTTPTransport}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://%s:%d/setup/eureka_info", ip, eurekaPort), nil)
 	if err != nil {
 		return false, false, 0

@@ -273,6 +273,12 @@ sub start {
 	my $class = shift;
 	return if alive();
 
+	require Plugins::TrmCast::Silence;
+	if (!Plugins::TrmCast::Silence::installed()) {
+		$log->error('TrmCast is not started: it cannot make sure that rooms stay silent on this version of Lyrion.');
+		return;
+	}
+
 	if (!isPlatformSupported()) {
 		$log->error('TrmCast does not support this environment (' . platformLabel() . ').');
 		return;
@@ -314,7 +320,25 @@ sub start {
 	}
 
 	eval {
-		$proc = Proc::Background->new({ die_upon_destroy => 1 }, $path, @args);
+		if ($osId ne 'Windows' && open(my $nullIn, '<', '/dev/null') && open(my $nullOut, '>', '/dev/null')) {
+			# Detach OS fds 0/1/2 via POSIX::dup2 (bypasses Lyrion's tied Slim::Utils::Log::Trapper)
+			# so boot wrappers (e.g. piCorePlayer bootlocal.sh | tee) never hang waiting for EOF.
+			my $save0 = POSIX::dup(0);
+			my $save1 = POSIX::dup(1);
+			my $save2 = POSIX::dup(2);
+			POSIX::dup2(fileno($nullIn),  0);
+			POSIX::dup2(fileno($nullOut), 1);
+			POSIX::dup2(fileno($nullOut), 2);
+			my $bgErr;
+			eval { $proc = Proc::Background->new({ die_upon_destroy => 1 }, $path, @args); };
+			$bgErr = $@;
+			if (defined $save0) { POSIX::dup2($save0, 0); POSIX::close($save0); }
+			if (defined $save1) { POSIX::dup2($save1, 1); POSIX::close($save1); }
+			if (defined $save2) { POSIX::dup2($save2, 2); POSIX::close($save2); }
+			die $bgErr if $bgErr;
+		} else {
+			$proc = Proc::Background->new({ die_upon_destroy => 1 }, $path, @args);
+		}
 	};
 	if ($@) {
 		$log->error("TrmCast failed to start $path: $@");

@@ -104,6 +104,10 @@ sub initPlugin {
 
 	_installSqueezePlayGuards();
 
+	# Before any player can connect.
+	require Plugins::TrmCast::Silence;
+	Plugins::TrmCast::Silence::install();
+
 	$class->SUPER::initPlugin(@_);
 
 	Slim::Control::Request::addDispatch(['trmcast', 'streaming'], [1, 1, 0, \&_streamingQuery]);
@@ -123,6 +127,7 @@ sub initPlugin {
 sub shutdownPlugin {
 	require Plugins::TrmCast::Daemon;
 	Slim::Control::Request::unsubscribe(\&_onClientConnected);
+	Plugins::TrmCast::Silence::shutdown();
 	Plugins::TrmCast::Daemon->stop;
 }
 

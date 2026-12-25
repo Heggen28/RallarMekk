@@ -13,9 +13,13 @@
 
 ---
 
-## Kjent problem
+## Kjente problemer
 
 Nest Hub-skjermer kan henge seg slik at port `8009` slutter å svare, og da virker ikke Cast før skjermen er startet på nytt. TrmCast har fjernet tilkoblingene i tomgang, som er en mistenkt årsak, men det er ikke vist at det hjelper. TrmCast kan ikke vekke en skjerm som henger.
+
+**Nye Cast-rom kan starte av seg selv første gang de slås på.** Lyrion gir nye spillere valget «Stans avspilling midlertidig når av / Fortsett avspilling ved oppstart». Når du har slått på et nytt rom i TrmCast, velger du rommet under spillerinnstillingene i Lyrion og setter «Fortsett ved oppstart» til «Stans avspilling midlertidig når av / Behold midlertidig stans ved oppstart».
+
+Blir det stille i mer enn 15 sekunder midt i et spor, stopper rommet, og noen må trykke spill igjen. Mister ett rom i en synkronisert gruppe strømmen, stopper hele gruppen. Reglene står i `ENDRINGER.md`.
 
 ---
 
@@ -60,6 +64,8 @@ Tjenesten ligger i `TrmCast/daemon`, selve pluginen i `Plugin/TrmCast`. Fra rotm
 ```sh
 (cd TrmCast/daemon && go test ./...)
 perl TrmCast/test/platform.pl
+perl TrmCast/test/plugin.pl
+perl TrmCast/test/silence.pl /usr/local/slimserver
 python tools/build_lyrion_repo.py
 ```
 
@@ -67,7 +73,14 @@ Skriptet bygger alle 9 binærfiler, kontrollerer dem mot `TrmCast/Bin.sha256` og
 
 ---
 
-## Hva som faktisk er prøvd (teststatus for v0.2.2.c1)
+## Hva som faktisk er prøvd (teststatus for v0.2.2.c8)
+
+**0.2.2.c8 er prøvd to steder:**
+
+- **Linux x86_64:** ekte Lyrion 9.1 og simulerte Cast-enheter.
+- **Raspberry Pi 5 med piCorePlayer og ekte Cast-høyttalere, med volumet på 0:** nettbrudd i 10 sekunder, 3 minutter og 6 minutter, pause i 30 minutter, omstart av Lyrion under pause, og en gruppe på to høyttalere der begge ble startet på nytt eller falt ut. Musikken startet ikke av seg selv. Volumhopp på en ekte høyttaler er ikke prøvd.
+
+Det som står i tabellen om andre miljøer, gjelder 0.2.2 og 0.2.2.c1. Reglene for når musikk kan starte, står i `ENDRINGER.md`.
 
 Oversikten under skiller tydelig mellom miljøer der **selve binærfilen er startet og testet med oppstart, avspilling, stopp og foreldrevakt**, og miljøer der binærfilen foreløpig bare er krysskompilert og kontrollert statisk.
 
@@ -75,7 +88,7 @@ Oversikten under skiller tydelig mellom miljøer der **selve binærfilen er star
 |---|---|---|---|
 | **Windows 11 (x86_64)** | `trmcast.exe` | **Prøvd live i 0.2.2** (`e2e_binary_test.go` + alle Go-tester) | Kompilert `trmcast.exe` startet mot simulert Lyrion (Slimproto + HTTP) og TLS Cast-mottaker: bekreftet 0 tomgangskoblinger til port `8009`, full lydstrøm byte-for-byte, `STOP` og avslutning ved drept foreldreprosess. |
 | **Linux aarch64** | `trmcast-linux-aarch64` | **Prøvd live** på Raspberry Pi 5 / piCorePlayer (Lyrion 9.1.1) | Avspilling på en ekte Cast-enhet, følgeskjerm på en Nest Hub og 0 koblinger til port `8009` i ett minutts tomgang. |
-| **Linux x86_64** | `trmcast-linux-x86_64` | **Prøvd live** mot ekte Lyrion 9.1 og simulerte Cast-enheter | 46 feiltester, 21 tester av følgeskjermen og alle Go-tester bestått. |
+| **Linux x86_64** | `trmcast-linux-x86_64` | **Prøvd live** mot ekte Lyrion 9.1 og simulerte Cast-enheter | 0.2.2.c1: 46 feiltester, 21 tester av følgeskjermen og alle Go-tester bestått. |
 | **Linux ARMv7 (`GOARM=7`)** | `trmcast-linux-armv7` | Bare oppstart i emulator (QEMU), ikke kjørt på ekte ARMv7-maskinvare | Krysskompilert (`GOARM=7`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=7` buildinfo bekreftet. |
 | **Linux ARMv6 (`GOARM=6`)** | `trmcast-linux-armv6` | Bare oppstart i emulator (QEMU), ikke kjørt på ekte ARMv6-maskinvare | Krysskompilert (`GOARM=6`), `go vet` + testbinær kompilert, ELF32 `EM_ARM` statisk og `GOARM=6` buildinfo bekreftet. |
 | **Linux x86 (`386`)** | `trmcast-linux-x86` | Bare oppstart på 64-bit Linux, ikke kjørt på et ekte 32-bit system | Krysskompilert (`GOARCH=386`), `go vet` + testbinær kompilert, ELF32 `EM_386` statisk bekreftet. |

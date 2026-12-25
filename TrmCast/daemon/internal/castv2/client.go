@@ -24,6 +24,9 @@ const (
 	launchTimeout    = 5 * time.Second
 )
 
+// DialContext opens the connection to a device. Tests with an artificial clock replace it.
+var DialContext = (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}).DialContext
+
 type MediaMetadata struct {
 	Title      string
 	Artist     string
@@ -179,9 +182,8 @@ func (c *Client) EnsureConnected(ctx context.Context) error {
 		return errors.New("castv2: device endpoint unknown")
 	}
 
-	dialer := &net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}
 	addr := net.JoinHostPort(host, fmt.Sprintf("%d", port))
-	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
+	rawConn, err := DialContext(ctx, "tcp", addr)
 	if err != nil {
 		if ctx.Err() == nil && c.cb.OnConnectError != nil {
 			c.cb.OnConnectError(err)
@@ -233,12 +235,18 @@ func (c *Client) EnsureConnected(ctx context.Context) error {
 
 // Disconnect cleanly sends Cast CLOSE messages and TLS CloseNotify.
 func (c *Client) Disconnect() {
-	c.disconnect(nil)
+	c.disconnect(nil, false)
+}
+
+// Abort closes the connection and throws away everything the device has not received. A command that
+// is stuck in a dead connection can otherwise arrive minutes later, and start the music then.
+func (c *Client) Abort() {
+	c.disconnect(nil, true)
 }
 
 // disconnect closes the connection. With only != nil it does nothing unless that is still the
 // current connection, so an old goroutine cannot close a newer one.
-func (c *Client) disconnect(only *tls.Conn) {
+func (c *Client) disconnect(only *tls.Conn, abort bool) {
 	c.mu.Lock()
 	if (!c.connected && c.conn == nil) || (only != nil && c.conn != only) {
 		c.mu.Unlock()
@@ -256,6 +264,7 @@ func (c *Client) disconnect(only *tls.Conn) {
 	c.transportID = ""
 	c.sessionID = ""
 	c.joined = ""
+	c.lastPlayerState = "" // Unknown until the device tells, so that an old pause cannot keep the next connection open.
 	c.stopCh = nil
 	c.mu.Unlock()
 
@@ -267,7 +276,12 @@ func (c *Client) disconnect(only *tls.Conn) {
 		}
 	}
 
-	if conn != nil {
+	if conn != nil && abort {
+		if tcp, ok := conn.NetConn().(*net.TCPConn); ok {
+			_ = tcp.SetLinger(0)
+		}
+		_ = conn.NetConn().Close() // Without the goodbye of TLS, which could wait for a stuck write.
+	} else if conn != nil {
 		c.writeMu.Lock()
 		_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 		if tid != "" {
@@ -410,11 +424,11 @@ func (c *Client) heartbeatLoop(conn *tls.Conn, stopCh chan struct{}) {
 				return
 			}
 			if stale {
-				c.disconnect(conn)
+				c.disconnect(conn, true)
 				return
 			}
 			if err := c.sendJSON(DefaultReceiverID, NamespaceHeartbeat, map[string]any{"type": "PING"}); err != nil {
-				c.disconnect(conn)
+				c.disconnect(conn, true)
 				return
 			}
 		}
@@ -430,7 +444,7 @@ func (c *Client) readLoop(conn *tls.Conn, stopCh chan struct{}) {
 			case <-stopCh:
 				return
 			default:
-				c.disconnect(conn)
+				c.disconnect(conn, true)
 				return
 			}
 		}
@@ -536,7 +550,22 @@ func (c *Client) handleReceiverStatus(raw string) {
 		c.sessionID = ""
 		c.joined = ""
 	}
+	// The app can end without a word about the track, and leave the connection open: after about 20
+	// minutes of pause, or when somebody stops casting.
+	ended := !c.loadPending && c.ownSession > 0 && !c.ownEnded && c.transportID != c.ownTransport
+	last := MediaStatus{MediaSessionID: c.ownSession, PlayerState: "IDLE", IdleReason: "INTERRUPTED", CurrentTime: -1, Tag: c.loadTag}
+	if ended {
+		c.ownEnded = true
+		c.lastPlayerState = "IDLE"
+	}
 	c.mu.Unlock()
+
+	if ended {
+		c.resetIdleTimerLocked(false)
+		if c.cb.OnMediaStatus != nil {
+			c.cb.OnMediaStatus(last)
+		}
+	}
 
 	if parsed.Status.Volume != nil && c.cb.OnVolumeChanged != nil {
 		c.cb.OnVolumeChanged(parsed.Status.Volume.Level, parsed.Status.Volume.Muted)
@@ -622,6 +651,14 @@ func (c *Client) ReattachMediaSession(ctx context.Context) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// OwnAppIdle reports whether the media app that got the last Load still runs and has got nothing else to
+// play since. A device that has restarted has no app, or another one.
+func (c *Client) OwnAppIdle() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.transportID != "" && c.transportID == c.ownTransport && c.ownSession > 0 && c.seenSession <= c.ownSession
 }
 
 // join opens the virtual connection to the media app. Media messages are ignored without it.
@@ -923,7 +960,12 @@ func (c *Client) GetMediaStatus(ctx context.Context) error {
 	c.mu.Lock()
 	tid := c.transportID
 	conn := c.connected
+	lost := c.ownSession > 0 && !c.ownEnded
 	c.mu.Unlock()
+	if conn && tid == "" && lost {
+		// The app has closed its side. Ask the device if it still runs.
+		return c.sendJSON(DefaultReceiverID, NamespaceReceiver, map[string]any{"type": "GET_STATUS", "requestId": c.nextReqID()})
+	}
 	if !conn || tid == "" {
 		return nil
 	}

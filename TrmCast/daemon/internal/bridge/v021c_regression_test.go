@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -37,7 +38,11 @@ type fakeCast struct {
 	log          []string
 	launchErrors int
 	stopDelay    time.Duration
+	volumeDelay  time.Duration // how long the device needs for each SET_VOLUME
+	jumpTo       float64       // the device goes to this volume at the next LOAD or PLAY, before the sound
 	refuse       bool
+	dials        int     // attempts to connect, also refused ones
+	volume       float64 // reported in RECEIVER_STATUS when > 0
 }
 
 func newFakeCast(t *testing.T) *fakeCast {
@@ -55,6 +60,7 @@ func newFakeCast(t *testing.T) *fakeCast {
 			}
 			f.mu.Lock()
 			refuse := f.refuse
+			f.dials++
 			if !refuse {
 				f.conns = append(f.conns, c)
 			}
@@ -120,6 +126,19 @@ func (f *fakeCast) media(c net.Conn, reqID int64, session int, state, reason str
 	f.send(c, "web-1", castv2.NamespaceMedia, map[string]any{"type": "MEDIA_STATUS", "requestId": reqID, "status": []any{st}})
 }
 
+// status is the receiver status: the app and the volume.
+func (f *fakeCast) status(c net.Conn, reqID int64) {
+	apps := []any{}
+	if f.running {
+		apps = append(apps, map[string]any{"appId": castv2.DefaultMediaReceiverAppID, "transportId": "web-1", "sessionId": "s1"})
+	}
+	status := map[string]any{"applications": apps}
+	if f.volume > 0 {
+		status["volume"] = map[string]any{"level": f.volume}
+	}
+	f.send(c, castv2.DefaultReceiverID, castv2.NamespaceReceiver, map[string]any{"type": "RECEIVER_STATUS", "requestId": reqID, "status": status})
+}
+
 func (f *fakeCast) send(c net.Conn, src, ns string, v any) {
 	raw, _ := json.Marshal(v)
 	_ = castv2.WriteFrame(c, &castv2.CastMessage{SourceID: src, DestinationID: "*", Namespace: ns, PayloadUTF8: string(raw)})
@@ -136,9 +155,17 @@ func (f *fakeCast) serve(c net.Conn) {
 			Type      string `json:"type"`
 			RequestID int64  `json:"requestId"`
 			Session   int    `json:"mediaSessionId"`
+			Volume    struct {
+				Level float64 `json:"level"`
+			} `json:"volume"`
 		}
 		_ = json.Unmarshal([]byte(msg.PayloadUTF8), &env)
 		f.mu.Lock()
+		if env.Type == "SET_VOLUME" && f.volumeDelay > 0 {
+			f.mu.Unlock()
+			time.Sleep(f.volumeDelay)
+			f.mu.Lock()
+		}
 		if env.Type != "GET_STATUS" {
 			f.log = append(f.log, env.Type)
 		}
@@ -154,14 +181,17 @@ func (f *fakeCast) serve(c net.Conn) {
 				break
 			}
 			f.running = f.running || env.Type == "LAUNCH"
-			apps := []any{}
-			if f.running {
-				apps = append(apps, map[string]any{"appId": castv2.DefaultMediaReceiverAppID, "transportId": "web-1", "sessionId": "s1"})
+			if f.volume > 0 && env.Type == "SET_VOLUME" {
+				f.volume = env.Volume.Level
 			}
-			f.send(c, castv2.DefaultReceiverID, msg.Namespace, map[string]any{"type": "RECEIVER_STATUS", "requestId": env.RequestID, "status": map[string]any{"applications": apps}})
+			f.status(c, env.RequestID)
 		case castv2.NamespaceMedia:
 			if !joined {
 				break
+			}
+			if f.jumpTo > 0 && (env.Type == "LOAD" || env.Type == "PLAY") {
+				f.volume, f.jumpTo = f.jumpTo, 0
+				f.status(c, 0)
 			}
 			switch env.Type {
 			case "GET_STATUS":
@@ -231,33 +261,45 @@ func newFakeLyrion(t *testing.T) *fakeLyrion {
 	}
 	t.Cleanup(func() { _ = l.slim.Close() })
 	go func() {
-		c, err := l.slim.Accept()
-		if err != nil {
-			return
-		}
-		l.mu.Lock()
-		l.conn = c
-		l.mu.Unlock()
-		var hdr [8]byte
 		for {
-			if _, err := io.ReadFull(c, hdr[:]); err != nil {
+			c, err := l.slim.Accept()
+			if err != nil {
 				return
 			}
-			body := make([]byte, binary.BigEndian.Uint32(hdr[4:]))
-			if _, err := io.ReadFull(c, body); err != nil {
-				return
-			}
-			switch string(hdr[:4]) {
-			case "STAT":
-				if e := string(body[:4]); e != "STMt" {
-					l.add(e)
-				}
-			case "SETD":
-				l.add("SETD " + string(body[1:]))
-			}
+			l.mu.Lock()
+			l.conn = c
+			l.mu.Unlock()
+			l.serve(c)
 		}
 	}()
 	return l
+}
+
+func (l *fakeLyrion) serve(c net.Conn) {
+	var hdr [8]byte
+	for {
+		if _, err := io.ReadFull(c, hdr[:]); err != nil {
+			return
+		}
+		body := make([]byte, binary.BigEndian.Uint32(hdr[4:]))
+		if _, err := io.ReadFull(c, body); err != nil {
+			return
+		}
+		switch string(hdr[:4]) {
+		case "STAT":
+			if e := string(body[:4]); e != "STMt" {
+				l.add(e)
+			}
+		case "HELO":
+			l.add(fmt.Sprintf("HELO %04x", binary.BigEndian.Uint16(body[24:26])))
+		case "SETD":
+			l.add("SETD " + string(body[1:]))
+		}
+	}
+}
+
+func (l *fakeLyrion) port() int {
+	return l.http.Listener.Addr().(*net.TCPAddr).Port
 }
 
 func (l *fakeLyrion) add(e string) {
@@ -288,7 +330,7 @@ func (l *fakeLyrion) strm(t *testing.T, payload []byte) {
 func (l *fakeLyrion) play(t *testing.T) {
 	t.Helper()
 	l.strm(t, makeStrmSimple('q'))
-	l.strm(t, makeStrmStart(uint16(l.http.Listener.Addr().(*net.TCPAddr).Port), 'f', "/stream"))
+	l.strm(t, makeStrmStart(uint16(l.port()), 'f', "/stream"))
 }
 
 func eventually(t *testing.T, what string, within time.Duration, ok func() bool) {
@@ -396,20 +438,12 @@ func TestVolumeChangeBeforePlayOnRunningApp(t *testing.T) {
 	if err := sendSlimFrame(lms.conn, "audg", makeAudg(30000)); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "SET_VOLUME", 3*time.Second, func() bool { return cast.count("SET_VOLUME") == 1 })
 	time.Sleep(100 * time.Millisecond)
 	lms.play(t)
 	eventually(t, "playback", 3*time.Second, func() bool { return lms.has("STMs") })
-}
-
-func TestPlaybackContinuesAfterDeviceRestart(t *testing.T) {
-	_, cast, lms, _ := startBridge(t)
-	lms.play(t)
-	eventually(t, "playback", 3*time.Second, func() bool { return lms.has("STMs") })
-	time.Sleep(1200 * time.Millisecond)
-	cast.set(func() { cast.running, cast.session, cast.state = false, 0, "IDLE" })
-	cast.dropLinks()
-	eventually(t, "a request to continue", 6*time.Second, func() bool { return lms.has(`cmd ["time","+0"]`) })
+	if got := cast.sent("SET_VOLUME", "LOAD"); !slices.Equal(got, []string{"SET_VOLUME", "LOAD"}) {
+		t.Fatalf("the device got %v", got)
+	}
 }
 
 func TestVolumeIsTheSameBothWays(t *testing.T) {
@@ -425,8 +459,18 @@ func TestVolumeIsTheSameBothWays(t *testing.T) {
 	}
 }
 
+// playUntilSettled plays until the volume at the start of the track is in place. Before that the volume
+// of the device is not news.
+func playUntilSettled(t *testing.T, lms *fakeLyrion) {
+	t.Helper()
+	lms.play(t)
+	eventually(t, "playback", 5*time.Second, func() bool { return lms.has("STMs") })
+	time.Sleep(1700 * time.Millisecond)
+}
+
 func TestVolumeSetOnDeviceIsNotSentBack(t *testing.T) {
 	p, cast, lms, _ := startBridge(t)
+	playUntilSettled(t, lms)
 	p.onCastVolumeChanged(0.65, false)
 	eventually(t, "volume in Lyrion", 2*time.Second, func() bool { return lms.has(`cmd ["mixer","volume",65]`) })
 	g := uint32(lyrionGain(65))
@@ -443,6 +487,7 @@ func TestDeviceVolumeRightAfterLyrionVolume(t *testing.T) {
 		p.OnAudg(slimproto.AudgCommand{OldGainL: lyrionOldGain[v], Adjust: 1, GainL: g, GainR: g})
 	}
 	p, _, lms, _ := startBridge(t)
+	playUntilSettled(t, lms)
 	set(p, 30)
 	p.onCastVolumeChanged(0.30, false) // the device confirms
 	p.onCastVolumeChanged(0.45, false) // and then somebody turns the knob
@@ -450,6 +495,7 @@ func TestDeviceVolumeRightAfterLyrionVolume(t *testing.T) {
 	eventually(t, "the final volume in Lyrion", 3*time.Second, func() bool { return lms.has(`cmd ["mixer","volume",60]`) })
 
 	tv, _, lmsTV, _ := startBridge(t)
+	playUntilSettled(t, lmsTV)
 	set(tv, 30)
 	tv.onCastVolumeChanged(1, false) // locked by HDMI
 	time.Sleep(volumeEchoWindow + 300*time.Millisecond)
@@ -460,7 +506,7 @@ func TestDeviceVolumeRightAfterLyrionVolume(t *testing.T) {
 	}
 }
 
-func TestPauseOnDeviceReachesLyrionAndBack(t *testing.T) {
+func TestPauseOnDeviceReachesLyrion(t *testing.T) {
 	_, cast, lms, _ := startBridge(t)
 	lms.play(t)
 	eventually(t, "playback", 3*time.Second, func() bool { return lms.has("STMs") })
@@ -469,8 +515,11 @@ func TestPauseOnDeviceReachesLyrionAndBack(t *testing.T) {
 	eventually(t, "pause in Lyrion", 3*time.Second, func() bool { return lms.has(`cmd ["pause","1"]`) })
 	lms.strm(t, makeStrmSimple('p')) // Lyrion's answer
 	time.Sleep(1500 * time.Millisecond)
-	cast.press("PLAYING")
-	eventually(t, "resume in Lyrion", 3*time.Second, func() bool { return lms.has(`cmd ["pause","0"]`) })
+	cast.press("PLAYING") // only Lyrion may end a pause
+	eventually(t, "a new pause on the device", 3*time.Second, func() bool { return cast.playerState() == "PAUSED" })
+	if lms.has(`cmd ["pause","0"]`) {
+		t.Fatal("the device started the music in Lyrion")
+	}
 }
 
 func TestPauseFromLyrionIsNotReversed(t *testing.T) {

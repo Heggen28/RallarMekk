@@ -88,6 +88,21 @@ func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index
 	}, nil
 }
 
+// canContinue reports whether Lyrion can send the current track again with "time +0": it can seek in
+// the track, or the track has no length, like a radio station.
+func canContinue(cli *http.Client, cfg *config.Config, mac string) bool {
+	var parsed struct {
+		Result struct {
+			CanSeek  lyrionValue `json:"can_seek"`
+			Duration lyrionValue `json:"duration"`
+		} `json:"result"`
+	}
+	if err := queryLyrion(cli, cfg, mac, &parsed, "status", "-", 1); err != nil {
+		return true
+	}
+	return parsed.Result.CanSeek.seconds() > 0 || parsed.Result.Duration.seconds() <= 0
+}
+
 // coverURL gives the address the device can fetch the cover from. Lyrion answers with a full address,
 // a path on the server ("/imageproxy/...") or, for its own library, a cover ID. Remote tracks have a
 // negative cover ID without a picture behind it.
@@ -101,4 +116,15 @@ func coverURL(server, artwork, coverID string) string {
 		return server + "/music/" + coverID + "/cover.jpg"
 	}
 	return ""
+}
+
+// alarmRings reports whether an alarm clock in Lyrion is going off on this player.
+func alarmRings(cli *http.Client, cfg *config.Config, mac string) bool {
+	var parsed struct {
+		Result struct {
+			AlarmState string `json:"alarm_state"`
+		} `json:"result"`
+	}
+	err := queryLyrion(cli, cfg, mac, &parsed, "status", "-", 1, "alarmData:1")
+	return err == nil && parsed.Result.AlarmState == "active"
 }

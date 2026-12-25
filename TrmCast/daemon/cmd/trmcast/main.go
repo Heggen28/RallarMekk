@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -563,10 +562,14 @@ func (m *Manager) StopAll() {
 	screens := m.screens
 	m.screens = make(map[string]*bridge.Screen)
 	m.mu.Unlock()
-	for _, p := range ps {
-		p.Stop()
-	}
 	var wg sync.WaitGroup
+	for _, p := range ps {
+		wg.Add(1)
+		go func(p *bridge.Player) {
+			defer wg.Done()
+			p.Stop()
+		}(p)
+	}
 	for _, s := range screens {
 		wg.Add(1)
 		go func(s *bridge.Screen) {
@@ -598,10 +601,8 @@ func main() {
 	}
 
 	if *logPath != "" {
-		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		if err == nil {
-			defer f.Close()
-			log.SetOutput(io.MultiWriter(os.Stderr, f))
+		if f, err := openLogFile(*logPath, maxLogSize); err == nil {
+			log.SetOutput(f)
 		}
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
