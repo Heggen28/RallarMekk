@@ -16,6 +16,7 @@ use URI::Escape qw(uri_escape_utf8 uri_unescape);
 use Slim::Control::Request;
 use Slim::Player::ProtocolHandlers;
 use Slim::Utils::Log;
+use Slim::Utils::Prefs;
 use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 
@@ -184,21 +185,376 @@ sub _tabFeed {
 	};
 }
 
+sub _sortLabel {
+	my ($client, $sort) = @_;
+	my %map = (
+		newest   => 'PLUGIN_TRMPOCKETCASTS_SORT_NEWEST',
+		oldest   => 'PLUGIN_TRMPOCKETCASTS_SORT_OLDEST',
+		shortest => 'PLUGIN_TRMPOCKETCASTS_SORT_SHORTEST',
+		longest  => 'PLUGIN_TRMPOCKETCASTS_SORT_LONGEST',
+		title    => 'PLUGIN_TRMPOCKETCASTS_SORT_TITLE',
+	);
+	return _tr($client, $map{$sort || 'newest'} || 'PLUGIN_TRMPOCKETCASTS_SORT_NEWEST');
+}
+
+sub _langForClient {
+	my ($client) = @_;
+	my $l = ($client && $client->can('languageOverride') ? ($client->languageOverride // '') : '')
+		|| (eval { preferences('server')->get('language') } // '')
+		|| 'EN';
+	return uc($l) =~ /^N[OB]/ ? 'NO' : 'EN';
+}
+
+sub _shortText {
+	my ($s, $max) = @_;
+	$s //= '';
+	$s =~ s/\s+/ /g;
+	$s =~ s/^\s+|\s+$//g;
+	$max ||= 120;
+	return length($s) > $max ? substr($s, 0, $max - 1) . '…' : $s;
+}
+
+sub _podItem {
+	my ($client, $acc, $p) = @_;
+	my @l2;
+	push @l2, $p->{author} if defined($p->{author}) && length($p->{author});
+	push @l2, _tr($client, 'PLUGIN_TRMPOCKETCASTS_SUBSCRIBED') if $p->{subscribed};
+	return {
+		name  => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+		line1 => $p->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'),
+		line2 => join(' · ', @l2),
+		type  => 'link',
+		image => $p->{image},
+		url   => _podFeed($acc, $p->{uuid}),
+	};
+}
+
+sub _podAboutFeed {
+	my ($d) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		my @items;
+		push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_AUTHOR_LABEL', $d->{author}), type => 'text' }
+			if defined($d->{author}) && length($d->{author});
+		push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_CATEGORY_LABEL', $d->{category}), type => 'text' }
+			if defined($d->{category}) && length($d->{category});
+		my $desc = $d->{description} // '';
+		$desc =~ s/^\s+|\s+$//g;
+		if (length $desc) {
+			for my $para (split /\n+/, $desc) {
+				$para =~ s/^\s+|\s+$//g;
+				push @items, { name => $para, type => 'text' } if length $para;
+			}
+		}
+		push @items, { name => $d->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST'), type => 'text' } unless @items;
+		$cb->({ items => \@items });
+	};
+}
+
+sub _subscribeActionFeed {
+	my ($acc, $uuid, $subscribe, $sort) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::set_podcast_subscription($acc, $uuid, $subscribe ? 1 : 0, sub {
+			my $msg = $subscribe
+				? _tr($client, 'PLUGIN_TRMPOCKETCASTS_SUBSCRIBED_OK')
+				: _tr($client, 'PLUGIN_TRMPOCKETCASTS_UNSUBSCRIBED_OK');
+			$cb->({ items => [
+				{ name => $msg, type => 'text' },
+				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_PODCAST'), type => 'link', url => _podFeed($acc, $uuid, { sort => $sort || 'newest', force => 1 }) },
+			] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _unsubscribeConfirmFeed {
+	my ($acc, $uuid, $sort) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		$cb->({ items => [
+			{
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_CONFIRM_UNSUBSCRIBE'),
+				type => 'link',
+				url  => _subscribeActionFeed($acc, $uuid, 0, $sort),
+			},
+			{
+				name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_CANCEL'),
+				type => 'link',
+				url  => _podFeed($acc, $uuid, { sort => $sort || 'newest' }),
+			},
+		] });
+	};
+}
+
+sub _podSortFeed {
+	my ($acc, $uuid, $curSort) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		my @opts = qw(newest oldest shortest longest title);
+		my @items = map {
+			my $s = $_;
+			my $lbl = _sortLabel($client, $s);
+			$lbl = '* ' . $lbl if $s eq ($curSort || 'newest');
+			{
+				name => $lbl,
+				type => 'link',
+				url  => _podFeed($acc, $uuid, { sort => $s, offset => 0 }),
+			}
+		} @opts;
+		$cb->({ items => \@items });
+	};
+}
+
+sub _podSearchFeed {
+	my ($acc, $uuid, $sort) = @_;
+	return sub {
+		my ($client, $cb, $args) = @_;
+		my $q = ($args && defined $args->{search}) ? $args->{search} : '';
+		$q =~ s/^\s+|\s+$//g;
+		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_RESULTS'), type => 'text' } ] })
+			unless length $q;
+		_podFeed($acc, $uuid, { sort => $sort || 'newest', q => $q, offset => 0 })->($client, $cb, $args);
+	};
+}
+
 sub _podFeed {
-	my ($acc, $uuid) = @_;
+	my ($acc, $uuid, $opts) = @_;
+	$opts ||= {};
+	my $offset = int($opts->{offset} || 0);
+	$offset = 0 if $offset < 0;
+	my $limit  = int($opts->{limit}  || 50);
+	$limit = 50 if $limit <= 0;
+	my $sort   = $opts->{sort} || 'newest';
+	my $q      = $opts->{q} // '';
+	my $force  = $opts->{force} ? 1 : 0;
+
 	return sub {
 		my ($client, $cb) = @_;
 		Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $uuid, sub {
 			my $d = shift || {};
+			my $curSort = $d->{sort} || $sort;
+			my @items;
+
+			if ($offset == 0 && !length($q)) {
+				if ((defined($d->{description}) && length($d->{description}))
+					|| (defined($d->{author}) && length($d->{author}))
+					|| (defined($d->{category}) && length($d->{category}))) {
+					my $summary = _shortText($d->{description} || $d->{author} || '', 120);
+					push @items, {
+						name  => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ABOUT_PODCAST'),
+						line1 => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ABOUT_PODCAST'),
+						line2 => $summary,
+						type  => 'link',
+						image => $d->{image},
+						url   => _podAboutFeed($d),
+					};
+				}
+
+				if ($d->{subscribed}) {
+					push @items, {
+						name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_UNSUBSCRIBE_MENU'),
+						type => 'link',
+						url  => _unsubscribeConfirmFeed($acc, $uuid, $curSort),
+					};
+				} else {
+					push @items, {
+						name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_SUBSCRIBE'),
+						type => 'link',
+						url  => _subscribeActionFeed($acc, $uuid, 1, $curSort),
+					};
+				}
+
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_SORT_MENU', _sortLabel($client, $curSort)),
+					type => 'link',
+					url  => _podSortFeed($acc, $uuid, $curSort),
+				};
+
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_SEARCH_IN_PODCAST'),
+					type => 'search',
+					url  => _podSearchFeed($acc, $uuid, $curSort),
+				};
+			}
+
 			my @eps = @{ $d->{episodes} || [] };
-			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES'), type => 'text' } ] }) unless @eps;
-			$cb->({ items => [ map { _epItem($client, $acc, $_, 0) } @eps ] });
+			if (@eps) {
+				push @items, map { _epItem($client, $acc, $_, 0) } @eps;
+			} else {
+				push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES'), type => 'text' };
+			}
+
+			if ($d->{has_more}) {
+				my $nextOffset = $offset + $limit;
+				my $total      = int($d->{total_episodes} || ($nextOffset + $limit));
+				my $from       = $nextOffset + 1;
+				my $to         = $nextOffset + $limit;
+				$to = $total if $to > $total;
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MORE_EPISODES', $from, $to, $total),
+					type => 'link',
+					url  => _podFeed($acc, $uuid, {
+						offset => $nextOffset,
+						limit  => $limit,
+						sort   => $curSort,
+						q      => $q,
+					}),
+				};
+			}
+
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) }, {
+			offset => $offset,
+			limit  => $limit,
+			sort   => $sort,
+			q      => $q,
+			force  => $force,
+		});
+	};
+}
+
+sub _searchFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb, $args) = @_;
+		my $term = ($args && defined $args->{search}) ? $args->{search} : '';
+		$term =~ s/^\s+|\s+$//g;
+		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_RESULTS'), type => 'text' } ] })
+			unless length $term;
+		Plugins::TrmPocketCasts::Api::search_combined($acc, $term, {
+			type   => 'all',
+			offset => 0,
+			limit  => 30,
+		}, sub {
+			my $res = shift || {};
+			my @items;
+			for my $p (@{ $res->{podcasts} || [] }) {
+				push @items, _podItem($client, $acc, $p);
+			}
+			for my $ep (@{ $res->{episodes} || [] }) {
+				push @items, _epItem($client, $acc, $ep, 1);
+			}
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_RESULTS'), type => 'text' } ] })
+				unless @items;
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _discoverListFeed {
+	my ($acc, $sourceId, $region, $offset) = @_;
+	$offset = int($offset || 0);
+	$offset = 0 if $offset < 0;
+	my $limit = 30;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::discover_list($acc, $sourceId, {
+			region => $region || '',
+			offset => $offset,
+			limit  => $limit,
+		}, sub {
+			my $d = shift || {};
+			my @items;
+			for my $it (@{ $d->{items} || [] }) {
+				if (($it->{item_type} || '') eq 'episode') {
+					push @items, _epItem($client, $acc, $it, 1);
+				} else {
+					push @items, _podItem($client, $acc, $it);
+				}
+			}
+			if (!@items) {
+				push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_RESULTS'), type => 'text' };
+			} elsif ($d->{has_more}) {
+				my $nextOffset = $offset + $limit;
+				my $total      = int($d->{total} || ($nextOffset + $limit));
+				my $from       = $nextOffset + 1;
+				my $to         = $nextOffset + $limit;
+				$to = $total if $to > $total;
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MORE_ITEMS', $from, $to, $total),
+					type => 'link',
+					url  => _discoverListFeed($acc, $sourceId, $region, $nextOffset),
+				};
+			}
+			$cb->({ items => \@items });
+		}, sub { $cb->(_errItems($client, $_[0])) });
+	};
+}
+
+sub _discoverFeed {
+	my ($acc, $region, $saveRegion) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		Plugins::TrmPocketCasts::Api::discover_index($acc, {
+			region      => $region || '',
+			save_region => ($saveRegion ? 1 : 0),
+			lang        => _langForClient($client),
+		}, sub {
+			my $d = shift || {};
+			my $curRegion = $d->{region} || $region || 'us';
+			my $curName   = $d->{region_name} || uc($curRegion);
+			my @items;
+
+			for my $sec (@{ $d->{sections} || [] }) {
+				next unless $sec->{source_id};
+				push @items, {
+					name => $sec->{title} || $sec->{id},
+					type => 'link',
+					url  => _discoverListFeed($acc, $sec->{source_id}, $curRegion, 0),
+				};
+			}
+
+			my $cats = $d->{categories} || [];
+			if (@$cats) {
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_DISCOVER_CATEGORIES'),
+					type => 'link',
+					url  => sub {
+						my ($cl, $ccb) = @_;
+						$ccb->({ items => [ map {
+							{
+								name => $_->{name} || $_->{id},
+								type => 'link',
+								url  => _discoverListFeed($acc, $_->{source_id}, $curRegion, 0),
+							}
+						} @$cats ] });
+					},
+				};
+			}
+
+			my $regs = $d->{regions} || [];
+			if (@$regs) {
+				push @items, {
+					name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_DISCOVER_REGION', $curName),
+					type => 'link',
+					url  => sub {
+						my ($cl, $rcb) = @_;
+						$rcb->({ items => [ map {
+							my $code = $_->{code} || '';
+							my $name = $_->{name} || uc($code);
+							$name = '* ' . $name if lc($code) eq lc($curRegion);
+							{
+								name => $name,
+								type => 'link',
+								url  => _discoverFeed($acc, $code, 1),
+							}
+						} @$regs ] });
+					},
+				};
+			}
+
+			push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_RESULTS'), type => 'text' } unless @items;
+			$cb->({ items => \@items });
 		}, sub { $cb->(_errItems($client, $_[0])) });
 	};
 }
 
 sub handleFeed {
 	my ($client, $cb, $args) = @_;
+	my $r = rights($client);
+	if (exists $r->{app_pocketcasts} && !$r->{app_pocketcasts}) {
+		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN'), type => 'text' } ] });
+	}
 	my $acc = accFor($client);
 	if (!$acc) {
 		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_ACCOUNT_FOR_PLAYER'), type => 'text' } ] });
@@ -211,6 +567,8 @@ sub handleFeed {
 		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS'),   type => 'link', url => _tabFeed($acc, 'in_progress') },
 		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES'),  type => 'link', url => _tabFeed($acc, 'new_releases') },
 		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS'), type => 'link', url => _tabFeed($acc, 'subs') },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_SEARCH'),       type => 'search', url => _searchFeed($acc) },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER'),     type => 'link',   url => _discoverFeed($acc) },
 	] });
 }
 
@@ -311,15 +669,10 @@ sub resolve {
 	}
 	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless $kind eq 'ep' && $epUuid;
 
-	# Fersk posisjon fra podkasten; reserve: episoden slik den sto i lista
-	Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $podUuid, sub {
-		my $d = shift || {};
-		my ($ep) = grep { $_->{uuid} eq $epUuid } @{ $d->{episodes} || [] };
-		$play_ep->($ep || $epCache{"$acc:$epUuid"});
-	}, sub {
-		return $play_ep->($epCache{"$acc:$epUuid"}) if $epCache{"$acc:$epUuid"};
-		$fail->($_[0]);
-	});
+	# Resolve episode directly (supports older / uncached trmpc:// episodes)
+	Plugins::TrmPocketCasts::Api::resolve_episode($acc, $podUuid, $epUuid, $epCache{"$acc:$epUuid"}, sub {
+		$play_ep->($_[0]);
+	}, $fail);
 }
 
 sub whenSongPlays {

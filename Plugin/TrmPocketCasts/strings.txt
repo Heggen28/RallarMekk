@@ -233,3 +233,111 @@ PLUGIN_TRMPOCKETCASTS_JS_UNKNOWN
 PLUGIN_TRMPOCKETCASTS_JS_CONFIRM_REMOVE
 	EN	Remove account "%s" from Lyrion?
 	NO	Fjerne kontoen «%s» fra Lyrion?
+
+PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN
+	EN	Access to Pocket Casts is not allowed for this player
+	NO	Tilgang til Pocket Casts er ikke tillatt for denne spilleren
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_SOURCE_ID
+	EN	Missing Discover list ID
+	NO	Mangler liste-id for Oppdag
+
+PLUGIN_TRMPOCKETCASTS_MENU_SEARCH
+	EN	Search
+	NO	Søk
+
+PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER
+	EN	Discover
+	NO	Oppdag
+
+PLUGIN_TRMPOCKETCASTS_NO_RESULTS
+	EN	No results found
+	NO	Ingen treff
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_CATEGORIES
+	EN	Categories
+	NO	Kategorier
+
+PLUGIN_TRMPOCKETCASTS_DISCOVER_REGION
+	EN	Country / Region: %s
+	NO	Land / region: %s
+
+PLUGIN_TRMPOCKETCASTS_ABOUT_PODCAST
+	EN	About this podcast
+	NO	Om podkasten
+
+PLUGIN_TRMPOCKETCASTS_AUTHOR_LABEL
+	EN	Author: %s
+	NO	Forfatter: %s
+
+PLUGIN_TRMPOCKETCASTS_CATEGORY_LABEL
+	EN	Category: %s
+	NO	Kategori: %s
+
+PLUGIN_TRMPOCKETCASTS_SUBSCRIBED
+	EN	Subscribed
+	NO	Abonnerer
+
+PLUGIN_TRMPOCKETCASTS_SUBSCRIBE
+	EN	Subscribe
+	NO	Abonner
+
+PLUGIN_TRMPOCKETCASTS_UNSUBSCRIBE_MENU
+	EN	Unsubscribe...
+	NO	Avslutt abonnement...
+
+PLUGIN_TRMPOCKETCASTS_CONFIRM_UNSUBSCRIBE
+	EN	Confirm unsubscribe
+	NO	Bekreft avslutning av abonnement
+
+PLUGIN_TRMPOCKETCASTS_CANCEL
+	EN	Cancel
+	NO	Avbryt
+
+PLUGIN_TRMPOCKETCASTS_SUBSCRIBED_OK
+	EN	Subscribed to podcast
+	NO	Abonnerer nå på podkasten
+
+PLUGIN_TRMPOCKETCASTS_UNSUBSCRIBED_OK
+	EN	Unsubscribed from podcast
+	NO	Avsluttet abonnementet på podkasten
+
+PLUGIN_TRMPOCKETCASTS_BACK_TO_PODCAST
+	EN	Back to podcast
+	NO	Tilbake til podkasten
+
+PLUGIN_TRMPOCKETCASTS_SORT_MENU
+	EN	Sort: %s
+	NO	Sortering: %s
+
+PLUGIN_TRMPOCKETCASTS_SORT_NEWEST
+	EN	Newest first
+	NO	Nyeste først
+
+PLUGIN_TRMPOCKETCASTS_SORT_OLDEST
+	EN	Oldest first
+	NO	Eldste først
+
+PLUGIN_TRMPOCKETCASTS_SORT_SHORTEST
+	EN	Shortest first
+	NO	Korteste først
+
+PLUGIN_TRMPOCKETCASTS_SORT_LONGEST
+	EN	Longest first
+	NO	Lengste først
+
+PLUGIN_TRMPOCKETCASTS_SORT_TITLE
+	EN	Title (A–Z)
+	NO	Tittel (A–Å)
+
+PLUGIN_TRMPOCKETCASTS_SEARCH_IN_PODCAST
+	EN	Search in this podcast
+	NO	Søk i denne podkasten
+
+PLUGIN_TRMPOCKETCASTS_MORE_EPISODES
+	EN	More episodes (%d–%d of %d)
+	NO	Flere episoder (%d–%d av %d)
+
+PLUGIN_TRMPOCKETCASTS_MORE_ITEMS
+	EN	More (%d–%d of %d)
+	NO	Flere (%d–%d av %d)

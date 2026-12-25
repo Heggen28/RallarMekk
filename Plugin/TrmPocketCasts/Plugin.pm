@@ -288,11 +288,16 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'pc_session'],  [1, 1, 0, \&sessionQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_seek'],     [1, 0, 1, \&seekCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_sync_now'], [1, 0, 0, \&syncNowCmd]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_list'], [0, 1, 1, \&pcListQuery]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_pod'], [0, 1, 1, \&pcPodQuery]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_play'], [1, 0, 1, \&pcPlayCmd]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_done'], [1, 0, 1, \&pcDoneCmd]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_resume_info'], [0, 1, 1, \&resumeInfoQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_list'],          [0, 1, 1, \&pcListQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_pod'],           [0, 1, 1, \&pcPodQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_play'],          [1, 0, 1, \&pcPlayCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_done'],          [1, 0, 1, \&pcDoneCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_search'],        [0, 1, 1, \&pcSearchQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_discover'],      [0, 1, 1, \&pcDiscoverQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_discover_list'], [0, 1, 1, \&pcDiscoverListQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_subscribe'],     [0, 0, 1, \&pcSubscribeCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_unsubscribe'],   [0, 0, 1, \&pcUnsubscribeCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_resume_info'],   [0, 1, 1, \&resumeInfoQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_accounts'], [0, 1, 0, \&accountsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_admin_login'], [0, 0, 1, \&adminLoginCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_admin_import_tok'], [0, 0, 1, \&adminImportTokCmd]);
@@ -755,56 +760,173 @@ sub adminDelAccountCmd {
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
 }
+# Check TrmRettigheter app_pocketcasts permission for a player (when installed).
+sub _checkPocketRights {
+	my ($client) = @_;
+	return (1, undef) unless $client;
+	my $can = Slim::Control::Request::executeRequest(undef, ['can', 'trm', 'rights', '?']);
+	if ($can && $can->getResult('_can')) {
+		my $r = Slim::Control::Request::executeRequest($client, ['trm', 'rights']);
+		my $res = $r ? $r->getResults : undef;
+		if (ref($res) eq 'HASH' && exists $res->{app_pocketcasts} && !$res->{app_pocketcasts}) {
+			return (0, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN'));
+		}
+	}
+	return (1, undef);
+}
+
+# Authorize player rights and resolve the Pocket Casts account for player RPCs.
+# Never falls back to another player's account.
+sub _authorizePlayerAccount {
+	my ($request) = @_;
+	my $client = $request->client;
+	my ($rOk, $rErr) = _checkPocketRights($client);
+	return (0, $rErr) unless $rOk;
+
+	my $reqAcc   = _trim($request->getParam('acc') // '');
+	my $boardAcc = $client ? _trim(_boardAcc($client, 'pocket')) : '';
+
+	if (length $boardAcc) {
+		if (length($reqAcc) && $reqAcc ne $boardAcc) {
+			return (0, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN'));
+		}
+		return (0, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $boardAcc))
+			unless Plugins::TrmPocketCasts::Api::get_account($boardAcc);
+		return (1, $boardAcc);
+	}
+
+	if (!length $reqAcc) {
+		return (0, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	}
+	return (0, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $reqAcc))
+		unless Plugins::TrmPocketCasts::Api::get_account($reqAcc);
+	return (1, $reqAcc);
+}
+
+sub _normalizeLang {
+	my ($client, $raw) = @_;
+	my $l = _trim($raw // '');
+	if (!length $l) {
+		$l = ($client && $client->can('languageOverride') ? ($client->languageOverride // '') : '')
+			|| (eval { preferences('server')->get('language') } // '')
+			|| 'EN';
+	}
+	return uc($l) =~ /^N[OB]/ ? 'NO' : 'EN';
+}
+
 sub pcListQuery {
 	my $request = shift;
-	my $client  = $request->client;
-	my $acc     = $request->getParam('acc')   || _boardAcc($client, 'pocket');
-	my $tab     = $request->getParam('tab')   || 'in_progress';
-	my $force   = $request->getParam('force') ? 1 : 0;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $tab    = $request->getParam('tab')   || 'in_progress';
+	my $force  = $request->getParam('force') ? 1 : 0;
+	my $offset = int($request->getParam('offset') // 0);
+	$offset = 0 if $offset < 0;
+	my $limit  = int($request->getParam('limit') // 500);
+	$limit = 500  if $limit <= 0;
+	$limit = 1000 if $limit > 1000;
+	my $q      = _trim($request->getParam('q') // '');
 
 	$request->setStatusProcessing();
 	Plugins::TrmPocketCasts::Api::fetch_tab($acc, $tab, $force, sub {
 		my ($items, $accInfo) = @_;
 		$request->addResult('account_label', ($accInfo && $accInfo->{label}) || $acc || 'Pocket Casts');
 		$request->addResult('tab', $tab);
+
+		my @filtered = @{ $items || [] };
+		if (length $q) {
+			my $qlc = lc($q);
+			@filtered = grep {
+				index(lc($_->{title} // ''), $qlc) >= 0
+					|| index(lc($_->{author} // ''), $qlc) >= 0
+					|| index(lc($_->{podcast_title} // ''), $qlc) >= 0
+			} @filtered;
+		}
+		my $total = scalar(@filtered);
+		my $end   = $offset + $limit - 1;
+		$end = $total - 1 if $end >= $total;
+		my @slice = ($offset < $total) ? @filtered[$offset .. $end] : ();
+
 		my $i = 0;
-		for my $it (@$items) {
-			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image)) {
+		for my $it (@slice) {
+			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published)) {
 				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
 			}
 			$i++;
-			last if $i >= 80;
 		}
-		$request->addResult('count', $i);
+		$request->addResult('count',    $i);
+		$request->addResult('total',    $total);
+		$request->addResult('offset',   $offset);
+		$request->addResult('has_more', ($offset + $i < $total) ? 1 : 0);
 		$request->setStatusDone();
 	}, sub { _fail($request, $_[0]) });
 }
+
 sub pcPodQuery {
 	my $request = shift;
-	my $client  = $request->client;
-	my $acc     = $request->getParam('acc')  || _boardAcc($client, 'pocket');
-	my $uuid    = $request->getParam('uuid') || '';
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc             = $accOrErr;
+	my $uuid            = _trim($request->getParam('uuid') // '');
+	my $offset          = int($request->getParam('offset') // 0);
+	$offset = 0 if $offset < 0;
+	my $limit           = int($request->getParam('limit') // 100);
+	$limit = 100 if $limit <= 0;
+	$limit = 500 if $limit > 500;
+	my $sort            = lc(_trim($request->getParam('sort') // 'newest'));
+	$sort = 'newest' unless $sort =~ /^(?:newest|oldest|shortest|longest|title)$/;
+	my $q               = _trim($request->getParam('q') // '');
+	my $force           = $request->getParam('force') ? 1 : 0;
+	my $includeArchived = $request->getParam('include_archived') ? 1 : 0;
 
 	$request->setStatusProcessing();
 	Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $uuid, sub {
-		my $d = shift;
-		$request->addResult('title', $d->{title});
-		$request->addResult('uuid',  $d->{uuid});
+		my $d = shift || {};
+		$request->addResult('uuid',              $d->{uuid} // $uuid);
+		$request->addResult('title',             $d->{title} // '');
+		$request->addResult('author',            $d->{author} // '');
+		$request->addResult('description',       $d->{description} // '');
+		$request->addResult('category',          $d->{category} // '');
+		$request->addResult('episode_frequency', $d->{episode_frequency} // '');
+		$request->addResult('show_type',         $d->{show_type} // '');
+		$request->addResult('image',             $d->{image}) if defined $d->{image};
+		$request->addResult('subscribed',        $d->{subscribed} ? 1 : 0);
+		$request->addResult('default_sort',      $d->{default_sort} || 'newest');
+		$request->addResult('total_episodes',    int($d->{total_episodes} // 0));
+		$request->addResult('unfiltered_total',  int($d->{unfiltered_total} // $d->{total_episodes} // 0));
+		$request->addResult('offset',            int($d->{offset} // $offset));
+		$request->addResult('limit',             int($d->{limit} // $limit));
+		$request->addResult('sort',              $d->{sort} || $sort);
+		$request->addResult('has_more',          $d->{has_more} ? 1 : 0);
+
 		my $i = 0;
 		for my $ep (@{ $d->{episodes} || [] }) {
-			for my $k (qw(uuid podcast_uuid podcast_title title url duration pos status image)) {
+			for my $k (qw(uuid podcast_uuid podcast_title title url duration pos status image published season number episode_type)) {
 				$request->addResultLoop('episodes_loop', $i, $k, $ep->{$k}) if defined $ep->{$k};
 			}
+			$request->addResultLoop('episodes_loop', $i, 'starred',  $ep->{starred}  ? 1 : 0);
+			$request->addResultLoop('episodes_loop', $i, 'archived', $ep->{archived} ? 1 : 0);
 			$i++;
 		}
 		$request->addResult('count', $i);
 		$request->setStatusDone();
-	}, sub { _fail($request, $_[0]) });
+	}, sub { _fail($request, $_[0]) }, {
+		offset           => $offset,
+		limit            => $limit,
+		sort             => $sort,
+		q                => $q,
+		force            => $force,
+		include_archived => $includeArchived,
+	});
 }
+
 sub pcPlayCmd {
 	my $request = shift;
 	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
-	my $acc     = $request->getParam('acc') || _boardAcc($client, 'pocket');
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc     = $accOrErr;
 	my $seq     = _beginPlay($client);
 
 	my $play_ep = sub {
@@ -862,25 +984,47 @@ sub pcPlayCmd {
 		}, sub { _fail($request, $_[0]) });
 	}
 
-	my $raw_cov = $request->getParam('podcast')
-		? "https://static.pocketcasts.com/discover/images/200/" . $request->getParam('podcast') . ".jpg"
+	my $epUuid  = _trim($request->getParam('uuid')    // '');
+	my $podUuid = _trim($request->getParam('podcast') // '');
+	my $epUrl   = _trim($request->getParam('url')     // '');
+	my $raw_cov = $podUuid
+		? "https://static.pocketcasts.com/discover/images/200/$podUuid.jpg"
 		: undef;
-	$play_ep->({
-		uuid          => $request->getParam('uuid')      || '',
-		podcast_uuid  => $request->getParam('podcast')   || '',
+	my $hint = {
+		uuid          => $epUuid,
+		podcast_uuid  => $podUuid,
 		podcast_title => $request->getParam('pod_title') || 'Pocket Casts',
 		title         => $request->getParam('title')     || 'Episode',
-		url           => $request->getParam('url')       || '',
+		url           => $epUrl,
 		pos           => $request->getParam('pos')       || 0,
 		duration      => $request->getParam('duration')  || 0,
 		raw_cover     => $raw_cov,
 		image         => $raw_cov ? Slim::Web::ImageProxy::proxiedImage($raw_cov) : undef,
-	});
+	};
+
+	if (!length($epUrl) && length($epUuid) && length($podUuid)) {
+		$request->setStatusProcessing();
+		return Plugins::TrmPocketCasts::Api::resolve_episode($acc, $podUuid, $epUuid, $hint, sub {
+			$play_ep->($_[0]);
+		}, sub { _fail($request, $_[0]) });
+	}
+
+	$play_ep->($hint);
 }
+
 sub pcDoneCmd {
 	my $request = shift;
 	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $sess    = $sessions{ $client->id };
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	if (!$authOk) {
+		my ($rOk, $rErr) = _checkPocketRights($client);
+		return _fail($request, $rErr) unless $rOk;
+		my $reqAcc = _trim($request->getParam('acc') // '');
+		if (!($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid} && !length($reqAcc))) {
+			return _fail($request, $accOrErr);
+		}
+	}
 	if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
 		Plugins::TrmPocketCasts::Api::update_progress(
 			$sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $sess->{duration} || $sess->{last_pos} || 0, 3
@@ -891,5 +1035,173 @@ sub pcDoneCmd {
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
 }
+
+sub pcSearchQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc    = $accOrErr;
+	my $q      = _trim($request->getParam('q') // $request->getParam('term') // '');
+	my $type   = lc(_trim($request->getParam('type') // 'all'));
+	$type = 'all' unless $type =~ /^(?:all|podcasts|episodes)$/;
+	my $offset = int($request->getParam('offset') // 0);
+	$offset = 0 if $offset < 0;
+	my $limit  = int($request->getParam('limit') // 30);
+	$limit = 30  if $limit <= 0;
+	$limit = 100 if $limit > 100;
+
+	if (!length $q) {
+		$request->addResult('query',          '');
+		$request->addResult('podcasts_count', 0);
+		$request->addResult('episodes_count', 0);
+		$request->addResult('count',          0);
+		$request->setStatusDone();
+		return;
+	}
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::search_combined($acc, $q, {
+		type   => $type,
+		offset => $offset,
+		limit  => $limit,
+	}, sub {
+		my $res = shift || {};
+		$request->addResult('query', $res->{query} // $q);
+
+		my $pi = 0;
+		for my $p (@{ $res->{podcasts} || [] }) {
+			for my $k (qw(uuid title author image)) {
+				$request->addResultLoop('podcasts_loop', $pi, $k, $p->{$k}) if defined $p->{$k};
+			}
+			$request->addResultLoop('podcasts_loop', $pi, 'subscribed', $p->{subscribed} ? 1 : 0);
+			$pi++;
+		}
+		$request->addResult('podcasts_count', $pi);
+
+		my $ei = 0;
+		for my $ep (@{ $res->{episodes} || [] }) {
+			for my $k (qw(uuid podcast_uuid podcast_title title url duration published image)) {
+				$request->addResultLoop('episodes_loop', $ei, $k, $ep->{$k}) if defined $ep->{$k};
+			}
+			$ei++;
+		}
+		$request->addResult('episodes_count', $ei);
+		$request->addResult('count',          $pi + $ei);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcDiscoverQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc        = $accOrErr;
+	my $region     = lc(_trim($request->getParam('region') // ''));
+	my $saveRegion = $request->getParam('save_region') ? 1 : 0;
+	my $lang       = _normalizeLang($request->client, $request->getParam('lang'));
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::discover_index($acc, {
+		region      => $region,
+		save_region => $saveRegion,
+		lang        => $lang,
+	}, sub {
+		my $d = shift || {};
+		$request->addResult('region',      $d->{region}      // '');
+		$request->addResult('region_name', $d->{region_name} // '');
+
+		my $ri = 0;
+		for my $r (@{ $d->{regions} || [] }) {
+			for my $k (qw(code name)) {
+				$request->addResultLoop('regions_loop', $ri, $k, $r->{$k}) if defined $r->{$k};
+			}
+			$ri++;
+		}
+		$request->addResult('regions_count', $ri);
+
+		my $si = 0;
+		for my $s (@{ $d->{sections} || [] }) {
+			for my $k (qw(id title kind style source_id)) {
+				$request->addResultLoop('sections_loop', $si, $k, $s->{$k}) if defined $s->{$k};
+			}
+			$si++;
+		}
+		$request->addResult('sections_count', $si);
+
+		my $ci = 0;
+		for my $c (@{ $d->{categories} || [] }) {
+			for my $k (qw(id name source_id)) {
+				$request->addResultLoop('categories_loop', $ci, $k, $c->{$k}) if defined $c->{$k};
+			}
+			$ci++;
+		}
+		$request->addResult('categories_count', $ci);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcDiscoverListQuery {
+	my $request = shift;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc      = $accOrErr;
+	my $sourceId = _trim($request->getParam('source_id') // '');
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_SOURCE_ID')) unless length $sourceId;
+	my $region   = lc(_trim($request->getParam('region') // ''));
+	my $offset   = int($request->getParam('offset') // 0);
+	$offset = 0 if $offset < 0;
+	my $limit    = int($request->getParam('limit') // 30);
+	$limit = 30  if $limit <= 0;
+	$limit = 100 if $limit > 100;
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::discover_list($acc, $sourceId, {
+		region => $region,
+		offset => $offset,
+		limit  => $limit,
+	}, sub {
+		my $d = shift || {};
+		$request->addResult('title',       $d->{title}       // '');
+		$request->addResult('subtitle',    $d->{subtitle}    // '');
+		$request->addResult('description', $d->{description} // '');
+
+		my $i = 0;
+		for my $it (@{ $d->{items} || [] }) {
+			for my $k (qw(item_type uuid podcast_uuid podcast_title title author description url duration published image)) {
+				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
+			}
+			$request->addResultLoop('items_loop', $i, 'subscribed', $it->{subscribed} ? 1 : 0)
+				if exists $it->{subscribed};
+			$i++;
+		}
+		$request->addResult('count',    $i);
+		$request->addResult('total',    int($d->{total} // $i));
+		$request->addResult('offset',   int($d->{offset} // $offset));
+		$request->addResult('has_more', $d->{has_more} ? 1 : 0);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub _pcSetSubscriptionCmd {
+	my ($request, $subscribe) = @_;
+	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
+	return _fail($request, $accOrErr) unless $authOk;
+	my $acc  = $accOrErr;
+	my $uuid = _trim($request->getParam('uuid') // '');
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID'))
+		unless $uuid =~ /^[0-9a-f-]+$/i;
+
+	$request->setStatusProcessing();
+	Plugins::TrmPocketCasts::Api::set_podcast_subscription($acc, $uuid, $subscribe ? 1 : 0, sub {
+		my $res = shift || {};
+		$request->addResult('ok',         $res->{ok} ? 1 : 0);
+		$request->addResult('uuid',       $res->{uuid} || $uuid);
+		$request->addResult('subscribed', $res->{subscribed} ? 1 : 0);
+		$request->setStatusDone();
+	}, sub { _fail($request, $_[0]) });
+}
+
+sub pcSubscribeCmd   { return _pcSetSubscriptionCmd($_[0], 1) }
+sub pcUnsubscribeCmd { return _pcSetSubscriptionCmd($_[0], 0) }
 
 1;
