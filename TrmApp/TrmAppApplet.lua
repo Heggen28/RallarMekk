@@ -12,7 +12,7 @@ TrmAppApplet - Komplette apper på Squeezebox Touch (480x272) for:
   * Roon-modus (vipper Touch over til Roon, med 1-trykks retur til Lyrion)
 --]]
 
-local ipairs, pairs, pcall, select, tostring, tonumber, type = ipairs, pairs, pcall, select, tostring, tonumber, type
+local collectgarbage, ipairs, pairs, pcall, select, tostring, tonumber, type = collectgarbage, ipairs, pairs, pcall, select, tostring, tonumber, type
 
 local oo            = require("loop.simple")
 local math          = require("math")
@@ -920,10 +920,16 @@ local function _pc(cmd, acc)
 	return cmd
 end
 
-local function _pw(self, style, title, items)
+local function _pw(self, style, title, items, onPop)
 	local w, m = Window(style, title), SimpleMenu("menu", items or {})
 	w._alive = true
-	w:addListener(EVENT_WINDOW_POP, function() w._alive = false; return EVENT_UNUSED end)
+	w:addListener(EVENT_WINDOW_POP, function()
+		w._alive = false
+		if onPop then onPop() end
+		m:setItems({})
+		collectgarbage("step", 64)
+		return EVENT_UNUSED
+	end)
 	w:addWidget(m); self:tieAndShowWindow(w)
 	return w, m
 end
@@ -951,8 +957,9 @@ local function _peinfo(self, ep, acc, cb)
 	self:_rpc(_pc({ "trm", "pc_episode_info", "uuid:" .. _s(ep.uuid), "podcast:" .. _s(ep.podcast_uuid) }, acc), cb, true)
 end
 
-local function _pfetch(self, m, cmd, acc, onData)
+local function _pfetch(self, w, m, cmd, acc, onData)
 	self:_rpc(_pc(cmd, acc), function(d, err)
+		if not w._alive then return end
 		if err or not d then m:setItems({ { text = _T(self, "TRMAPP_PC_ERR") .. "\n" .. _s(err) } }); return end
 		local items = {}
 		onData(d, items)
@@ -1047,11 +1054,15 @@ end
 
 local function _ppaged(self, style, title, buildCmd, extract, render, post, waitFn, errTok)
 	local wait = waitFn or function() return _pwait(self) end
-	local w, m = _pw(self, style, title, wait())
 	local loaded, total, hasMore, loading, seq = {}, 0, false, false, 0
-	local loadPage
-	local function reload() loaded, total, hasMore = {}, 0, false; m:setItems(wait()); loadPage(0) end
-	local function rebuild()
+	local loadPage, rebuild, reload
+	local w, m = _pw(self, style, title, wait(), function()
+		seq, loaded = seq + 1, {}
+		buildCmd, extract, render, post, loadPage, rebuild, reload = nil, nil, nil, nil, nil, nil, nil
+	end)
+	reload = function() if not w._alive then return end; loaded, total, hasMore = {}, 0, false; m:setItems(wait()); loadPage(0) end
+	rebuild = function()
+		if not w._alive then return end
 		local items = {}
 		local handled = render(items, loaded, rebuild, reload, w)
 		if #loaded == 0 and not handled then
@@ -1067,7 +1078,7 @@ local function _ppaged(self, style, title, buildCmd, extract, render, post, wait
 		loading, seq = true, seq + 1
 		local mySeq = seq
 		self:_rpc(buildCmd(offset), function(d, err)
-			if mySeq ~= seq then return end
+			if not w._alive or mySeq ~= seq then return end
 			loading = false
 			if err or not d then
 				if offset == 0 then m:setItems({ { text = _T(self, errTok or "TRMAPP_PC_ERR") .. "\n" .. _s(err) } })
@@ -1162,11 +1173,14 @@ function _openPocketExplore(self, acc)
 end
 
 function _openPocketSearchResults(self, q, acc)
-	local _, m = _pw(self, "play_list", _T(self, "TRMAPP_SEARCH_RESULTS", q), { { text = _T(self, "TRMAPP_PC_SEARCHING") .. "\n" .. q } })
+	local pods, eps
+	local w, m = _pw(self, "play_list", _T(self, "TRMAPP_SEARCH_RESULTS", q), { { text = _T(self, "TRMAPP_PC_SEARCHING") .. "\n" .. q } }, function() pods, eps = nil, nil end)
 	self:_rpc(_pc({ "trm", "pc_search", "q:" .. _s(q), "limit:" .. PC_BATCH }, acc), function(d, err)
+		if not w._alive then return end
 		if err or not d then m:setItems({ { text = _T(self, "TRMAPP_SEARCH_FAILED") .. "\n" .. _s(err) } }); return end
-		local pods, eps = d.podcasts_loop or {}, d.episodes_loop or {}
+		pods, eps = d.podcasts_loop or {}, d.episodes_loop or {}
 		local function rebuild()
+			if not w._alive or not pods then return end
 			local items = {}
 			for _, p in ipairs(pods) do
 				local sub = _T(self, "TRMAPP_PC_TAG_PODCAST") .. (_s(p.author) ~= "" and (" · " .. _s(p.author)) or "") .. (_b(p.subscribed) and (" · " .. _T(self, "TRMAPP_PC_SUBSCRIBED")) or "")
@@ -1256,7 +1270,7 @@ function _openPocketDiscover(self, acc)
 		local cmd = { "trm", "pc_discover", "lang:" .. _T(self, "TRMAPP_LANG_CODE") }
 		if regCode and regCode ~= "" then _ins(cmd, "region:" .. regCode) end
 		if saveReg then _ins(cmd, "save_region:1") end
-		_pfetch(self, m, cmd, acc, function(d, items)
+		_pfetch(self, w, m, cmd, acc, function(d, items)
 			local curReg = _s(d.region)
 			local regName = self:_pcLocalizeRegion(curReg, d.region_name or curReg)
 			for _, sec in ipairs(d.sections_loop or {}) do
@@ -1336,8 +1350,8 @@ function _openPocketTab(self, tab, title, acc)
 end
 
 function _openPocketPlaylists(self, acc)
-	local _, m = _pw(self, "text_list", _T(self, "TRMAPP_PC_FILTERS_MENU"), _pwait(self))
-	_pfetch(self, m, { "trm", "pc_playlists" }, acc, function(d, items)
+	local w, m = _pw(self, "text_list", _T(self, "TRMAPP_PC_FILTERS_MENU"), _pwait(self))
+	_pfetch(self, w, m, { "trm", "pc_playlists" }, acc, function(d, items)
 		for _, pl in ipairs(d.playlists_loop or d.items_loop or {}) do
 			local t = _s(pl.title)
 			_pa(items, t, function() self:_openPocketPlaylist(pl.uuid, t, acc) end)
@@ -1366,10 +1380,10 @@ function _openPocketPlaylist(self, uuid, title, acc)
 end
 
 function _openPocketFolders(self, acc)
-	local _, m = _pw(self, "text_list", _T(self, "TRMAPP_PC_FOLDERS_MENU"), _pwait(self))
+	local w, m = _pw(self, "text_list", _T(self, "TRMAPP_PC_FOLDERS_MENU"), _pwait(self))
 	local function load()
 		m:setItems(_pwait(self))
-		_pfetch(self, m, { "trm", "pc_folders" }, acc, function(d, items)
+		_pfetch(self, w, m, { "trm", "pc_folders" }, acc, function(d, items)
 			for _, f in ipairs(d.folders_loop or {}) do
 				local fn = _s(f.name)
 				_pa(items, fn .. "\n" .. _T(self, "TRMAPP_PC_FOLDER_COUNT", tonumber(f.podcast_count) or 0), function() self:_openPocketFolder(f.uuid, fn, acc, load) end)
@@ -1415,7 +1429,7 @@ function _openPocketFolder(self, fid, fname, acc, onParent)
 				end)
 				_pa(oi, _T(self, "TRMAPP_PC_ADD_POD_TO_FOLDER"), function()
 					local pw, pm = _pw(self, "text_list", _T(self, "TRMAPP_PC_ADD_POD_TO_FOLDER"), { { text = _T(self, "TRMAPP_PC_LOADING") } })
-					_pfetch(self, pm, { "trm", "pc_list", "tab:subs", "offset:0", "limit:500" }, acc, function(d, pi)
+					_pfetch(self, pw, pm, { "trm", "pc_list", "tab:subs", "offset:0", "limit:500" }, acc, function(d, pi)
 						for _, p in ipairs(d.items_loop or {}) do
 							_pa(pi, _s(p.title or _T(self, "TRMAPP_PODCAST")), function()
 								_pfld(self, "move", { "podcast:" .. _s(p.uuid), fkv }, acc, "TRMAPP_PC_UPDATED", function() ow:hide(); reload(); notify() end, pw)
@@ -1436,7 +1450,7 @@ end
 function _openPocketMoveToFolder(self, podUuid, acc)
 	local w, m = _pw(self, "text_list", _T(self, "TRMAPP_PC_MOVE_TO_FOLDER"), { { text = _T(self, "TRMAPP_PC_LOADING") } })
 	local function mv(tid) _pfld(self, "move", { "podcast:" .. _s(podUuid), "folder_uuid:" .. _s(tid) }, acc, "TRMAPP_PC_UPDATED", nil, w) end
-	_pfetch(self, m, { "trm", "pc_folders" }, acc, function(d, items)
+	_pfetch(self, w, m, { "trm", "pc_folders" }, acc, function(d, items)
 		_pa(items, _T(self, "TRMAPP_PC_NO_FOLDER"), function() mv("") end)
 		for _, f in ipairs(d.folders_loop or {}) do _pa(items, _s(f.name), function() mv(f.uuid) end) end
 	end)
@@ -1528,8 +1542,11 @@ end
 
 function _openPocketShowNotes(self, ep, acc)
 	local w, ta = Window("text_list", _s(ep.title or _T(self, "TRMAPP_PC_SHOW_NOTES"))), Textarea("text", _T(self, "TRMAPP_PC_LOADING"))
+	w._alive = true
+	w:addListener(EVENT_WINDOW_POP, function() w._alive = false; ta:setValue(""); collectgarbage("step", 32); return EVENT_UNUSED end)
 	w:addWidget(ta); self:tieAndShowWindow(w)
 	_peinfo(self, ep, acc, function(d, err)
+		if not w._alive then return end
 		if err or not d then ta:setValue(_T(self, "TRMAPP_ERR_PREFIX", _s(err))); return end
 		local txt = _pcCleanShowNotes(d.show_notes)
 		ta:setValue((txt ~= "") and txt or _T(self, "TRMAPP_PC_NO_SHOW_NOTES"))
@@ -1539,6 +1556,7 @@ end
 function _openPocketEpChapters(self, ep, acc)
 	local w, m = _pw(self, "text_list", _T(self, "TRMAPP_BTN_CHAPTERS"), { { text = _T(self, "TRMAPP_PC_LOADING") } })
 	_peinfo(self, ep, acc, function(d, err)
+		if not w._alive then return end
 		if err or not d then m:setItems({ { text = _T(self, "TRMAPP_ERR_PREFIX", _s(err)) } }); return end
 		local items = {}
 		for i, ch in ipairs(d.chapters_loop or {}) do
