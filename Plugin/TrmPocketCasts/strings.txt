@@ -9,3 +9,227 @@ PLUGIN_TRMPOCKETCASTS_DESC
 PLUGIN_TRMPOCKETCASTS_APP
 	EN	Pocket Casts
 	NO	Pocket Casts
+
+PLUGIN_TRMPOCKETCASTS_PODCAST
+	EN	Podcast
+	NO	Podkast
+
+PLUGIN_TRMPOCKETCASTS_PART_N
+	EN	Part %d
+	NO	Del %d
+
+PLUGIN_TRMPOCKETCASTS_FMT_HM
+	EN	%d h %02d min
+	NO	%d t %02d min
+
+PLUGIN_TRMPOCKETCASTS_FMT_M
+	EN	%d min
+	NO	%d min
+
+PLUGIN_TRMPOCKETCASTS_PLAYED
+	EN	Played
+	NO	Hørt
+
+PLUGIN_TRMPOCKETCASTS_TIME_LEFT
+	EN	%s left
+	NO	%s igjen
+
+PLUGIN_TRMPOCKETCASTS_NO_EPISODES_HERE
+	EN	No episodes here
+	NO	Ingen episoder her
+
+PLUGIN_TRMPOCKETCASTS_NO_EPISODES
+	EN	No episodes
+	NO	Ingen episoder
+
+PLUGIN_TRMPOCKETCASTS_NO_ACCOUNT_FOR_PLAYER
+	EN	No Pocket Casts account is linked to this player
+	NO	Ingen Pocket Casts-konto er koblet til denne spilleren
+
+PLUGIN_TRMPOCKETCASTS_RESUME_PODCAST
+	EN	Resume podcast
+	NO	Fortsett podkast
+
+PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF
+	EN	Resume where you left off
+	NO	Fortsett der du slapp
+
+PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS
+	EN	In Progress
+	NO	Påbegynt
+
+PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES
+	EN	New episodes
+	NO	Nye episoder
+
+PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS
+	EN	Subscriptions
+	NO	Abonnementer
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER
+	EN	Missing player
+	NO	Mangler spiller
+
+PLUGIN_TRMPOCKETCASTS_ERR_NO_SSH_ACCOUNT_CHANGE
+	EN	Account changes are not allowed over SSH tunnel
+	NO	Kontoendring tillates ikke over SSH-tunnel
+
+PLUGIN_TRMPOCKETCASTS_ERR_CSRF
+	EN	Invalid or expired CSRF token. Reload the settings page.
+	NO	Ugyldig eller utløpt CSRF-token. Last inn innstillingssiden på nytt.
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_TOKEN
+	EN	Missing Pocket Casts token
+	NO	Mangler Pocket Casts-token
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_CREDENTIALS
+	EN	Missing email or password
+	NO	Mangler e-post eller passord
+
+PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL
+	EN	Missing audio URL for the episode
+	NO	Mangler lydadresse for episoden
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_AUDIO_URL
+	EN	Invalid audio URL for the episode
+	NO	Ugyldig lydadresse for episoden
+
+PLUGIN_TRMPOCKETCASTS_ERR_UNKNOWN
+	EN	Unknown error
+	NO	Ukjent feil
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL
+	EN	Invalid Pocket Casts URL
+	NO	Ugyldig Pocket Casts-adresse
+
+PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND
+	EN	Pocket Casts account '%s' not found
+	NO	Fant ikke Pocket Casts-kontoen '%s'
+
+PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT
+	EN	No Pocket Casts account for this profile. Log in with your own user on the RallarMekk Pocket Casts settings page in Lyrion.
+	NO	Ingen Pocket Casts-konto for denne profilen. Logg inn med egen bruker på innstillingssiden til RallarMekk Pocket Casts i Lyrion.
+
+PLUGIN_TRMPOCKETCASTS_ERR_LOGIN_FAILED
+	EN	Pocket Casts login failed
+	NO	Pocket Casts-innlogging feilet
+
+PLUGIN_TRMPOCKETCASTS_ERR_HTTP
+	EN	Pocket Casts HTTP error: %s
+	NO	Pocket Casts HTTP-feil: %s
+
+PLUGIN_TRMPOCKETCASTS_ERR_API_TAB
+	EN	Pocket Casts error (%s): %s
+	NO	Pocket Casts-feil (%s): %s
+
+PLUGIN_TRMPOCKETCASTS_ERR_NO_EPISODES_FOUND
+	EN	No episodes found
+	NO	Ingen episoder funnet
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID
+	EN	Invalid podcast ID
+	NO	Ugyldig podkast-id
+
+PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST
+	EN	Could not fetch podcast: %s
+	NO	Kunne ikke hente podkast: %s
+
+PLUGIN_TRMPOCKETCASTS_ERR_INVALID_HOST_ORIGIN
+	EN	Rejected invalid Host/Origin header (DNS rebinding protection).
+	NO	Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).
+
+PLUGIN_TRMPOCKETCASTS_READONLY_TITLE
+	EN	Read-only mode:
+	NO	Skrivebeskyttet modus:
+
+PLUGIN_TRMPOCKETCASTS_READONLY_PART1
+	EN	Account changes are blocked over SSH tunnel or
+	NO	Kontoendring er sperret over SSH-tunnel eller
+
+PLUGIN_TRMPOCKETCASTS_READONLY_PART2
+	EN	with an active SSH tunnel. If you are on the local network, open Lyrion via the server's LAN IP
+	NO	med aktiv SSH-tunnel. Sitter du lokalt, åpne Lyrion via serverens LAN-IP
+
+PLUGIN_TRMPOCKETCASTS_READONLY_PART3
+	EN	instead of
+	NO	i stedet for
+
+PLUGIN_TRMPOCKETCASTS_ACCOUNTS_TITLE
+	EN	Pocket Casts accounts
+	NO	Pocket Casts-kontoer
+
+PLUGIN_TRMPOCKETCASTS_ACCOUNTS_DESC
+	EN	Pocket Casts is personal. A profile only uses the account assigned to it on the layout page, and never borrows someone else's account.
+	NO	Pocket Casts er personlig. En profil bruker bare den kontoen den er satt til på layoutsiden, og låner aldri en annens konto.
+
+PLUGIN_TRMPOCKETCASTS_REMOVE
+	EN	Remove
+	NO	Fjern
+
+PLUGIN_TRMPOCKETCASTS_NO_ACCOUNTS
+	EN	No account added yet.
+	NO	Ingen konto lagt inn ennå.
+
+PLUGIN_TRMPOCKETCASTS_LOGIN_TITLE
+	EN	Log in
+	NO	Logg inn
+
+PLUGIN_TRMPOCKETCASTS_LOGIN_DESC
+	EN	Each person who wants to use Pocket Casts on a Touch logs in here with their own user and gives the account its own ID.
+	NO	Hver person som vil bruke Pocket Casts på en Touch, logger inn her med sin egen bruker og gir kontoen en egen id.
+
+PLUGIN_TRMPOCKETCASTS_ADMIN_PIN
+	EN	Admin PIN
+	NO	Admin-PIN
+
+PLUGIN_TRMPOCKETCASTS_ADMIN_PIN_PLACEHOLDER
+	EN	From RallarMekk Mobile Server
+	NO	Fra RallarMekk Mobilserver
+
+PLUGIN_TRMPOCKETCASTS_ACCOUNT_ID
+	EN	Account ID
+	NO	Konto-id
+
+PLUGIN_TRMPOCKETCASTS_ACCOUNT_ID_PLACEHOLDER
+	EN	e.g. main
+	NO	f.eks. main
+
+PLUGIN_TRMPOCKETCASTS_NAME
+	EN	Name
+	NO	Navn
+
+PLUGIN_TRMPOCKETCASTS_NAME_PLACEHOLDER
+	EN	shown in menus
+	NO	vises i menyene
+
+PLUGIN_TRMPOCKETCASTS_EMAIL
+	EN	Email
+	NO	E-post
+
+PLUGIN_TRMPOCKETCASTS_PASSWORD
+	EN	Password
+	NO	Passord
+
+PLUGIN_TRMPOCKETCASTS_PASSWORD_NOTE
+	EN	The password is only sent to Pocket Casts when logging in and is not stored; Lyrion keeps the login key.
+	NO	Passordet sendes bare til Pocket Casts ved innlogging og lagres ikke; Lyrion tar vare på innloggingsnøkkelen.
+
+PLUGIN_TRMPOCKETCASTS_JS_LOGGING_IN
+	EN	Logging in ...
+	NO	Logger inn ...
+
+PLUGIN_TRMPOCKETCASTS_JS_LOGGED_IN
+	EN	Logged in. Reloading page ...
+	NO	Innlogget. Laster siden på nytt ...
+
+PLUGIN_TRMPOCKETCASTS_JS_ERROR_PREFIX
+	EN	Error:
+	NO	Feil:
+
+PLUGIN_TRMPOCKETCASTS_JS_UNKNOWN
+	EN	unknown
+	NO	ukjent
+
+PLUGIN_TRMPOCKETCASTS_JS_CONFIRM_REMOVE
+	EN	Remove account "%s" from Lyrion?
+	NO	Fjerne kontoen «%s» fra Lyrion?

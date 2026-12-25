@@ -23,6 +23,7 @@ use Slim::Player::Client;
 use Slim::Utils::Log;
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 use Slim::Web::HTTP;
 use Slim::Web::ImageProxy;
@@ -38,6 +39,12 @@ my $log = Slim::Utils::Log->addLogCategory({
 my $prefs = preferences('plugin.trmpocketcasts');
 
 sub getDisplayName { 'PLUGIN_TRMPOCKETCASTS' }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 my %sessions;   # client_id (MAC) => aktiv økt for denne tjenesten
 my %urlMeta;    # strøm-URL => metadata for Lyrions «spilles nå»
@@ -328,7 +335,7 @@ sub shutdownPlugin {
 # trm pc_session: brukes av TrmTouchBoard (trm session) for å vise «spilles nå»
 sub sessionQuery {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $sess    = $sessions{ $client->id };
 	if (!$sess || !_sessionMatchesCurrentTrack($client, $sess)) {
 		$request->addResult('active', 0);
@@ -356,7 +363,7 @@ sub sessionQuery {
 	$request->addResult('synced_at',  $sess->{last_sync_epoch} || 0);
 	my $ci = 0;
 	for my $ch (@{ $sess->{chapters} || [] }) {
-		$request->addResultLoop('chapters_loop', $ci, 'title', $ch->{title} || "Del " . ($ci + 1));
+		$request->addResultLoop('chapters_loop', $ci, 'title', $ch->{title} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PART_N', $ci + 1));
 		$request->addResultLoop('chapters_loop', $ci, 'start', int($ch->{start} || 0));
 		$ci++;
 	}
@@ -366,7 +373,7 @@ sub sessionQuery {
 
 sub seekCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $pos     = int($request->getParam('pos') // 0);
 	$pos = 0 if $pos < 0;
 	my $sess = $sessions{ $client->id };
@@ -385,7 +392,7 @@ sub seekCmd {
 
 sub syncNowCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	_syncClientSession($client, 1);
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
@@ -680,10 +687,10 @@ sub _authorizeAccountAdminRpc {
 	my $peer = _extractRpcPeerIp($request);
 	if (!_isLanPeer($peer)) {
 		$log->warn("TrmPocketCasts: avviste kontoendring fra '$peer'");
-		return (0, 'Kontoendring tillates ikke over SSH-tunnel');
+		return (0, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_NO_SSH_ACCOUNT_CHANGE'));
 	}
 	if (!verifiserCsrfToken($request->getParam('csrf'))) {
-		return (0, 'Ugyldig eller utløpt CSRF-token. Last inn innstillingssiden på nytt.');
+		return (0, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_CSRF'));
 	}
 	if (kreverAdminPin()) {
 		my ($ok, $err) = verifiserAdminPin($peer, $request->getParam('pin'));
@@ -698,7 +705,7 @@ sub adminImportTokCmd {
 	return _fail($request, $authErr) unless $authOk;
 	my $id   = lc($request->getParam('id') || 'main');
 	my $tok  = $request->getParam('token') || '';
-	return _fail($request, 'Mangler Pocket Casts-token') unless $tok;
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_TOKEN')) unless $tok;
 	Plugins::TrmPocketCasts::Api::save_account($id, { label => $request->getParam('label') || $id, token => $tok, uuid => $request->getParam('uuid') || '' });
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
@@ -726,7 +733,7 @@ sub adminLoginCmd {
 	my $label   = $request->getParam('label')    || $id;
 	my $email   = $request->getParam('email')    || '';
 	my $pwd     = $request->getParam('password') || '';
-	return _fail($request, 'Mangler e-post eller passord') unless $email && $pwd;
+	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_CREDENTIALS')) unless $email && $pwd;
 	$request->setStatusProcessing();
 	Plugins::TrmPocketCasts::Api::login($id, $label, $email, $pwd, sub {
 		$request->addResult('ok', 1);
@@ -796,15 +803,15 @@ sub pcPodQuery {
 }
 sub pcPlayCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $acc     = $request->getParam('acc') || _boardAcc($client, 'pocket');
 	my $seq     = _beginPlay($client);
 
 	my $play_ep = sub {
 		my ($ep) = @_;
 		return _superseded($request) unless _isCurrentPlay($client, $seq);
-		return _fail($request, 'Mangler lydadresse for episoden') unless $ep && $ep->{url};
-		return _fail($request, 'Ugyldig lydadresse for episoden') unless $ep->{url} =~ m{^https?://\S+$}i;
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) unless $ep && $ep->{url};
+		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_AUDIO_URL')) unless $ep->{url} =~ m{^https?://\S+$}i;
 		my $pos = int($ep->{pos} || 0);
 		my $dur = int($ep->{duration} || 0);
 		$pos = 0 if $dur > 60 && $pos >= $dur - 10;
@@ -827,7 +834,7 @@ sub pcPlayCmd {
 			url          => $ep->{url},
 			title        => $ep->{title},
 			subtitle     => $ep->{podcast_title} || 'Pocket Casts',
-			badge        => 'Pocket Casts · ' . ($accInfo->{label} || 'Podkast'),
+			badge        => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
 			duration     => $dur,
 			last_pos     => $pos,
 			seek_pending => ($pos > 2 ? 1 : 0),
@@ -872,7 +879,7 @@ sub pcPlayCmd {
 }
 sub pcDoneCmd {
 	my $request = shift;
-	my $client  = $request->client or return _fail($request, 'Mangler spiller');
+	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $sess    = $sessions{ $client->id };
 	if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
 		Plugins::TrmPocketCasts::Api::update_progress(

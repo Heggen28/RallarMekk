@@ -4,6 +4,7 @@ use strict;
 use warnings;
 use base qw(Slim::Web::Settings);
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 
 my $prefs = preferences('plugin.trmpocketcasts');
 
@@ -15,7 +16,9 @@ sub handler {
 	my ($callback, $httpClient, $response) = @rest;
 	my $req = defined $response ? eval { $response->request } : undef;
 	if (defined $req && !Plugins::TrmPocketCasts::Plugin::_isValidLocalHostHeader($req)) {
-		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern).';
+		$params->{feil} = $client
+			? cstring($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_HOST_ORIGIN')
+			: string('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_HOST_ORIGIN');
 		$params->{er_lan_klient} = 0;
 		$params->{krever_admin_pin} = Plugins::TrmPocketCasts::Plugin::kreverAdminPin();
 		$params->{accounts} = [];

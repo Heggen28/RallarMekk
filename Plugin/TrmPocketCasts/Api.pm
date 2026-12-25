@@ -11,11 +11,18 @@ use JSON::XS::VersionOneAndTwo;
 use Slim::Networking::SimpleAsyncHTTP;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string);
 use Slim::Web::ImageProxy;
 
 my $log   = logger('plugin.trmpocketcasts');
 my $prefs = preferences('plugin.trmpocketcasts');
 my $UA    = 'TRM-PocketCasts/2.0';
+
+sub _tr {
+	my ($tok, @args) = @_;
+	my $s = string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 my %listCache;   # "$accId:$tab" => { time => epoch, items => [...] }
 
@@ -107,7 +114,7 @@ sub login {
 			my $d = eval { from_json($_[0]->content) };
 			$d = {} unless ref($d) eq 'HASH';
 			if (!$d->{token}) {
-				return $fail->($d->{message} || 'Pocket Casts-innlogging feilet');
+				return $fail->($d->{message} || _tr('PLUGIN_TRMPOCKETCASTS_ERR_LOGIN_FAILED'));
 			}
 			save_account($accId, {
 				label         => $label || $accId,
@@ -118,7 +125,7 @@ sub login {
 			});
 			$ok->(get_account($accId));
 		},
-		sub { $fail->("Pocket Casts HTTP-feil: $_[1]") },
+		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
 		{ timeout => 14 },
 	)->post(
 		'https://api.pocketcasts.com/user/login',
@@ -137,7 +144,7 @@ sub _parse_episode {
 	return {
 		uuid          => $e->{uuid},
 		podcast_uuid  => $puuid,
-		podcast_title => $e->{podcastTitle} || $podTitleFallback || 'Podkast',
+		podcast_title => $e->{podcastTitle} || $podTitleFallback || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
 		title         => $e->{title} || 'Episode',
 		url           => $e->{url} || '',
 		duration      => int($e->{duration} || 0),
@@ -152,7 +159,7 @@ sub _parse_episode {
 sub fetch_tab {
 	my ($accId, $tab, $force, $ok, $fail, $retried) = @_;
 	my $acc = get_account($accId)
-		or return $fail->($accId ? "Fant ikke Pocket Casts-kontoen '$accId'" : 'Ingen Pocket Casts-konto for denne profilen. Logg inn med egen bruker på innstillingssiden til RallarMekk Pocket Casts i Lyrion.');
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
 	my $aid = $acc->{id} || $accId || 'default';
 	$tab ||= 'in_progress';
 
@@ -187,7 +194,7 @@ sub fetch_tab {
 					my $raw_img = _pod_jpg($p->{uuid});
 					push @items, {
 						uuid      => $p->{uuid},
-						title     => $p->{title}  || 'Podkast',
+						title     => $p->{title}  || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
 						author    => $p->{author} || '',
 						raw_cover => $raw_img,
 						image     => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
@@ -216,10 +223,10 @@ sub fetch_tab {
 			if (!$retried && $err =~ /\b401\b/) {
 				return _refresh_token_if_possible($aid, sub {
 					return fetch_tab($accId, $tab, 1, $ok, $fail, 1) if $_[0];
-					$fail->("Pocket Casts-feil ($tab): $err");
+					$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $err));
 				});
 			}
-			$fail->("Pocket Casts-feil ($tab): $err");
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $err));
 		},
 		{ timeout => 14 },
 	)->post(
@@ -249,7 +256,7 @@ sub resume_episode {
 			fetch_tab($accId, 'new_releases', 0, sub {
 				my ($nr) = @_;
 				$nr = _unplayed($nr);
-				return @$nr ? $ok->($nr->[0], $acc) : $fail->('Ingen episoder funnet');
+				return @$nr ? $ok->($nr->[0], $acc) : $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_EPISODES_FOUND'));
 			}, $fail);
 		}, $fail);
 	}, $fail);
@@ -277,7 +284,7 @@ sub _gunzip_mem {
 
 sub podcast_episodes {
 	my ($accId, $podUuid, $ok, $fail) = @_;
-	return $fail->('Ugyldig podkast-id') unless $podUuid && $podUuid =~ /^[0-9a-f-]+$/i;
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID')) unless $podUuid && $podUuid =~ /^[0-9a-f-]+$/i;
 
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
@@ -307,7 +314,7 @@ sub podcast_episodes {
 			my $d = eval { from_json($raw) };
 			$d = {} unless ref($d) eq 'HASH';
 			my $p = ref($d->{podcast}) eq 'HASH' ? $d->{podcast} : {};
-			my $ptitle = $p->{title} || 'Podkast';
+			my $ptitle = $p->{title} || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
 			my @eps;
 			for my $e (@{ $p->{episodes} || [] }) {
 				last if @eps >= 40;
@@ -329,7 +336,7 @@ sub podcast_episodes {
 				$ok->({ title => $ptitle, uuid => $podUuid, episodes => \@eps });
 			});
 		},
-		sub { $fail->("Kunne ikke hente podkast: $_[1]") },
+		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', $_[1])) },
 		{ timeout => 14 },
 	)->get("https://podcast-api.pocketcasts.com/podcast/full/$podUuid", 'Accept-Encoding' => 'identity', 'User-Agent' => $UA);
 }

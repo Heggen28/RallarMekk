@@ -16,6 +16,7 @@ use URI::Escape qw(uri_escape_utf8 uri_unescape);
 use Slim::Control::Request;
 use Slim::Player::ProtocolHandlers;
 use Slim::Utils::Log;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 
 use Plugins::TrmPocketCasts::Api;
@@ -34,6 +35,12 @@ sub clear_account_cache {
 }
 
 sub getDisplayName { 'PLUGIN_TRMPOCKETCASTS_APP' }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub _pluginDataFor {
 	my ($class, $key) = @_;
@@ -113,13 +120,14 @@ sub _remember {
 }
 
 sub _fmtTime {
-	my $s = int(shift || 0);
-	return sprintf('%d t %02d min', int($s / 3600), int(($s % 3600) / 60)) if $s >= 3600;
-	return sprintf('%d min', int($s / 60));
+	my ($client, $s) = @_;
+	$s = int($s || 0);
+	return _tr($client, 'PLUGIN_TRMPOCKETCASTS_FMT_HM', int($s / 3600), int(($s % 3600) / 60)) if $s >= 3600;
+	return _tr($client, 'PLUGIN_TRMPOCKETCASTS_FMT_M', int($s / 60));
 }
 
 sub _epItem {
-	my ($acc, $ep, $withPod) = @_;
+	my ($client, $acc, $ep, $withPod) = @_;
 	%epCache = () if scalar(keys %epCache) > 3000;
 	$epCache{ "$acc:$ep->{uuid}" } = $ep;
 	my $url = _url($acc, 'ep', $ep->{podcast_uuid}, $ep->{uuid});
@@ -127,11 +135,11 @@ sub _epItem {
 	my @l2;
 	push @l2, $ep->{podcast_title} if $withPod && $ep->{podcast_title};
 	if (int($ep->{status} || 0) == 3) {
-		push @l2, 'Hørt';
+		push @l2, _tr($client, 'PLUGIN_TRMPOCKETCASTS_PLAYED');
 	} elsif ($ep->{pos} && $ep->{pos} > 30 && $ep->{duration}) {
-		push @l2, _fmtTime($ep->{duration} - $ep->{pos}) . ' igjen';
+		push @l2, _tr($client, 'PLUGIN_TRMPOCKETCASTS_TIME_LEFT', _fmtTime($client, $ep->{duration} - $ep->{pos}));
 	} elsif ($ep->{duration}) {
-		push @l2, _fmtTime($ep->{duration});
+		push @l2, _fmtTime($client, $ep->{duration});
 	}
 	return {
 		name      => $ep->{title},
@@ -147,8 +155,8 @@ sub _epItem {
 }
 
 sub _errItems {
-	my ($err) = @_;
-	return { items => [ { name => 'Pocket Casts: ' . ($err || 'Ukjent feil'), type => 'text' } ] };
+	my ($client, $err) = @_;
+	return { items => [ { name => 'Pocket Casts: ' . ($err || _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_UNKNOWN')), type => 'text' } ] };
 }
 
 sub _tabFeed {
@@ -170,9 +178,9 @@ sub _tabFeed {
 					}
 				} @$items ] });
 			}
-			return $cb->({ items => [ { name => 'Ingen episoder her', type => 'text' } ] }) unless @$items;
-			$cb->({ items => [ map { _epItem($acc, $_, 1) } @$items ] });
-		}, sub { $cb->(_errItems($_[0])) });
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES_HERE'), type => 'text' } ] }) unless @$items;
+			$cb->({ items => [ map { _epItem($client, $acc, $_, 1) } @$items ] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
 	};
 }
 
@@ -183,9 +191,9 @@ sub _podFeed {
 		Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $uuid, sub {
 			my $d = shift || {};
 			my @eps = @{ $d->{episodes} || [] };
-			return $cb->({ items => [ { name => 'Ingen episoder', type => 'text' } ] }) unless @eps;
-			$cb->({ items => [ map { _epItem($acc, $_, 0) } @eps ] });
-		}, sub { $cb->(_errItems($_[0])) });
+			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES'), type => 'text' } ] }) unless @eps;
+			$cb->({ items => [ map { _epItem($client, $acc, $_, 0) } @eps ] });
+		}, sub { $cb->(_errItems($client, $_[0])) });
 	};
 }
 
@@ -193,16 +201,16 @@ sub handleFeed {
 	my ($client, $cb, $args) = @_;
 	my $acc = accFor($client);
 	if (!$acc) {
-		return $cb->({ items => [ { name => 'Ingen Pocket Casts-konto er koblet til denne spilleren', type => 'text' } ] });
+		return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_ACCOUNT_FOR_PLAYER'), type => 'text' } ] });
 	}
 	my $resume = _url($acc, 'resume');
-	_remember($resume, { title => 'Fortsett podkast', artist => 'Pocket Casts' });
+	_remember($resume, { title => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_PODCAST'), artist => 'Pocket Casts' });
 	$cb->({ items => [
-		{ name => 'Fortsett der du slapp', type => 'audio', url => $resume, play => $resume, on_select => 'play' },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF'), type => 'audio', url => $resume, play => $resume, on_select => 'play' },
 		{ name => 'Up Next',         type => 'link', url => _tabFeed($acc, 'up_next') },
-		{ name => 'Påbegynt',        type => 'link', url => _tabFeed($acc, 'in_progress') },
-		{ name => 'Nye episoder',    type => 'link', url => _tabFeed($acc, 'new_releases') },
-		{ name => 'Abonnementer',    type => 'link', url => _tabFeed($acc, 'subs') },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS'),   type => 'link', url => _tabFeed($acc, 'in_progress') },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES'),  type => 'link', url => _tabFeed($acc, 'new_releases') },
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS'), type => 'link', url => _tabFeed($acc, 'subs') },
 	] });
 }
 
@@ -255,12 +263,12 @@ sub _onPlayPause {
 sub resolve {
 	my ($client, $song, $url, $ok, $fail) = @_;
 	my ($acc, $kind, $podUuid, $epUuid) = parseUrl($url);
-	return $fail->('Ugyldig Pocket Casts-adresse') unless $acc && $kind;
-	return $fail->("Fant ikke Pocket Casts-kontoen '$acc'") unless Plugins::TrmPocketCasts::Api::get_account($acc);
+	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless $acc && $kind;
+	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $acc)) unless Plugins::TrmPocketCasts::Api::get_account($acc);
 
 	my $play_ep = sub {
 		my ($ep) = @_;
-		return $fail->('Mangler lydadresse for episoden') unless $ep && $ep->{url};
+		return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) unless $ep && $ep->{url};
 		my $pos = int($ep->{pos} || 0);
 		my $dur = int($ep->{duration} || 0);
 		$pos = 0 if $dur > 60 && $pos >= $dur - 10;
@@ -283,7 +291,7 @@ sub resolve {
 			url          => $ep->{url},
 			title        => $ep->{title},
 			subtitle     => $ep->{podcast_title} || 'Pocket Casts',
-			badge        => 'Pocket Casts · ' . ($accInfo->{label} || 'Podkast'),
+			badge        => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
 			duration     => $dur,
 			last_pos     => $pos,
 			seek_pending => ($pos > 2 ? 1 : 0),
@@ -301,7 +309,7 @@ sub resolve {
 	if ($kind eq 'resume') {
 		return Plugins::TrmPocketCasts::Api::resume_episode($acc, sub { $play_ep->($_[0]) }, $fail);
 	}
-	return $fail->('Ugyldig Pocket Casts-adresse') unless $kind eq 'ep' && $epUuid;
+	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless $kind eq 'ep' && $epUuid;
 
 	# Fersk posisjon fra podkasten; reserve: episoden slik den sto i lista
 	Plugins::TrmPocketCasts::Api::podcast_episodes($acc, $podUuid, sub {

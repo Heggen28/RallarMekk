@@ -1,38 +1,45 @@
 [% PROCESS settings/header.html %]
 	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
-	[% IF !er_lan_klient %]<div style="margin:0 0 10px 0;color:#991b1b"><b>Skrivebeskyttet modus:</b> Kontoendring er sperret over SSH-tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>[% END %]
+	[% IF !er_lan_klient %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% "PLUGIN_TRMPOCKETCASTS_READONLY_TITLE" | string %]</b> [% "PLUGIN_TRMPOCKETCASTS_READONLY_PART1" | string %] <code>localhost</code> [% "PLUGIN_TRMPOCKETCASTS_READONLY_PART2" | string %] (<code>http://&lt;LAN-IP&gt;:9000</code>) [% "PLUGIN_TRMPOCKETCASTS_READONLY_PART3" | string %] <code>localhost</code>.</div>[% END %]
 	<input type="hidden" id="trm_csrf" value="[% trm_csrf | html %]">
-	[% WRAPPER setting title="Pocket Casts-kontoer" desc="Pocket Casts er personlig. En profil bruker bare den kontoen den er satt til p&#229; layoutsiden, og l&#229;ner aldri en annens konto." %]
+	<div id="trm-i18n" hidden
+		data-logging-in="[% "PLUGIN_TRMPOCKETCASTS_JS_LOGGING_IN" | string | html %]"
+		data-logged-in="[% "PLUGIN_TRMPOCKETCASTS_JS_LOGGED_IN" | string | html %]"
+		data-error-prefix="[% "PLUGIN_TRMPOCKETCASTS_JS_ERROR_PREFIX" | string | html %]"
+		data-unknown="[% "PLUGIN_TRMPOCKETCASTS_JS_UNKNOWN" | string | html %]"
+		data-confirm-remove="[% "PLUGIN_TRMPOCKETCASTS_JS_CONFIRM_REMOVE" | string | html %]"></div>
+	[% WRAPPER setting title="PLUGIN_TRMPOCKETCASTS_ACCOUNTS_TITLE" desc="PLUGIN_TRMPOCKETCASTS_ACCOUNTS_DESC" %]
 		<table class="trmacc" style="border-collapse:collapse;margin-bottom:10px">
 			[% FOREACH a IN accounts %]
 			<tr><td style="padding:4px 12px 4px 0"><b>[% a.label | html %]</b></td><td style="padding:4px 12px 4px 0;color:#555">[% a.id | html %]</td><td style="padding:4px 12px 4px 0;color:#555">[% a.email | html %]</td>
-			<td><button type="button" onclick="trmDel('[% a.id | html %]')">Fjern</button></td></tr>
+			<td><button type="button" onclick="trmDel('[% a.id | html %]')">[% "PLUGIN_TRMPOCKETCASTS_REMOVE" | string %]</button></td></tr>
 			[% END %]
-			[% IF accounts.size == 0 %]<tr><td style="color:#a00">Ingen konto lagt inn enn&#229;.</td></tr>[% END %]
+			[% IF accounts.size == 0 %]<tr><td style="color:#a00">[% "PLUGIN_TRMPOCKETCASTS_NO_ACCOUNTS" | string %]</td></tr>[% END %]
 		</table>
 	[% END %]
-	[% WRAPPER setting title="Logg inn" desc="Hver person som vil bruke Pocket Casts p&#229; en Touch, logger inn her med sin egen bruker og gir kontoen en egen id." %]
+	[% WRAPPER setting title="PLUGIN_TRMPOCKETCASTS_LOGIN_TITLE" desc="PLUGIN_TRMPOCKETCASTS_LOGIN_DESC" %]
 		<div style="display:grid;grid-template-columns:120px 260px;gap:6px;align-items:center">
-			[% IF krever_admin_pin %]<label><b>Admin-PIN</b></label><input id="trm_admin_pin" type="password" autocomplete="off" placeholder="Fra RallarMekk Mobilserver">[% END %]
-			<label>Konto-id</label><input id="trm_id" value="" placeholder="f.eks. main">
-			<label>Navn</label><input id="trm_label" placeholder="vises i menyene">
-			<label>E-post</label><input id="trm_email" type="email" autocomplete="username">
-			<label>Passord</label><input id="trm_pwd" type="password" autocomplete="current-password">
+			[% IF krever_admin_pin %]<label><b>[% "PLUGIN_TRMPOCKETCASTS_ADMIN_PIN" | string %]</b></label><input id="trm_admin_pin" type="password" autocomplete="off" placeholder="[% "PLUGIN_TRMPOCKETCASTS_ADMIN_PIN_PLACEHOLDER" | string | html %]">[% END %]
+			<label>[% "PLUGIN_TRMPOCKETCASTS_ACCOUNT_ID" | string %]</label><input id="trm_id" value="" placeholder="[% "PLUGIN_TRMPOCKETCASTS_ACCOUNT_ID_PLACEHOLDER" | string | html %]">
+			<label>[% "PLUGIN_TRMPOCKETCASTS_NAME" | string %]</label><input id="trm_label" placeholder="[% "PLUGIN_TRMPOCKETCASTS_NAME_PLACEHOLDER" | string | html %]">
+			<label>[% "PLUGIN_TRMPOCKETCASTS_EMAIL" | string %]</label><input id="trm_email" type="email" autocomplete="username">
+			<label>[% "PLUGIN_TRMPOCKETCASTS_PASSWORD" | string %]</label><input id="trm_pwd" type="password" autocomplete="current-password">
 		</div>
-		<button type="button" style="margin-top:8px" onclick="trmLogin()">Logg inn</button>
+		<button type="button" style="margin-top:8px" onclick="trmLogin()">[% "PLUGIN_TRMPOCKETCASTS_LOGIN_TITLE" | string %]</button>
 		<span id="trm_msg" style="margin-left:10px"></span>
-		<div style="color:#666;font-size:12px;margin-top:6px">Passordet sendes bare til Pocket Casts ved innlogging og lagres ikke; Lyrion tar vare p&#229; innloggingsn&#248;kkelen.</div>
+		<div style="color:#666;font-size:12px;margin-top:6px">[% "PLUGIN_TRMPOCKETCASTS_PASSWORD_NOTE" | string %]</div>
 		<script>
+		function trmI18n(){var el=document.getElementById('trm-i18n');return el?el.dataset:{}}
 		function trmRpc(cmd){return fetch('/jsonrpc.js',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:1,method:'slim.request',params:['',cmd]})}).then(function(r){return r.json()}).then(function(j){return j.result||{}})}
-		function trmLogin(){var m=document.getElementById('trm_msg');m.textContent='Logger inn ...';m.style.color='#555';
+		function trmLogin(){var i18n=trmI18n(),m=document.getElementById('trm_msg');m.textContent=i18n.loggingIn||'Logging in ...';m.style.color='#555';
 			var id=document.getElementById('trm_id').value.trim().toLowerCase();
 			var csrfEl=document.getElementById('trm_csrf'),pinEl=document.getElementById('trm_admin_pin');
 			var extra=['csrf:'+(csrfEl?csrfEl.value:'')].concat(pinEl&&pinEl.value?['pin:'+pinEl.value]:[]);
 			trmRpc(['trm','pc_admin_login','id:'+id,'label:'+(document.getElementById('trm_label').value||id),'email:'+document.getElementById('trm_email').value,'password:'+document.getElementById('trm_pwd').value].concat(extra)).then(function(r){
 				document.getElementById('trm_pwd').value='';
-				if(r.ok){m.textContent='Innlogget. Laster siden p\u00e5 nytt ...';m.style.color='#060';setTimeout(function(){location.reload()},900)}
-				else{m.textContent='Feil: '+(r.error||'ukjent');m.style.color='#a00'}})}
-		function trmDel(id){if(!confirm('Fjerne kontoen \u00ab'+id+'\u00bb fra Lyrion?'))return;var csrfEl=document.getElementById('trm_csrf'),pinEl=document.getElementById('trm_admin_pin');var extra=['csrf:'+(csrfEl?csrfEl.value:'')].concat(pinEl&&pinEl.value?['pin:'+pinEl.value]:[]);trmRpc(['trm','pc_admin_del_account','id:'+id].concat(extra)).then(function(r){if(r.error){alert(r.error);return;}location.reload()})}
+				if(r.ok){m.textContent=i18n.loggedIn||'Logged in. Reloading page ...';m.style.color='#060';setTimeout(function(){location.reload()},900)}
+				else{m.textContent=(i18n.errorPrefix||'Error:')+' '+(r.error||i18n.unknown||'unknown');m.style.color='#a00'}})}
+		function trmDel(id){var i18n=trmI18n();if(!confirm((i18n.confirmRemove||'Remove account "%s" from Lyrion?').replace('%s',id)))return;var csrfEl=document.getElementById('trm_csrf'),pinEl=document.getElementById('trm_admin_pin');var extra=['csrf:'+(csrfEl?csrfEl.value:'')].concat(pinEl&&pinEl.value?['pin:'+pinEl.value]:[]);trmRpc(['trm','pc_admin_del_account','id:'+id].concat(extra)).then(function(r){if(r.error){alert(r.error);return;}location.reload()})}
 		</script>
 	[% END %]
 [% PROCESS settings/footer.html %]
