@@ -234,7 +234,7 @@ sub harAdminPin {
 }
 
 sub kreverAdminPin {
-	return (harAdminPin() || !lyrionHarPassord()) ? 1 : 0;
+	return harAdminPin() ? 1 : 0;
 }
 
 sub verifiserAdminPin {
@@ -249,7 +249,7 @@ sub verifiserAdminPin {
 		return (0, 'For mange feil Admin-PIN-forsøk fra denne IP-adressen. Vent 5 minutter.');
 	}
 	if (!harAdminPin()) {
-		return (0, 'Du må først opprette en Admin-PIN (minst 8 tegn) øverst i sikkerhetsboksen.');
+		return (1, undef);
 	}
 	my $salt = _trim($prefs->get('admin_pin_salt'));
 	my $expected = _trim($prefs->get('admin_pin_hash'));
@@ -295,6 +295,20 @@ sub settAdminPin {
 	$globalPinFails = 0;
 	$globalPinBlockUntil = 0;
 	$log->warn("TrmMobilServer: Admin-PIN oppdatert fra " . ($peer // 'ukjent'));
+	return undef;
+}
+
+sub fjernAdminPin {
+	my ($peer, $gammelPin) = @_;
+	return undef unless harAdminPin();
+	my ($ok, $err) = verifiserAdminPin($peer, $gammelPin);
+	return $err unless $ok;
+	$prefs->set('admin_pin_salt', '');
+	$prefs->set('admin_pin_hash', '');
+	delete $pinFailsByIp{$peer} if defined $peer;
+	$globalPinFails = 0;
+	$globalPinBlockUntil = 0;
+	$log->warn("TrmMobilServer: Admin-PIN fjernet fra " . ($peer // 'ukjent'));
 	return undef;
 }
 

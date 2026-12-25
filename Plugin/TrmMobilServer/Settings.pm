@@ -49,6 +49,7 @@ sub handler {
 
 	my $wantsMutation = (
 		$params->{sett_admin_pin}
+		|| $params->{fjern_admin_pin}
 		|| $params->{lag_qr}
 		|| ($params->{qr_form_seen} && $params->{saveSettings})
 		|| defined $deviceActionKey
@@ -69,13 +70,7 @@ sub handler {
 	}
 
 	if ($wantsMutation && $mutationAllowed) {
-		my $autoSetFirstPin = (
-			!$params->{sett_admin_pin}
-			&& !$P->can('harAdminPin')->()
-			&& (length($params->{ny_admin_pin} // '') || length($params->{gjenta_admin_pin} // ''))
-		) ? 1 : 0;
-
-		if ($params->{sett_admin_pin} || $autoSetFirstPin) {
+		if ($params->{sett_admin_pin}) {
 			my $feil = $P->can('settAdminPin')->(
 				$peer,
 				$params->{ny_admin_pin},
@@ -86,13 +81,21 @@ sub handler {
 				$params->{mobil_feil} = $feil;
 			} else {
 				$params->{mobil_melding} = 'Admin-PIN er lagret. Den kreves nå for nye QR-koder og nøkkelendringer.';
-				$params->{trm_admin_pin} = $params->{ny_admin_pin} if $autoSetFirstPin;
+			}
+			$params->{har_admin_pin} = $P->can('harAdminPin')->();
+			$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
+		} elsif ($params->{fjern_admin_pin}) {
+			my $feil = $P->can('fjernAdminPin')->($peer, $params->{trm_admin_pin});
+			if ($feil) {
+				$params->{mobil_feil} = $feil;
+			} else {
+				$params->{mobil_melding} = 'Admin-PIN er fjernet. Innstillinger på hjemme-LAN krever ikke lenger PIN.';
 			}
 			$params->{har_admin_pin} = $P->can('harAdminPin')->();
 			$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
 		}
 
-		if (!$params->{sett_admin_pin} && !($autoSetFirstPin && $params->{mobil_feil})) {
+		if (!$params->{sett_admin_pin} && !$params->{fjern_admin_pin}) {
 			my $pinOk = 1;
 			if ($P->can('kreverAdminPin')->()) {
 				my ($ok, $pinFeil) = $P->can('verifiserAdminPin')->($peer, $params->{trm_admin_pin});
