@@ -56,12 +56,31 @@ sub _installSqueezePlayGuards {
 	$log->warn("TrmCast SqueezePlay guard install skipped: $@") if $@;
 }
 
-# Without a bitrate limit Lyrion calls LAME with its default, 128 kbps. Set 320 kbps for rooms that
-# use MP3, and take it back when the room goes over to FLAC. A limit chosen by the user is kept.
 sub _onClientConnected {
 	my $request = shift;
 	my $client  = $request->client() || return;
 	return unless (eval { $client->modelName } || '') =~ /TrmCast/;
+
+	_setPowerOnResume($client);
+	_setBitrate($client);
+}
+
+# Lyrion's default is to go on playing when a player is turned on. A room must not do that. This is done
+# only the first time we see the room, so what the user chooses later is kept.
+sub _setPowerOnResume {
+	my ($client) = @_;
+	my $own = $prefs->client($client);
+	return if $own->get('resume_set');
+
+	my $server = preferences('server')->client($client);
+	$server->set('powerOnResume', 'PauseOff-NoneOn') if ($server->get('powerOnResume') || '') eq 'PauseOff-PlayOn';
+	$own->set('resume_set', 1);
+}
+
+# Without a bitrate limit Lyrion calls LAME with its default, 128 kbps. Set 320 kbps for rooms that
+# use MP3, and take it back when the room goes over to FLAC. A limit chosen by the user is kept.
+sub _setBitrate {
+	my ($client) = @_;
 
 	my $mac = lc($client->id);
 	my ($dev) = grep { ref($_) eq 'HASH' && lc($_->{mac} || '') eq $mac }

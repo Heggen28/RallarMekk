@@ -22,8 +22,14 @@ BEGIN {
 	sub addLogCategory { bless {}, 'Slim::Utils::Log' }
 	sub warn {} sub info {} sub error { push @main::errors, $_[1] }
 	package Slim::Utils::Prefs;
-	sub import { no strict 'refs'; my $to = caller; *{"${to}::preferences"} = sub { bless {}, 'Slim::Utils::Prefs' } }
+	sub import { no strict 'refs'; my $to = caller; *{"${to}::preferences"} = sub { bless { ns => $_[0] }, 'Slim::Utils::Prefs' } }
 	sub init {} sub get { $_[1] eq 'autorun' }
+	sub client { bless { p => $main::prefs{ $_[0]{ns} }{ $_[1]->id } ||= {} }, 'ClientPrefs' }
+	package ClientPrefs;
+	sub get { $_[0]{p}{ $_[1] } } sub set { $_[0]{p}{ $_[1] } = $_[2] }
+	package Room;
+	sub new { my ($class, $id, $model) = @_; bless { id => $id, model => $model }, $class }
+	sub id { $_[0]{id} } sub modelName { $_[0]{model} } sub client { $_[0] }
 	package Slim::Utils::Timers;
 	sub setTimer {} sub killTimers {}
 	package Slim::Utils::OSDetect;
@@ -56,6 +62,20 @@ Plugins::TrmCast::Plugin->initPlugin;
 if ($has) {
 	ok(Plugins::TrmCast::Silence::installed(), 'the lock is installed');
 	ok(scalar(grep { $_ eq 'daemon' } @order), 'and the daemon is on its way to start');
+
+	{ no warnings; *Plugins::TrmCast::Daemon::readConfig = sub { { devices => [] } }; }
+	my $resume = sub {
+		my ($id, $model, $value) = @_;
+		$main::prefs{server}{$id}{powerOnResume} = $value if $value;
+		Plugins::TrmCast::Plugin::_onClientConnected(Room->new($id, $model));
+		return $main::prefs{server}{$id}{powerOnResume};
+	};
+	is($resume->('new',   'TrmCast', 'PauseOff-PlayOn'), 'PauseOff-NoneOn', 'a new room does not play when it is turned on');
+	is($resume->('new',   'TrmCast'),                    'PauseOff-NoneOn', 'nor when it comes back');
+	is($resume->('new',   'TrmCast', 'PauseOff-PlayOn'), 'PauseOff-PlayOn', 'what the user chooses later is kept');
+	is($resume->('own',   'TrmCast', 'StopOff-PlayOn'),  'StopOff-PlayOn',  'and so is a choice made before');
+	is($resume->('other', 'SqueezeLite', 'PauseOff-PlayOn'), 'PauseOff-PlayOn', 'other players are left alone');
+
 	Plugins::TrmCast::Plugin->shutdownPlugin;
 	is(system($^X, $0, 'missing') >> 8, 0, 'and without the function in Lyrion:');
 } else {

@@ -1,3 +1,13 @@
+# TrmCast 0.2.2.c9
+
+Bygger på 0.2.2.c8, med én endring. Programmet og `Silence.pm` er ellers som i c8.
+
+- **Nye Cast-rom:** Lyrion gir nye spillere innstillingen «Stans avspilling midlertidig når av / Fortsett avspilling ved oppstart». Første gang TrmCast ser et rom, endres den til «Stans avspilling midlertidig når av / Behold midlertidig stans ved oppstart». Endrer du innstillingen selv etterpå, lar TrmCast den stå. Et rom som allerede har en annen innstilling enn Lyrions standard, blir ikke endret.
+
+Sperren i `Silence.pm` gjelder fortsatt uansett innstilling: Et TrmCast-rom fortsetter ikke å spille bare fordi det slås på. Det var slik i c8 også.
+
+---
+
 # TrmCast 0.2.2.c8
 
 Bygger på 0.2.2.c7, med én rettelse etter den uavhengige kontrollen. Erstatter c7, som ikke skal installeres. Alt som står om c7 under, gjelder også c8. Hva som er prøvd på ekte høyttalere, står i `README.md`.

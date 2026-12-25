@@ -1,0 +1,10 @@
+--- plugin.pl	2026-12-24 23:41:28.000000000 +0000
++++ plugin.pl	2026-12-25 09:28:59.000000000 +0000
+@@ -1,6 +1,6 @@
+ #!/usr/bin/perl
+ # Checks that the plugin loads, that it installs the lock on Lyrion's side, and that the daemon is not
+-# started without the lock. Lyrion is made up. Run: perl test/plugin.pl
++# started without the lock, and that a new room does not play when it is turned on. Lyrion is made up. Run: perl test/plugin.pl
+ use strict;
+ use warnings;
+ use FindBin;

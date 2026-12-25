@@ -17,8 +17,6 @@
 
 Nest Hub-skjermer kan henge seg slik at port `8009` slutter å svare, og da virker ikke Cast før skjermen er startet på nytt. TrmCast har fjernet tilkoblingene i tomgang, som er en mistenkt årsak, men det er ikke vist at det hjelper. TrmCast kan ikke vekke en skjerm som henger.
 
-**Nye Cast-rom kan starte av seg selv første gang de slås på.** Lyrion gir nye spillere valget «Stans avspilling midlertidig når av / Fortsett avspilling ved oppstart». Når du har slått på et nytt rom i TrmCast, velger du rommet under spillerinnstillingene i Lyrion og setter «Fortsett ved oppstart» til «Stans avspilling midlertidig når av / Behold midlertidig stans ved oppstart».
-
 Blir det stille i mer enn 15 sekunder midt i et spor, stopper rommet, og noen må trykke spill igjen. Mister ett rom i en synkronisert gruppe strømmen, stopper hele gruppen. Reglene står i `ENDRINGER.md`.
 
 ---
@@ -73,7 +71,9 @@ Skriptet bygger alle 9 binærfiler, kontrollerer dem mot `TrmCast/Bin.sha256` og
 
 ---
 
-## Hva som faktisk er prøvd (teststatus for v0.2.2.c8)
+## Hva som faktisk er prøvd (teststatus for v0.2.2.c9)
+
+**0.2.2.c9 er prøvd på Linux x86_64 mot ekte Lyrion 9.1 og simulerte Cast-enheter, ikke på ekte høyttalere.** Den eneste endringen fra c8 er innstillingen nye Cast-rom får i Lyrion.
 
 **0.2.2.c8 er prøvd to steder:**
 
