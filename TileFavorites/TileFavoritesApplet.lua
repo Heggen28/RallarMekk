@@ -16,7 +16,7 @@ Støtter:
   * Automatisk tilbakefall til vanlige Lyrion-favoritter hvis TrmKomplett ikke er aktiv på serveren.
 --]]
 
-local ipairs, pairs, pcall, setmetatable, tostring, tonumber, type = ipairs, pairs, pcall, setmetatable, tostring, tonumber, type
+local ipairs, pairs, pcall, select, setmetatable, tostring, tonumber, type = ipairs, pairs, pcall, select, setmetatable, tostring, tonumber, type
 
 local oo            = require("loop.simple")
 local math          = require("math")
@@ -176,20 +176,26 @@ local function _sized(img, w, h)
 	return s
 end
 
-local function _appBadgeText(kind, ref)
+local function _T(self, k, ...)
+	local s = tostring(self:string(k))
+	if select('#', ...) > 0 then return string.format(s, ...) end
+	return s
+end
+
+local function _appBadgeText(self, kind, ref)
 	if kind == "app" then
 		if ref == "nrk" then return "NRK" end
 		if ref == "storytel" then return "STORYTEL" end
-		if ref == "pocket" then return "PODKAST" end
+		if ref == "pocket" then return _T(self, "TILEFAV_BADGE_PODCAST") end
 		if ref == "roon" then return "ROON" end
-		if ref == "horespill" then return "ARKIV" end
-		if ref == "sleep" then return "SOV" end
+		if ref == "horespill" then return _T(self, "TILEFAV_BADGE_ARCHIVE") end
+		if ref == "sleep" then return _T(self, "TILEFAV_BADGE_SLEEP") end
 		if ref == "alarm" then return "ALARM" end
 		return "APP"
 	elseif kind == "resume_st" or kind == "st_book" then
-		return "LYDBOK"
+		return _T(self, "TILEFAV_BADGE_AUDIOBOOK")
 	elseif kind == "resume_pc" then
-		return "PODKAST"
+		return _T(self, "TILEFAV_BADGE_PODCAST")
 	elseif kind == "lms_app" then
 		return "APP"
 	end
@@ -400,7 +406,7 @@ end
 
 function _barnNed(self)
 	self:_barnSlipp()
-	self:_setStatusText("Hold huset i fem sekunder for meny ...")
+	self:_setStatusText(_T(self, "TILEFAV_HOLD_HOME_MENU"))
 	self.barnTimer = Timer(LOCK_HOLD_MS, function()
 		self.barnTimer = nil
 		self:_goHome()
@@ -477,7 +483,7 @@ function showGrid(self)
 
 	jnt:subscribe(self)
 
-	self:_setStatusText("Henter fliser ...")
+	self:_setStatusText(_T(self, "TILEFAV_LOADING_TILES"))
 	self:tieAndShowWindow(window)
 	return window
 end
@@ -688,7 +694,7 @@ function _loadBoardOrFavorites(self)
 	local server = self:_server()
 	if not server then
 		-- Behold flisene som står, og prøv igjen om litt
-		if not self.trmActive then self:_setStatusText("Venter på Lyrion ...") end
+		if not self.trmActive then self:_setStatusText(_T(self, "TILEFAV_WAITING_LYRION")) end
 		self:_proevBrettIgjen()
 		return
 	end
@@ -757,7 +763,7 @@ function _onTrmBoard(self, server, d)
 			ref      = tostring(it.ref or ""),
 			acc      = tostring(it.acc or ""),
 			url      = it.url,
-			name     = tostring(it.name or "Flis"),
+			name     = tostring(it.name or _T(self, "TILEFAV_TILE_DEFAULT")),
 			sub      = tostring(it.sub or ""),
 			image    = it.image,
 			colorNum = tonumber(it.color) or C_TILE,
@@ -778,7 +784,7 @@ function _onTrmBoard(self, server, d)
 			t.card = _logo("_k_" .. t.kind)
 		end
 
-		local badge = _appBadgeText(t.kind, t.ref)
+		local badge = _appBadgeText(self, t.kind, t.ref)
 		if badge then
 			t.tagSurf = Surface:drawText(self.fontTag, C_TEXT, badge)
 		else
@@ -790,8 +796,8 @@ function _onTrmBoard(self, server, d)
 		end
 		-- Fortsett-fliser: omslaget viser hvilken bok eller episode, etiketten sier hva flisa gjør
 		local etikett = t.name
-		if t.kind == "resume_st" and t.image and t.image ~= "" then etikett = "Fortsett lydbok"
-		elseif t.kind == "resume_pc" and t.image and t.image ~= "" then etikett = "Fortsett podkast" end
+		if t.kind == "resume_st" and t.image and t.image ~= "" then etikett = _T(self, "TILEFAV_RESUME_AUDIOBOOK")
+		elseif t.kind == "resume_pc" and t.image and t.image ~= "" then etikett = _T(self, "TILEFAV_RESUME_PODCAST") end
 		t.labelSurf = self:_labelSurf(etikett)
 
 		local old = self:_findOldTile(t)
@@ -830,7 +836,7 @@ function _loadLegacyFavorites(self, server)
 	if FIXED then
 		local items = {}
 		for i, t in ipairs(FIXED.tiles) do
-			items[i] = { id = "fast" .. i, kind = "lms_fav", name = t.name or "Flis", url = t.url, isaudio = 1 }
+			items[i] = { id = "fast" .. i, kind = "lms_fav", name = t.name or _T(self, "TILEFAV_TILE_DEFAULT"), url = t.url, isaudio = 1 }
 		end
 		self:_setLegacyTiles(server, items)
 		return
@@ -978,27 +984,27 @@ end
 function _updateStatusText(self)
 	local st = self.status
 	if self.volumeShownUntil and os.time() <= self.volumeShownUntil and st.volume then
-		self:_setStatusText("Volum " .. st.volume .. " %")
+		self:_setStatusText(_T(self, "TILEFAV_VOLUME_PCT", tostring(st.volume)))
 		return
 	end
 	if self.startingIdx then
 		if os.time() - (self.startedAt or 0) <= STARTING_TIMEOUT then
 			local t = self.tiles[self.startingIdx]
-			self:_setStatusText("Starter " .. (t and t.name or "") .. " ...")
+			self:_setStatusText(_T(self, "TILEFAV_STARTING", t and t.name or ""))
 			return
 		end
 		self.startingIdx = nil
 	end
 	if st.mode == "play" then
-		local title = st.title or st.remote or "Spiller"
+		local title = st.title or st.remote or _T(self, "TILEFAV_PLAYING")
 		if st.artist and st.artist ~= "" and st.artist ~= title then
 			title = title .. " - " .. st.artist
 		end
 		self:_setStatusText(title, true)
 	elseif st.mode == "pause" then
-		self:_setStatusText("Pause - trykk her for Spiller nå")
+		self:_setStatusText(_T(self, "TILEFAV_PAUSED_HINT"))
 	else
-		self:_setStatusText("Trykk på en flis for lyd eller app")
+		self:_setStatusText(_T(self, "TILEFAV_TAP_TILE_HINT"))
 	end
 end
 
@@ -1063,7 +1069,7 @@ end
 
 function _openAlarm(self)
 	if self:_isLocked() then
-		self:_setStatusText("Låst profil")
+		self:_setStatusText(_T(self, "TILEFAV_LOCKED_PROFILE"))
 		return
 	end
 	local item = jiveMain and jiveMain.getMenuTable and jiveMain:getMenuTable()[ALARM_MENU_ID]
@@ -1084,7 +1090,7 @@ function _openTrmApp(self, fnName, arg1)
 	end)
 	if not ok then
 		log:error("TrmApp open error: ", tostring(err))
-		self:_setStatusText("Kunne ikke åpne appen")
+		self:_setStatusText(_T(self, "TILEFAV_OPEN_APP_ERR"))
 	end
 end
 
@@ -1224,7 +1230,7 @@ function _stop(self)
 	self.startingIdx = nil
 	self:_applyBarLayout()
 	self.statusDirty = true
-	self:_setStatusText("Stoppet")
+	self:_setStatusText(_T(self, "TILEFAV_STOPPED"))
 	self:_redraw()
 	self:_refreshAfter(1500)
 end
@@ -1241,7 +1247,7 @@ function _volume(self, delta)
 			return
 		end
 		if naa >= maxV then
-			self:_setStatusText("Volumsperre: maks " .. maxV .. " %")
+			self:_setStatusText(_T(self, "TILEFAV_VOLUME_LIMIT", tostring(maxV)))
 			return
 		end
 		delta = math.min(delta, maxV - naa)

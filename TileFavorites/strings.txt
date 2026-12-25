@@ -22,3 +22,79 @@ TILEFAV_BARN
 TILEFAV_VOLUME_WAIT
 	EN	Reading the volume ...
 	NO	Henter volum ...
+
+TILEFAV_BADGE_PODCAST
+	EN	PODCAST
+	NO	PODKAST
+
+TILEFAV_BADGE_ARCHIVE
+	EN	ARCHIVE
+	NO	ARKIV
+
+TILEFAV_BADGE_SLEEP
+	EN	SLEEP
+	NO	SOV
+
+TILEFAV_BADGE_AUDIOBOOK
+	EN	AUDIOBOOK
+	NO	LYDBOK
+
+TILEFAV_HOLD_HOME_MENU
+	EN	Hold the house 5 sec for menu ...
+	NO	Hold huset i fem sekunder for meny ...
+
+TILEFAV_LOADING_TILES
+	EN	Loading tiles ...
+	NO	Henter fliser ...
+
+TILEFAV_WAITING_LYRION
+	EN	Waiting for Lyrion ...
+	NO	Venter på Lyrion ...
+
+TILEFAV_TILE_DEFAULT
+	EN	Tile
+	NO	Flis
+
+TILEFAV_RESUME_AUDIOBOOK
+	EN	Resume audiobook
+	NO	Fortsett lydbok
+
+TILEFAV_RESUME_PODCAST
+	EN	Resume podcast
+	NO	Fortsett podkast
+
+TILEFAV_VOLUME_PCT
+	EN	Volume %s %%
+	NO	Volum %s %%
+
+TILEFAV_STARTING
+	EN	Starting %s ...
+	NO	Starter %s ...
+
+TILEFAV_PLAYING
+	EN	Playing
+	NO	Spiller
+
+TILEFAV_PAUSED_HINT
+	EN	Paused - tap for Now Playing
+	NO	Pause - trykk her for Spiller nå
+
+TILEFAV_TAP_TILE_HINT
+	EN	Tap a tile for audio or app
+	NO	Trykk på en flis for lyd eller app
+
+TILEFAV_LOCKED_PROFILE
+	EN	Locked profile
+	NO	Låst profil
+
+TILEFAV_OPEN_APP_ERR
+	EN	Could not open app
+	NO	Kunne ikke åpne appen
+
+TILEFAV_STOPPED
+	EN	Stopped
+	NO	Stoppet
+
+TILEFAV_VOLUME_LIMIT
+	EN	Volume limit: max %s %%
+	NO	Volumsperre: maks %s %%
