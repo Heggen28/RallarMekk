@@ -624,6 +624,13 @@ sub resolve {
 	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless $acc && $kind;
 	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $acc)) unless Plugins::TrmPocketCasts::Api::get_account($acc);
 
+	# Same rules as «trm pc_play»: player rights, and never another account than the player's own.
+	# Such an address can also come from a favourite, a playlist or a synced player.
+	my ($allowed, $why) = _p('_checkPocketRights', $client);
+	return $fail->($why) unless $allowed;
+	my $own = _p('_boardAcc', $client, 'pocket') // '';
+	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN')) if length($own) && $own ne $acc;
+
 	my $play_ep = sub {
 		my ($ep) = @_;
 		return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) unless $ep && $ep->{url};

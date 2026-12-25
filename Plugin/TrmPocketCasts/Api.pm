@@ -692,22 +692,16 @@ sub resolve_episode {
 	my $aid  = (defined $accId && length $accId) ? $accId : '_anon';
 	my $hint = ref($hintEp) eq 'HASH' ? $hintEp : {};
 
-	# 1. Check fresh podcast cache first.
-	if (my $cached = _pod_cache_get("$aid:$podUuid")) {
-		for my $e (@{ $cached->{episodes} || [] }) {
-			if ($e->{uuid} eq $epUuid && _is_valid_audio_url($e->{url})) {
-				return $ok->({ %$e });
-			}
-		}
-	}
-
 	my $finalize = sub {
 		my ($ep) = @_;
+		# Lookup failed: use the audio URL from the list the episode was picked from.
+		$ep = { %$hint } if !(ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url})) && _is_valid_audio_url($hint->{url});
 		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL'))
 			unless ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url});
 
-		# Best-effort user sync merge when account is valid and pos is not already > 0.
-		if (defined $accId && length $accId && get_account($accId) && int($ep->{pos} || 0) <= 0) {
+		# Always ask for the saved position: a listed one may be old, and playing from it
+		# would overwrite newer progress from the phone.
+		if (defined $accId && length $accId && get_account($accId)) {
 			return _fetch_user_podcast_sync($accId, $podUuid, sub {
 				my ($syncMap) = @_;
 				if (ref($syncMap) eq 'HASH' && $syncMap->{$epUuid}) {
@@ -718,6 +712,15 @@ sub resolve_episode {
 		}
 		$ok->($ep);
 	};
+
+	# 1. Check fresh podcast cache first.
+	if (my $cached = _pod_cache_get("$aid:$podUuid")) {
+		for my $e (@{ $cached->{episodes} || [] }) {
+			if ($e->{uuid} eq $epUuid && _is_valid_audio_url($e->{url})) {
+				return $finalize->({ %$e });
+			}
+		}
+	}
 
 	my $fallback_url_lookup = sub {
 		my ($ep) = @_;
@@ -731,9 +734,7 @@ sub resolve_episode {
 					my $j = eval { from_json($plain) };
 					$url = $j->{url} if ref($j) eq 'HASH' && defined $j->{url};
 				}
-				if (!_is_valid_audio_url($url)) {
-					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL'));
-				}
+				return $finalize->(undef) unless _is_valid_audio_url($url);
 				if (!ref($ep)) {
 					$ep = _parse_episode({
 						uuid          => $epUuid,
@@ -756,7 +757,7 @@ sub resolve_episode {
 				}
 				$finalize->($ep);
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) },
+			sub { $finalize->(undef) },
 			{ timeout => 12 },
 		)->get(
 			"https://podcast-api.pocketcasts.com/mobile/episode/url/$podUuid/$epUuid",
@@ -875,8 +876,10 @@ sub search_combined {
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			$d = {} unless ref($d) eq 'HASH';
-			my $rawPods = ref($d->{podcasts}) eq 'ARRAY' ? $d->{podcasts} : [];
-			my $rawEps  = ref($d->{episodes}) eq 'ARRAY' ? $d->{episodes} : [];
+			# The server answers { results => [ { type => 'podcast' | 'episode' | 'network' | ... } ] }.
+			my @results = grep { ref($_) eq 'HASH' } @{ ref($d->{results}) eq 'ARRAY' ? $d->{results} : [] };
+			my $rawPods = [ grep { ($_->{type} || '') eq 'podcast' } @results ];
+			my $rawEps  = [ grep { ($_->{type} || '') eq 'episode' } @results ];
 
 			if ($type eq 'episodes' && !@$rawEps) {
 				return Slim::Networking::SimpleAsyncHTTP->new(
@@ -1002,6 +1005,7 @@ sub discover_index {
 		for my $row (@{ $content->{layout} || [] }) {
 			next unless ref($row) eq 'HASH';
 			next if ($row->{type} || '') eq 'categories';
+			next if $row->{sponsored};   # paid placements
 			my $src = $row->{source};
 			next unless defined $src && length $src;
 
