@@ -391,12 +391,12 @@ TRMAPP_PC_DISC_MIGHT_LIKE
 	NO	Du vil kanskje like
 
 TRMAPP_PC_DISC_LOVED_BY
-	EN	Loved by listeners of
-	NO	Likt av lyttere på
+	EN	Loved by listeners of %s
+	NO	Likt av lyttere av %s
 
 TRMAPP_PC_DISC_BECAUSE
-	EN	Because you like
-	NO	Fordi du liker
+	EN	Because you like %s
+	NO	Fordi du liker %s
 
 TRMAPP_PC_DISC_NETWORKS
 	EN	Podcast Networks
@@ -625,6 +625,78 @@ TRMAPP_PC_HIDE_ARCHIVED
 TRMAPP_PC_ARCHIVED_SHORT
 	EN	Archived
 	NO	Arkiverte
+
+TRMAPP_PC_FILTERS_MENU
+	EN	Filters
+	NO	Filtre
+
+TRMAPP_PC_FOLDERS_MENU
+	EN	Folders
+	NO	Mapper
+
+TRMAPP_PC_STARRED
+	EN	Starred
+	NO	Stjernemerkede
+
+TRMAPP_PC_HISTORY
+	EN	History
+	NO	Historikk
+
+TRMAPP_PC_FOLDER_COUNT
+	EN	%d podcasts
+	NO	%d podkaster
+
+TRMAPP_PC_NEW_FOLDER
+	EN	New folder...
+	NO	Ny mappe...
+
+TRMAPP_PC_NEW_FOLDER_TITLE
+	EN	New folder
+	NO	Ny mappe
+
+TRMAPP_PC_FOLDER_CREATED
+	EN	Folder created
+	NO	Mappe opprettet
+
+TRMAPP_PC_FOLDER_OPTS
+	EN	Folder options...
+	NO	Mappevalg...
+
+TRMAPP_PC_RENAME_FOLDER
+	EN	Rename folder
+	NO	Gi nytt navn
+
+TRMAPP_PC_ADD_POD_TO_FOLDER
+	EN	Add podcast
+	NO	Legg til podkast
+
+TRMAPP_PC_REMOVE_FROM_FOLDER
+	EN	Remove from folder
+	NO	Fjern fra mappe
+
+TRMAPP_PC_DELETE_FOLDER
+	EN	Delete folder
+	NO	Slett mappe
+
+TRMAPP_PC_DEL_FOLDER_TITLE
+	EN	Delete folder?
+	NO	Slette mappe?
+
+TRMAPP_PC_DEL_FOLDER_MSG
+	EN	Delete %s? Podcasts stay.
+	NO	Slette %s? Podkastene blir.
+
+TRMAPP_PC_FOLDER_DELETED
+	EN	Folder deleted
+	NO	Mappe slettet
+
+TRMAPP_PC_MOVE_TO_FOLDER
+	EN	Move to folder...
+	NO	Flytt til mappe...
+
+TRMAPP_PC_NO_FOLDER
+	EN	No folder
+	NO	Ingen mappe
 
 TRMAPP_NRK_MY_FAVS
 	EN	My NRK Favourites
