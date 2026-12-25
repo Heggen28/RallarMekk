@@ -17,89 +17,96 @@
 .trm-badge.modus{background:#dbeafe;color:#1e40af}
 </style>
 
-[% WRAPPER setting title="RallarMekk Mobil &amp; PC (QR-paring og n&#248;kkelkontroll)" desc="Koble til RallarMekk Mobil via engangs QR-kode p&#229; hjemme-LAN (gyldig i 5 minutter). Hver enhet f&#229;r sin egen l&#229;ste SSH-bruker (trmmob1, trmmob2, ...) og virtuell MAC-adresse (02:4c:...). Du kan velge om enheten bare skal ha tilgang til fjernkontroll (port 9000) eller ogs&#229; lokal avspilling (port 3483 + 9000), og sperre eller slette enkeltenheter uten &#229; p&#229;virke husets Touch-er (TrmHjemmeforbindelse)." %]
+[% WRAPPER setting title="PLUGIN_TRMMOBILSERVER_SETTINGS_TITLE" desc="PLUGIN_TRMMOBILSERVER_SETTINGS_DESC" %]
 	<input type="hidden" name="qr_form_seen" value="1">
 	<input type="hidden" name="trm_csrf" value="[% trm_csrf | html %]">
+	<div id="trm-i18n" hidden
+		data-qr-too-long="[% "PLUGIN_TRMMOBILSERVER_JS_QR_TOO_LONG" | string | html %]"
+		data-qr-draw-err="[% "PLUGIN_TRMMOBILSERVER_JS_QR_DRAW_ERR" | string | html %]"
+		data-qr-expired="[% "PLUGIN_TRMMOBILSERVER_JS_QR_EXPIRED" | string | html %]"
+		data-qr-valid="[% "PLUGIN_TRMMOBILSERVER_JS_QR_VALID" | string | html %]"
+		data-copied="[% "PLUGIN_TRMMOBILSERVER_JS_COPIED" | string | html %]"
+		data-copy-manual="[% "PLUGIN_TRMMOBILSERVER_JS_COPY_MANUAL" | string | html %]"></div>
 	[% IF mobil_feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% mobil_feil | html %]</b></div>[% END %]
 	[% IF mobil_melding %]<div style="margin:0 0 10px 0;color:#0f5132"><b>[% mobil_melding | html %]</b></div>[% END %]
 
 	<div class="trm-card">
-		<h3>Sikkerhetsl&#229;s (Admin-PIN p&#229; hjemme-LAN)</h3>
+		<h3>[% "PLUGIN_TRMMOBILSERVER_SEC_LOCK_HEADING" | string | html %]</h3>
 		[% IF !er_lan_klient %]
-		<div style="color:#991b1b"><b>Skrivebeskyttet modus:</b> QR-opprettelse og n&#248;kkelendringer er sperret fordi siden er &#229;pnet via tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
+		<div style="color:#991b1b"><b>[% "PLUGIN_TRMMOBILSERVER_READONLY_TITLE" | string | html %]</b> [% "PLUGIN_TRMMOBILSERVER_READONLY_DESC1" | string | html %] <code>localhost</code> [% "PLUGIN_TRMMOBILSERVER_READONLY_DESC2" | string | html %]<code>http://&lt;LAN-IP&gt;:9000</code>[% "PLUGIN_TRMMOBILSERVER_READONLY_DESC3" | string | html %] <code>localhost</code>.</div>
 		[% ELSIF !har_admin_pin %]
-		<div class="trm-gra">Ingen Admin-PIN er satt (valgfritt p&#229; hjemme-LAN &ndash; SSH-tunnel p&#229; <code>127.0.0.1</code> er alltid sperret).</div>
+		<div class="trm-gra">[% "PLUGIN_TRMMOBILSERVER_NO_PIN_1" | string | html %] <code>127.0.0.1</code> [% "PLUGIN_TRMMOBILSERVER_NO_PIN_2" | string | html %]</div>
 		<details style="margin-top:6px">
-			<summary class="trm-gra" style="cursor:pointer">Valgfritt: Opprett Admin-PIN for hjemme-LAN (8+ tegn)</summary>
+			<summary class="trm-gra" style="cursor:pointer">[% "PLUGIN_TRMMOBILSERVER_CREATE_PIN_SUMMARY" | string | html %]</summary>
 			<div class="trm-grid" style="margin-top:6px">
-				<label for="ny_admin_pin">Ny Admin-PIN:</label>
+				<label for="ny_admin_pin">[% "PLUGIN_TRMMOBILSERVER_NEW_PIN_LABEL" | string | html %]</label>
 				<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="off">
 
-				<label for="gjenta_admin_pin">Gjenta Admin-PIN:</label>
+				<label for="gjenta_admin_pin">[% "PLUGIN_TRMMOBILSERVER_REPEAT_PIN_LABEL" | string | html %]</label>
 				<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="off">
 			</div>
 			<div class="trm-row" style="margin-top:8px">
-				<input type="submit" name="sett_admin_pin" value="Lagre Admin-PIN">
+				<input type="submit" name="sett_admin_pin" value="[% "PLUGIN_TRMMOBILSERVER_SAVE_PIN_BTN" | string | html %]">
 			</div>
 		</details>
 		[% ELSE %]
 		<div class="trm-grid">
-			<label for="trm_admin_pin">Admin-PIN:</label>
-			<input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="P&#229;krevd ved QR-kode, lagring og n&#248;kkelendringer">
+			<label for="trm_admin_pin">[% "PLUGIN_TRMMOBILSERVER_PIN_LABEL" | string | html %]</label>
+			<input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="[% "PLUGIN_TRMMOBILSERVER_PIN_PLACEHOLDER" | string | html %]">
 		</div>
 		<details style="margin-top:8px">
-			<summary class="trm-gra" style="cursor:pointer">Bytt eller fjern Admin-PIN</summary>
+			<summary class="trm-gra" style="cursor:pointer">[% "PLUGIN_TRMMOBILSERVER_CHANGE_REMOVE_PIN_SUMMARY" | string | html %]</summary>
 			<div class="trm-grid" style="margin-top:6px">
-				<label for="ny_admin_pin">Ny Admin-PIN (8+ tegn):</label>
+				<label for="ny_admin_pin">[% "PLUGIN_TRMMOBILSERVER_NEW_PIN_8_LABEL" | string | html %]</label>
 				<input type="password" id="ny_admin_pin" name="ny_admin_pin" autocomplete="off">
 
-				<label for="gjenta_admin_pin">Gjenta ny PIN:</label>
+				<label for="gjenta_admin_pin">[% "PLUGIN_TRMMOBILSERVER_REPEAT_NEW_PIN_LABEL" | string | html %]</label>
 				<input type="password" id="gjenta_admin_pin" name="gjenta_admin_pin" autocomplete="off">
 			</div>
 			<div class="trm-row" style="margin-top:6px">
-				<input type="submit" name="sett_admin_pin" value="Oppdater Admin-PIN">
-				<input type="submit" name="fjern_admin_pin" value="Fjern Admin-PIN">
+				<input type="submit" name="sett_admin_pin" value="[% "PLUGIN_TRMMOBILSERVER_UPDATE_PIN_BTN" | string | html %]">
+				<input type="submit" name="fjern_admin_pin" value="[% "PLUGIN_TRMMOBILSERVER_REMOVE_PIN_BTN" | string | html %]">
 			</div>
 		</details>
 		[% END %]
 	</div>
 
 	<div class="trm-card">
-		<h3>Server- og QR-parametre</h3>
+		<h3>[% "PLUGIN_TRMMOBILSERVER_QR_PARAMS_HEADING" | string | html %]</h3>
 		<div class="trm-grid">
-			<label for="qr_lan_host">LAN-vert (lanHost):</label>
+			<label for="qr_lan_host">[% "PLUGIN_TRMMOBILSERVER_LAN_HOST_LABEL" | string | html %]</label>
 			<input type="text" id="qr_lan_host" name="qr_lan_host" value="[% qr_prefs.lan_host | html %]">
 
-			<label for="qr_lan_http_port">LAN HTTP-port:</label>
+			<label for="qr_lan_http_port">[% "PLUGIN_TRMMOBILSERVER_LAN_HTTP_PORT_LABEL" | string | html %]</label>
 			<input type="number" id="qr_lan_http_port" name="qr_lan_http_port" min="1" max="65535" value="[% qr_prefs.lan_http_port | html %]">
 
-			<label for="qr_lan_slim_port">LAN SlimProto-port:</label>
+			<label for="qr_lan_slim_port">[% "PLUGIN_TRMMOBILSERVER_LAN_SLIM_PORT_LABEL" | string | html %]</label>
 			<input type="number" id="qr_lan_slim_port" name="qr_lan_slim_port" min="1" max="65535" value="[% qr_prefs.lan_slim_port | html %]">
 
-			<label for="qr_lan_ssh_port">LAN SSH-tunnelport:</label>
+			<label for="qr_lan_ssh_port">[% "PLUGIN_TRMMOBILSERVER_LAN_SSH_PORT_LABEL" | string | html %]</label>
 			<input type="number" id="qr_lan_ssh_port" name="qr_lan_ssh_port" min="1" max="65535" value="[% qr_prefs.lan_ssh_port | html %]">
 
-			<label for="qr_ute">Ute-adresser (&#233;n per linje eller kommaseparert &lt;vert&gt;:&lt;port&gt;):</label>
+			<label for="qr_ute">[% "PLUGIN_TRMMOBILSERVER_EXT_ADDRS_LABEL" | string | html %]</label>
 			<textarea id="qr_ute" name="qr_ute" rows="3" placeholder="lyrion.example.com:&lt;wan-ssh-port&gt;">[% qr_ute_text | html %]</textarea>
 
-			<label for="qr_server_key">Serverens offentlige Ed25519-n&#248;kkel (overstyring):</label>
+			<label for="qr_server_key">[% "PLUGIN_TRMMOBILSERVER_SERVER_KEY_LABEL" | string | html %]</label>
 			<div>
-				<input type="text" id="qr_server_key" name="qr_server_key" value="[% qr_prefs.server_key | html %]" placeholder="La st&#229; tom for &#229; lese fra ssh_host_ed25519_key.pub">
+				<input type="text" id="qr_server_key" name="qr_server_key" value="[% qr_prefs.server_key | html %]" placeholder="[% "PLUGIN_TRMMOBILSERVER_SERVER_KEY_PLACEHOLDER" | string | html %]">
 				[% IF qr_prefs.effective_key %]
-				<div class="trm-gra" style="margin-top:3px;word-break:break-all">Aktiv i QR: <code>[% qr_prefs.effective_key | html %]</code></div>
+				<div class="trm-gra" style="margin-top:3px;word-break:break-all">[% "PLUGIN_TRMMOBILSERVER_ACTIVE_IN_QR" | string | html %] <code>[% qr_prefs.effective_key | html %]</code></div>
 				[% ELSE %]
-				<div class="trm-gra" style="margin-top:3px;color:#991b1b">Advarsel: Fant ingen Ed25519-vertsn&#248;kkel p&#229; serveren enn&#229;.</div>
+				<div class="trm-gra" style="margin-top:3px;color:#991b1b">[% "PLUGIN_TRMMOBILSERVER_NO_HOST_KEY_WARN" | string | html %]</div>
 				[% END %]
 			</div>
 		</div>
 
 		<div class="trm-row" style="margin-top:12px">
-			<label for="qr_mode">Tilgangsmodus for ny enhet:</label>
+			<label for="qr_mode">[% "PLUGIN_TRMMOBILSERVER_ACCESS_MODE_LABEL" | string | html %]</label>
 			<select id="qr_mode" name="qr_mode">
-				<option value="9000" [% IF qr_mode_sel != '3483+9000' %]selected[% END %]>Kun fjernkontroll (port 9000)</option>
-				<option value="3483+9000" [% IF qr_mode_sel == '3483+9000' %]selected[% END %]>Fjernkontroll + lokal spiller (port 3483 + 9000)</option>
+				<option value="9000" [% IF qr_mode_sel != '3483+9000' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_MODE_REMOTE_ONLY" | string | html %]</option>
+				<option value="3483+9000" [% IF qr_mode_sel == '3483+9000' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_MODE_REMOTE_PLAYER" | string | html %]</option>
 			</select>
-			<input type="submit" name="lag_qr" value="Lag ny QR-kode (5 min)" style="font-weight:bold;padding:6px 14px">
+			<input type="submit" name="lag_qr" value="[% "PLUGIN_TRMMOBILSERVER_CREATE_QR_BTN" | string | html %]" style="font-weight:bold;padding:6px 14px">
 		</div>
 
 		[% IF qr_json %]
@@ -110,14 +117,14 @@
 			</div>
 			<div class="trm-qr-meta">
 				<div style="margin-bottom:6px">
-					<b>Engangs QR-kode</b>
+					<b>[% "PLUGIN_TRMMOBILSERVER_ONETIME_QR_TITLE" | string | html %]</b>
 					<span class="trm-badge modus">[% qr_mode_used | html %]</span>
 					<span id="trm-qr-timer" class="trm-badge ok" data-sec="[% qr_expires_in | html %]"></span>
 				</div>
-				<div class="trm-gra" style="margin-bottom:6px">Skann denne med RallarMekk Mobil mens telefonen er p&#229; hjemme-LAN. Tokenet kan bare brukes &#233;n gang.</div>
+				<div class="trm-gra" style="margin-bottom:6px">[% "PLUGIN_TRMMOBILSERVER_ONETIME_QR_HELP" | string | html %]</div>
 				<textarea id="trm-qr-json" rows="6" readonly style="width:100%;font-family:monospace;font-size:11px;box-sizing:border-box">[% qr_json | html %]</textarea>
 				<div style="margin-top:6px">
-					<button type="button" onclick="trmCopyQr()">Kopier QR-JSON</button>
+					<button type="button" onclick="trmCopyQr()">[% "PLUGIN_TRMMOBILSERVER_COPY_QR_JSON_BTN" | string | html %]</button>
 					<span id="trm-qr-copied" class="trm-gra" style="margin-left:8px"></span>
 				</div>
 			</div>
@@ -126,9 +133,9 @@
 	</div>
 
 	<div class="trm-card">
-		<h3>Registrerte mobiler / PC-er</h3>
+		<h3>[% "PLUGIN_TRMMOBILSERVER_DEVICES_HEADING" | string | html %]</h3>
 		[% IF mobil_rows.size == 0 %]
-		<div class="trm-gra">Ingen mobiler eller PC-er registrert enn&#229;.</div>
+		<div class="trm-gra">[% "PLUGIN_TRMMOBILSERVER_NO_DEVICES" | string | html %]</div>
 		[% ELSE %]
 		[% FOREACH m IN mobil_rows %]
 		<div class="trm-card" style="background:#fff;margin:8px 0">
@@ -138,29 +145,31 @@
 					<span class="trm-badge">[% m.sshUser | html %]</span>
 					<span class="trm-badge modus">[% m.mode | html %]</span>
 					[% IF m.status == 'aktiv' %]
-					<span class="trm-badge ok">aktiv</span>
+					<span class="trm-badge ok">[% "PLUGIN_TRMMOBILSERVER_STATUS_ACTIVE" | string | html %]</span>
 					[% ELSIF m.status == 'sperret' %]
-					<span class="trm-badge sperr">sperret</span>
+					<span class="trm-badge sperr">[% "PLUGIN_TRMMOBILSERVER_STATUS_BLOCKED" | string | html %]</span>
+					[% ELSIF m.status == 'mangler' %]
+					<span class="trm-badge">[% "PLUGIN_TRMMOBILSERVER_STATUS_MISSING" | string | html %]</span>
 					[% ELSE %]
 					<span class="trm-badge">[% m.status | html %]</span>
 					[% END %]
 				</div>
-				<span class="trm-gra">Virtuell MAC: <code>[% m.mac | html %]</code></span>
+				<span class="trm-gra">[% "PLUGIN_TRMMOBILSERVER_VMAC_LABEL" | string | html %] <code>[% m.mac | html %]</code></span>
 			</div>
 			<div class="trm-row" style="margin-top:8px">
 				[% IF m.status == 'sperret' %]
-				<input type="submit" name="m_[% m.key %]_tillat" value="Tillat n&#248;kkel">
+				<input type="submit" name="m_[% m.key %]_tillat" value="[% "PLUGIN_TRMMOBILSERVER_ALLOW_KEY_BTN" | string | html %]">
 				[% ELSE %]
-				<input type="submit" name="m_[% m.key %]_sperr" value="Sperr n&#248;kkel" data-confirm="Sperre n&#248;kkelen til [% m.name | html %] ([% m.sshUser | html %])? Aktive tunneler brytes umiddelbart." onclick="return confirm(this.getAttribute('data-confirm'))">
+				<input type="submit" name="m_[% m.key %]_sperr" value="[% "PLUGIN_TRMMOBILSERVER_BLOCK_KEY_BTN" | string | html %]" data-confirm="[% "PLUGIN_TRMMOBILSERVER_CONFIRM_BLOCK_PRE" | string | html %] [% m.name | html %] ([% m.sshUser | html %])[% "PLUGIN_TRMMOBILSERVER_CONFIRM_BLOCK_POST" | string | html %]" onclick="return confirm(this.getAttribute('data-confirm'))">
 				[% END %]
 
 				[% IF m.mode == '9000' %]
-				<input type="submit" name="m_[% m.key %]_modus_3483" value="Bytt til 3483+9000 (legg til spiller)">
+				<input type="submit" name="m_[% m.key %]_modus_3483" value="[% "PLUGIN_TRMMOBILSERVER_SWITCH_3483_BTN" | string | html %]">
 				[% ELSE %]
-				<input type="submit" name="m_[% m.key %]_modus_9000" value="Bytt til 9000 (kun fjernkontroll)" data-confirm="Nedgradere [% m.name | html %] ([% m.sshUser | html %]) til port 9000? Aktiv :3483-tunnel brytes umiddelbart." onclick="return confirm(this.getAttribute('data-confirm'))">
+				<input type="submit" name="m_[% m.key %]_modus_9000" value="[% "PLUGIN_TRMMOBILSERVER_SWITCH_9000_BTN" | string | html %]" data-confirm="[% "PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_PRE" | string | html %] [% m.name | html %] ([% m.sshUser | html %]) [% "PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_POST" | string | html %]" onclick="return confirm(this.getAttribute('data-confirm'))">
 				[% END %]
 
-				<input type="submit" name="m_[% m.key %]_slett" value="Slett enhet" data-confirm="Slette [% m.name | html %] ([% m.sshUser | html %]) helt fra serveren?" onclick="return confirm(this.getAttribute('data-confirm'))">
+				<input type="submit" name="m_[% m.key %]_slett" value="[% "PLUGIN_TRMMOBILSERVER_DELETE_DEVICE_BTN" | string | html %]" data-confirm="[% "PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_PRE" | string | html %] [% m.name | html %] ([% m.sshUser | html %]) [% "PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_POST" | string | html %]" onclick="return confirm(this.getAttribute('data-confirm'))">
 			</div>
 		</div>
 		[% END %]
@@ -171,6 +180,11 @@
 <script>
 (function () {
 	"use strict";
+
+	var i18nEl = document.getElementById("trm-i18n");
+	function t(attr, fallback) {
+		return (i18nEl && i18nEl.getAttribute(attr)) || fallback;
+	}
 
 	// Pure-JS ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L, Versions 1..20, zero external dependencies)
 	var QR_BLOCKS_L = [
@@ -528,7 +542,7 @@
 	function encodeQR(text) {
 		var bytes = utf8Bytes(text);
 		var version = chooseVersion(bytes.length);
-		if (version < 1) throw new Error("QR-tekst for lang (" + bytes.length + " bytes)");
+		if (version < 1) throw new Error(t("data-qr-too-long", "QR text too long") + " (" + bytes.length + " bytes)");
 		var cw = buildCodewords(bytes, version);
 		var mat = createMatrix(version);
 		placeData(mat, cw);
@@ -567,7 +581,7 @@
 			}
 			if (status) status.textContent = "QR v" + qr.version + " (" + n + "x" + n + ")";
 		} catch (e) {
-			if (status) status.textContent = "Kunne ikke tegne QR: " + e.message;
+			if (status) status.textContent = t("data-qr-draw-err", "Could not draw QR:") + " " + e.message;
 		}
 	}
 
@@ -578,12 +592,12 @@
 		function tick() {
 			if (sec <= 0) {
 				el.className = "trm-badge sperr";
-				el.textContent = "Utl\u00f8pt \u2013 lag ny QR-kode";
+				el.textContent = t("data-qr-expired", "Expired \u2013 create new QR code");
 				return;
 			}
 			var m = Math.floor(sec / 60);
 			var s = sec % 60;
-			el.textContent = "Gyldig " + m + ":" + (s < 10 ? "0" : "") + s;
+			el.textContent = t("data-qr-valid", "Valid") + " " + m + ":" + (s < 10 ? "0" : "") + s;
 			sec--;
 			setTimeout(tick, 1000);
 		}
@@ -601,9 +615,9 @@
 			} else {
 				document.execCommand("copy");
 			}
-			if (msg) msg.textContent = "Kopiert!";
+			if (msg) msg.textContent = t("data-copied", "Copied!");
 		} catch (e) {
-			if (msg) msg.textContent = "Merk teksten og kopier manuelt.";
+			if (msg) msg.textContent = t("data-copy-manual", "Select the text and copy manually.");
 		}
 	};
 

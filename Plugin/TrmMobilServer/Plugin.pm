@@ -24,6 +24,7 @@ use Slim::Player::Client;
 use Slim::Utils::Log;
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Web::HTTP;
 use Slim::Web::Pages;
 
@@ -55,6 +56,12 @@ my $globalPinBlockUntil = 0;
 my $csrfToken = '';
 
 sub getDisplayName { 'PLUGIN_TRMMOBILSERVER' }
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub _defaultLanHost {
 	my $addr = eval { Slim::Utils::Network::serverAddr() };
@@ -243,10 +250,10 @@ sub verifiserAdminPin {
 	my $now = time();
 	$peer = length(_trim($peer)) ? _trim($peer) : 'unknown';
 	if ($globalPinFails >= MAX_GLOBAL_PIN_FAILS && $now < $globalPinBlockUntil) {
-		return (0, 'For mange feil Admin-PIN-forsøk globalt. Vent 5 minutter.');
+		return (0, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_PIN_GLOBAL_LIMIT'));
 	}
 	if ($pinFailsByIp{$peer} && ($pinFailsByIp{$peer}{count} // 0) >= MAX_IP_PIN_FAILS && $now < ($pinFailsByIp{$peer}{until} // 0)) {
-		return (0, 'For mange feil Admin-PIN-forsøk fra denne IP-adressen. Vent 5 minutter.');
+		return (0, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_PIN_IP_LIMIT'));
 	}
 	if (!harAdminPin()) {
 		return (1, undef);
@@ -273,7 +280,7 @@ sub verifiserAdminPin {
 	$globalPinFails++;
 	$globalPinBlockUntil = $now + IP_BLOCK_TTL if $globalPinFails >= MAX_GLOBAL_PIN_FAILS;
 	$log->warn("TrmMobilServer: feil Admin-PIN fra $peer");
-	return (0, 'Feil Admin-PIN.');
+	return (0, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_PIN_WRONG'));
 }
 
 sub settAdminPin {
@@ -284,8 +291,8 @@ sub settAdminPin {
 	}
 	$nyPin = _trim($nyPin);
 	$gjentaPin = _trim($gjentaPin);
-	return 'Admin-PIN må være mellom 8 og 64 tegn.' if length($nyPin) < 8 || length($nyPin) > 64;
-	return 'De to Admin-PIN-feltene er ikke like.' unless $nyPin eq $gjentaPin;
+	return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_PIN_LENGTH') if length($nyPin) < 8 || length($nyPin) > 64;
+	return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_PIN_MISMATCH') unless $nyPin eq $gjentaPin;
 	my $salt = _randHex16();
 	my $iters = PBKDF2_ITERS;
 	my $hash = "pbkdf2v1:$iters:" . _pbkdf2Hex($nyPin, $salt, $iters);
@@ -636,13 +643,13 @@ sub _doRegistrer {
 
 	if (!_isLanPeer($peer)) {
 		$log->warn("TrmMobilServer: avviste registrering fra ikke-LAN peer: '$peer'");
-		return { ok => 0, error => 'Registrering tillates kun direkte fra hjemme-LAN (ikke via tunnel/localhost)' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_REG_LAN_ONLY') };
 	}
 
 	_ryddTokens();
 	if ($regFailsByIp{$peer} && ($regFailsByIp{$peer}{count} // 0) >= MAX_IP_REG_FAILS && time() < ($regFailsByIp{$peer}{until} // 0)) {
 		$log->warn("TrmMobilServer: midlertidig sperret registreringsforsøk fra $peer (rate-limit)");
-		return { ok => 0, error => 'For mange mislykkede registreringsforsøk fra denne IP-adressen. Vent 5 minutter.' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_REG_IP_LIMIT') };
 	}
 
 	$token   = _trim($token);
@@ -655,7 +662,7 @@ sub _doRegistrer {
 		delete $pairTokens{$token} if length($token) && exists $pairTokens{$token};
 		my $prev = $regFailsByIp{$peer}{count} // 0;
 		$regFailsByIp{$peer} = { count => $prev + 1, until => time() + IP_BLOCK_TTL };
-		return { ok => 0, error => 'Ugyldig eller utløpt QR-token. Lag ny QR-kode i Lyrion.' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_QR_TOKEN_INVALID') };
 	}
 
 	my $tok = $pairTokens{$token};
@@ -664,12 +671,12 @@ sub _doRegistrer {
 	if (!_validPubkey($pubkey)) {
 		$tok->{fails}++;
 		delete $pairTokens{$token} if $tok->{fails} >= MAX_TOKEN_FAILS;
-		return { ok => 0, error => 'Ugyldig offentlig nøkkel (krever enkeltlinje ssh-ed25519)' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_PUBKEY') };
 	}
 	if (!_virtMac($mac)) {
 		$tok->{fails}++;
 		delete $pairTokens{$token} if $tok->{fails} >= MAX_TOKEN_FAILS;
-		return { ok => 0, error => 'Ugyldig virtuell MAC (krever 02:xx:xx:xx:xx:xx)' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_VMAC_FMT') };
 	}
 
 	my $devices = { %{ $prefs->get('devices') || {} } };
@@ -677,7 +684,7 @@ sub _doRegistrer {
 		my $existingStatus = mobilKeyStatus($devices->{$mac}{sshUser});
 		if (($existingStatus->{status} // '') eq 'sperret') {
 			$log->warn("TrmMobilServer: avviste ny paring av sperret enhet $devices->{$mac}{sshUser} ($mac)");
-			return { ok => 0, error => 'Denne enheten er sperret på serveren. Opphev sperren eller slett enheten i Lyrion før ny paring.' };
+			return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_DEVICE_BLOCKED') };
 		}
 	}
 
@@ -692,7 +699,7 @@ sub _doRegistrer {
 
 	$name =~ s/[\r\n\t\0]+/ /g;
 	$name = substr($name, 0, 64) if length($name) > 64;
-	$name = 'Mobil' unless length($name);
+	$name = _tr(undef, 'PLUGIN_TRMMOBILSERVER_DEFAULT_DEVICE_NAME') unless length($name);
 
 	my $sshUser;
 	if (ref($devices->{$mac}) eq 'HASH' && ($devices->{$mac}{sshUser} // '') =~ /^trmmob([1-9][0-9]*)$/) {
@@ -704,7 +711,7 @@ sub _doRegistrer {
 	my $rc = system('sudo', ROTSKRIPT, 'opprett', $sshUser, $grantedMode, $pubkey, $mac);
 	if ($rc != 0) {
 		$log->error("trm hjem_registrer: rotskript feilet ($rc) for $sshUser ($mac)");
-		return { ok => 0, error => 'Kunne ikke opprette tunnelbruker på serveren' };
+		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_CREATE_USER') };
 	}
 
 	$devices->{$mac} = {
@@ -752,7 +759,7 @@ sub handleRegisterHttp {
 	if (uc($req->method // '') ne 'POST') {
 		return _sendJsonHttp($httpClient, $response, RC_METHOD_NOT_ALLOWED, {
 			id     => 1,
-			result => { ok => 0, error => 'Kun HTTP POST tillatt' },
+			result => { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_POST_ONLY') },
 		});
 	}
 	if (!_isValidLocalHostHeader($req)) {
@@ -760,7 +767,7 @@ sub handleRegisterHttp {
 		$log->warn("TrmMobilServer: avviste register med ugyldig Host/Origin-header ('$hostHdr')");
 		return _sendJsonHttp($httpClient, $response, RC_FORBIDDEN, {
 			id     => 1,
-			result => { ok => 0, error => 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern)' },
+			result => { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_HOST') },
 		});
 	}
 
@@ -770,7 +777,7 @@ sub handleRegisterHttp {
 	if ($@ || ref($body) ne 'HASH') {
 		return _sendJsonHttp($httpClient, $response, RC_OK, {
 			id     => 1,
-			result => { ok => 0, error => 'Ugyldig JSON-forespørsel' },
+			result => { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_JSON') },
 		});
 	}
 
@@ -870,13 +877,13 @@ sub mobilEnheter {
 
 sub _runRootForMac {
 	my ($mac, $subcmd, @extra) = @_;
-	$mac = _virtMac($mac) or return (undef, 'Ugyldig virtuell MAC');
+	$mac = _virtMac($mac) or return (undef, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_VMAC'));
 	my $devices = { %{ $prefs->get('devices') || {} } };
 	my $d = $devices->{$mac};
-	return (undef, 'Fant ikke enheten') unless ref($d) eq 'HASH' && ($d->{sshUser} // '') =~ /^trmmob([1-9][0-9]*)$/;
+	return (undef, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_DEVICE_NOT_FOUND')) unless ref($d) eq 'HASH' && ($d->{sshUser} // '') =~ /^trmmob([1-9][0-9]*)$/;
 	my $sshUser = $d->{sshUser};
 	my $rc = system('sudo', ROTSKRIPT, $subcmd, $sshUser, @extra);
-	return (undef, "Rotskript feilet for $sshUser ($subcmd)") if $rc != 0;
+	return (undef, _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_ROOTSCRIPT_FAILED', $sshUser, $subcmd)) if $rc != 0;
 	return ($d, undef);
 }
 
@@ -898,7 +905,7 @@ sub tillatMobil {
 
 sub byttMobilModus {
 	my ($mac, $newMode) = @_;
-	return 'Ugyldig portmodus' unless _validMode($newMode);
+	return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_MODE') unless _validMode($newMode);
 	my ($d, $err) = _runRootForMac($mac, 'modus', $newMode);
 	return $err if $err;
 	my $devices = { %{ $prefs->get('devices') || {} } };

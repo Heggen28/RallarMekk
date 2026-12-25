@@ -5,6 +5,13 @@ use warnings;
 use utf8;
 use base qw(Slim::Web::Settings);
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub name { 'PLUGIN_TRMMOBILSERVER' }
 sub page { 'plugins/TrmMobilServer/settings/basic.html' }
@@ -16,7 +23,7 @@ sub handler {
 
 	my $req = defined $response ? eval { $response->request } : undef;
 	if (defined $req && !$P->can('_isValidLocalHostHeader')->($req)) {
-		$params->{mobil_feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern). Åpne Lyrion via serverens LAN-IP.';
+		$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_HOST_WEB');
 		$params->{er_lan_klient} = 0;
 		$params->{har_admin_pin} = $P->can('harAdminPin')->();
 		$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
@@ -58,13 +65,13 @@ sub handler {
 	my $mutationAllowed = 1;
 	if ($wantsMutation) {
 		if (!$erPost) {
-			$params->{mobil_feil} = 'Handling krever HTTP POST.';
+			$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_ACTION_POST');
 			$mutationAllowed = 0;
 		} elsif (!$erLan) {
-			$params->{mobil_feil} = 'Sikkerhetssperre: QR-paring, innstillinger og nøkkelendring tillates kun direkte fra hjemme-LAN (ikke via tunnel).';
+			$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_SECURITY_LAN_ONLY');
 			$mutationAllowed = 0;
 		} elsif (!$P->can('verifiserCsrfToken')->($params->{trm_csrf})) {
-			$params->{mobil_feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+			$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_CSRF_INVALID');
 			$mutationAllowed = 0;
 		}
 	}
@@ -80,7 +87,7 @@ sub handler {
 			if ($feil) {
 				$params->{mobil_feil} = $feil;
 			} else {
-				$params->{mobil_melding} = 'Admin-PIN er lagret. Den kreves nå for nye QR-koder og nøkkelendringer.';
+				$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_PIN_SAVED');
 			}
 			$params->{har_admin_pin} = $P->can('harAdminPin')->();
 			$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
@@ -89,7 +96,7 @@ sub handler {
 			if ($feil) {
 				$params->{mobil_feil} = $feil;
 			} else {
-				$params->{mobil_melding} = 'Admin-PIN er fjernet. Innstillinger på hjemme-LAN krever ikke lenger PIN.';
+				$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_PIN_REMOVED');
 			}
 			$params->{har_admin_pin} = $P->can('harAdminPin')->();
 			$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
@@ -116,7 +123,7 @@ sub handler {
 						ute           => $params->{qr_ute},
 						server_key    => $params->{qr_server_key},
 					});
-					$params->{mobil_melding} = 'Server- og QR-parametre er lagret.' if $params->{saveSettings};
+					$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_QR_PREFS_SAVED') if $params->{saveSettings};
 				}
 
 				# --- 2. Enhetshandlinger (Sperr / Tillat / Bytt modus / Slett) ---
@@ -127,19 +134,19 @@ sub handler {
 					my ($feil, $okTekst);
 					if ($act eq 'sperr') {
 						$feil = $P->can('sperrMobil')->($mac);
-						$okTekst = "$label: nøkkelen er sperret og aktive tunneler er brutt.";
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_KEY_BLOCKED', $label);
 					} elsif ($act eq 'tillat') {
 						$feil = $P->can('tillatMobil')->($mac);
-						$okTekst = "$label: nøkkelen er tillatt igjen.";
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_KEY_UNBLOCKED', $label);
 					} elsif ($act eq 'modus_9000') {
 						$feil = $P->can('byttMobilModus')->($mac, '9000');
-						$okTekst = "$label: endret til kun fjernkontroll (9000).";
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_MODE_9000', $label);
 					} elsif ($act eq 'modus_3483') {
 						$feil = $P->can('byttMobilModus')->($mac, '3483+9000');
-						$okTekst = "$label: endret til fjernkontroll + lokal spiller (3483+9000).";
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_MODE_3483', $label);
 					} elsif ($act eq 'slett') {
 						$feil = $P->can('slettMobil')->($mac);
-						$okTekst = "$label: enheten og nøkkelen er slettet.";
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_DEVICE_DELETED', $label);
 					}
 					if ($feil) {
 						$params->{mobil_feil} = $feil;
@@ -156,18 +163,18 @@ sub handler {
 					my $checkPrefs = $P->can('hentQrPrefs')->();
 					my $serverUuid = preferences('server')->get('server_uuid') || '';
 					my @mangler;
-					push @mangler, 'minst én ute-adresse (vert:port)' unless @{ $checkPrefs->{ute} || [] };
-					push @mangler, 'gyldig server-vertsnøkkel (ssh-ed25519)' unless ($checkPrefs->{effective_key} // '') =~ /^ssh-ed25519\s+[A-Za-z0-9+\/=]+/;
-					push @mangler, 'server_uuid i Lyrion' unless length($serverUuid) > 0;
+					push @mangler, _tr($client, 'PLUGIN_TRMMOBILSERVER_MISSING_EXT_ADDR') unless @{ $checkPrefs->{ute} || [] };
+					push @mangler, _tr($client, 'PLUGIN_TRMMOBILSERVER_MISSING_HOST_KEY') unless ($checkPrefs->{effective_key} // '') =~ /^ssh-ed25519\s+[A-Za-z0-9+\/=]+/;
+					push @mangler, _tr($client, 'PLUGIN_TRMMOBILSERVER_MISSING_SERVER_UUID') unless length($serverUuid) > 0;
 
 					if (@mangler) {
-						$params->{mobil_feil} = 'Kan ikke lage QR-kode ennå – mangler: ' . join(', ', @mangler) . '.';
+						$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_QR_MISSING', join(', ', @mangler));
 					} else {
 						my ($token, $expires) = $P->can('opprettQrToken')->($qrMode);
 						$params->{qr_json}       = $P->can('qrJson')->($token);
 						$params->{qr_mode_used}  = $qrMode;
 						$params->{qr_expires_in} = $expires - time();
-						$params->{mobil_melding} = 'Ny QR-kode er klar (gyldig i 5 minutter for én registrering på hjemme-LAN).';
+						$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_QR_READY');
 					}
 				}
 			}

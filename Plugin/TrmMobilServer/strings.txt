@@ -1,7 +1,395 @@
 PLUGIN_TRMMOBILSERVER
-	NO	RallarMekk Mobilserver
 	EN	RallarMekk Mobile Server
+	NO	RallarMekk Mobilserver
 
 PLUGIN_TRMMOBILSERVER_DESC
-	NO	QR-paring, per-enhet SSH-tunnelbrukere (trmmob) og nøkkelsperring for RallarMekk Mobil og PC – helt adskilt fra Touch Hjemmeforbindelse.
 	EN	QR pairing, per-device SSH tunnel users (trmmob) and key revocation for RallarMekk Mobile and PC – isolated from Touch Home Connection.
+	NO	QR-paring, per-enhet SSH-tunnelbrukere (trmmob) og nøkkelsperring for RallarMekk Mobil og PC – helt adskilt fra Touch Hjemmeforbindelse.
+
+PLUGIN_TRMMOBILSERVER_ERR_PIN_GLOBAL_LIMIT
+	EN	Too many incorrect Admin PIN attempts globally. Wait 5 minutes.
+	NO	For mange feil Admin-PIN-forsøk globalt. Vent 5 minutter.
+
+PLUGIN_TRMMOBILSERVER_ERR_PIN_IP_LIMIT
+	EN	Too many incorrect Admin PIN attempts from this IP address. Wait 5 minutes.
+	NO	For mange feil Admin-PIN-forsøk fra denne IP-adressen. Vent 5 minutter.
+
+PLUGIN_TRMMOBILSERVER_ERR_PIN_WRONG
+	EN	Incorrect Admin PIN.
+	NO	Feil Admin-PIN.
+
+PLUGIN_TRMMOBILSERVER_ERR_PIN_LENGTH
+	EN	Admin PIN must be between 8 and 64 characters.
+	NO	Admin-PIN må være mellom 8 og 64 tegn.
+
+PLUGIN_TRMMOBILSERVER_ERR_PIN_MISMATCH
+	EN	The two Admin PIN fields do not match.
+	NO	De to Admin-PIN-feltene er ikke like.
+
+PLUGIN_TRMMOBILSERVER_ERR_REG_LAN_ONLY
+	EN	Registration is only allowed directly from the home LAN (not via tunnel/localhost)
+	NO	Registrering tillates kun direkte fra hjemme-LAN (ikke via tunnel/localhost)
+
+PLUGIN_TRMMOBILSERVER_ERR_REG_IP_LIMIT
+	EN	Too many failed registration attempts from this IP address. Wait 5 minutes.
+	NO	For mange mislykkede registreringsforsøk fra denne IP-adressen. Vent 5 minutter.
+
+PLUGIN_TRMMOBILSERVER_ERR_QR_TOKEN_INVALID
+	EN	Invalid or expired QR token. Create a new QR code in Lyrion.
+	NO	Ugyldig eller utløpt QR-token. Lag ny QR-kode i Lyrion.
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_PUBKEY
+	EN	Invalid public key (requires single-line ssh-ed25519)
+	NO	Ugyldig offentlig nøkkel (krever enkeltlinje ssh-ed25519)
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_VMAC_FMT
+	EN	Invalid virtual MAC (requires 02:xx:xx:xx:xx:xx)
+	NO	Ugyldig virtuell MAC (krever 02:xx:xx:xx:xx:xx)
+
+PLUGIN_TRMMOBILSERVER_ERR_DEVICE_BLOCKED
+	EN	This device is blocked on the server. Unblock or delete the device in Lyrion before pairing again.
+	NO	Denne enheten er sperret på serveren. Opphev sperren eller slett enheten i Lyrion før ny paring.
+
+PLUGIN_TRMMOBILSERVER_DEFAULT_DEVICE_NAME
+	EN	Mobile
+	NO	Mobil
+
+PLUGIN_TRMMOBILSERVER_ERR_CREATE_USER
+	EN	Could not create tunnel user on the server
+	NO	Kunne ikke opprette tunnelbruker på serveren
+
+PLUGIN_TRMMOBILSERVER_ERR_POST_ONLY
+	EN	Only HTTP POST allowed
+	NO	Kun HTTP POST tillatt
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_HOST
+	EN	Rejected invalid Host/Origin header (DNS rebinding protection)
+	NO	Avvist ugyldig Host/Origin-header (DNS-rebinding-vern)
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_JSON
+	EN	Invalid JSON request
+	NO	Ugyldig JSON-forespørsel
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_VMAC
+	EN	Invalid virtual MAC
+	NO	Ugyldig virtuell MAC
+
+PLUGIN_TRMMOBILSERVER_ERR_DEVICE_NOT_FOUND
+	EN	Device not found
+	NO	Fant ikke enheten
+
+PLUGIN_TRMMOBILSERVER_ERR_ROOTSCRIPT_FAILED
+	EN	Root script failed for %s (%s)
+	NO	Rotskript feilet for %s (%s)
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_MODE
+	EN	Invalid port mode
+	NO	Ugyldig portmodus
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_HOST_WEB
+	EN	Rejected invalid Host/Origin header (DNS rebinding protection). Open Lyrion via the server's LAN IP.
+	NO	Avvist ugyldig Host/Origin-header (DNS-rebinding-vern). Åpne Lyrion via serverens LAN-IP.
+
+PLUGIN_TRMMOBILSERVER_ERR_ACTION_POST
+	EN	Action requires HTTP POST.
+	NO	Handling krever HTTP POST.
+
+PLUGIN_TRMMOBILSERVER_ERR_SECURITY_LAN_ONLY
+	EN	Security block: QR pairing, settings and key changes are only allowed directly from the home LAN (not via tunnel).
+	NO	Sikkerhetssperre: QR-paring, innstillinger og nøkkelendring tillates kun direkte fra hjemme-LAN (ikke via tunnel).
+
+PLUGIN_TRMMOBILSERVER_ERR_CSRF_INVALID
+	EN	Invalid or expired CSRF token. Reload the page.
+	NO	Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.
+
+PLUGIN_TRMMOBILSERVER_MSG_PIN_SAVED
+	EN	Admin PIN has been saved. It is now required for new QR codes and key changes.
+	NO	Admin-PIN er lagret. Den kreves nå for nye QR-koder og nøkkelendringer.
+
+PLUGIN_TRMMOBILSERVER_MSG_PIN_REMOVED
+	EN	Admin PIN has been removed. Settings on the home LAN no longer require a PIN.
+	NO	Admin-PIN er fjernet. Innstillinger på hjemme-LAN krever ikke lenger PIN.
+
+PLUGIN_TRMMOBILSERVER_MSG_QR_PREFS_SAVED
+	EN	Server and QR parameters have been saved.
+	NO	Server- og QR-parametre er lagret.
+
+PLUGIN_TRMMOBILSERVER_MSG_KEY_BLOCKED
+	EN	%s: the key is blocked and active tunnels have been disconnected.
+	NO	%s: nøkkelen er sperret og aktive tunneler er brutt.
+
+PLUGIN_TRMMOBILSERVER_MSG_KEY_UNBLOCKED
+	EN	%s: the key is allowed again.
+	NO	%s: nøkkelen er tillatt igjen.
+
+PLUGIN_TRMMOBILSERVER_MSG_MODE_9000
+	EN	%s: changed to remote control only (9000).
+	NO	%s: endret til kun fjernkontroll (9000).
+
+PLUGIN_TRMMOBILSERVER_MSG_MODE_3483
+	EN	%s: changed to remote control + local player (3483+9000).
+	NO	%s: endret til fjernkontroll + lokal spiller (3483+9000).
+
+PLUGIN_TRMMOBILSERVER_MSG_DEVICE_DELETED
+	EN	%s: the device and key have been deleted.
+	NO	%s: enheten og nøkkelen er slettet.
+
+PLUGIN_TRMMOBILSERVER_MISSING_EXT_ADDR
+	EN	at least one external address (host:port)
+	NO	minst én ute-adresse (vert:port)
+
+PLUGIN_TRMMOBILSERVER_MISSING_HOST_KEY
+	EN	valid server host key (ssh-ed25519)
+	NO	gyldig server-vertsnøkkel (ssh-ed25519)
+
+PLUGIN_TRMMOBILSERVER_MISSING_SERVER_UUID
+	EN	server_uuid in Lyrion
+	NO	server_uuid i Lyrion
+
+PLUGIN_TRMMOBILSERVER_ERR_QR_MISSING
+	EN	Cannot create QR code yet – missing: %s.
+	NO	Kan ikke lage QR-kode ennå – mangler: %s.
+
+PLUGIN_TRMMOBILSERVER_MSG_QR_READY
+	EN	New QR code is ready (valid for 5 minutes for one registration on the home LAN).
+	NO	Ny QR-kode er klar (gyldig i 5 minutter for én registrering på hjemme-LAN).
+
+PLUGIN_TRMMOBILSERVER_SETTINGS_TITLE
+	EN	RallarMekk Mobile & PC (QR pairing and key control)
+	NO	RallarMekk Mobil & PC (QR-paring og nøkkelkontroll)
+
+PLUGIN_TRMMOBILSERVER_SETTINGS_DESC
+	EN	Connect RallarMekk Mobile via a one-time QR code on the home LAN (valid for 5 minutes). Each device gets its own locked SSH user (trmmob1, trmmob2, ...) and virtual MAC address (02:4c:...). You can choose whether the device only has access to remote control (port 9000) or also local playback (port 3483 + 9000), and block or delete individual devices without affecting the household's Touches (TrmHjemmeforbindelse).
+	NO	Koble til RallarMekk Mobil via engangs QR-kode på hjemme-LAN (gyldig i 5 minutter). Hver enhet får sin egen låste SSH-bruker (trmmob1, trmmob2, ...) og virtuell MAC-adresse (02:4c:...). Du kan velge om enheten bare skal ha tilgang til fjernkontroll (port 9000) eller også lokal avspilling (port 3483 + 9000), og sperre eller slette enkeltenheter uten å påvirke husets Touch-er (TrmHjemmeforbindelse).
+
+PLUGIN_TRMMOBILSERVER_SEC_LOCK_HEADING
+	EN	Security lock (Admin PIN on home LAN)
+	NO	Sikkerhetslås (Admin-PIN på hjemme-LAN)
+
+PLUGIN_TRMMOBILSERVER_READONLY_TITLE
+	EN	Read-only mode:
+	NO	Skrivebeskyttet modus:
+
+PLUGIN_TRMMOBILSERVER_READONLY_DESC1
+	EN	QR creation and key changes are blocked because the page was opened via a tunnel or
+	NO	QR-opprettelse og nøkkelendringer er sperret fordi siden er åpnet via tunnel eller
+
+PLUGIN_TRMMOBILSERVER_READONLY_DESC2
+	EN	with an active SSH tunnel. If you are local, open Lyrion via the server's LAN IP (
+	NO	med aktiv SSH-tunnel. Sitter du lokalt, åpne Lyrion via serverens LAN-IP (
+
+PLUGIN_TRMMOBILSERVER_READONLY_DESC3
+	EN	) instead of
+	NO	) i stedet for
+
+PLUGIN_TRMMOBILSERVER_NO_PIN_1
+	EN	No Admin PIN is set (optional on home LAN – SSH tunnel on
+	NO	Ingen Admin-PIN er satt (valgfritt på hjemme-LAN – SSH-tunnel på
+
+PLUGIN_TRMMOBILSERVER_NO_PIN_2
+	EN	is always blocked).
+	NO	er alltid sperret).
+
+PLUGIN_TRMMOBILSERVER_CREATE_PIN_SUMMARY
+	EN	Optional: Create Admin PIN for home LAN (8+ characters)
+	NO	Valgfritt: Opprett Admin-PIN for hjemme-LAN (8+ tegn)
+
+PLUGIN_TRMMOBILSERVER_NEW_PIN_LABEL
+	EN	New Admin PIN:
+	NO	Ny Admin-PIN:
+
+PLUGIN_TRMMOBILSERVER_REPEAT_PIN_LABEL
+	EN	Repeat Admin PIN:
+	NO	Gjenta Admin-PIN:
+
+PLUGIN_TRMMOBILSERVER_SAVE_PIN_BTN
+	EN	Save Admin PIN
+	NO	Lagre Admin-PIN
+
+PLUGIN_TRMMOBILSERVER_PIN_LABEL
+	EN	Admin PIN:
+	NO	Admin-PIN:
+
+PLUGIN_TRMMOBILSERVER_PIN_PLACEHOLDER
+	EN	Required for QR code, saving and key changes
+	NO	Påkrevd ved QR-kode, lagring og nøkkelendringer
+
+PLUGIN_TRMMOBILSERVER_CHANGE_REMOVE_PIN_SUMMARY
+	EN	Change or remove Admin PIN
+	NO	Bytt eller fjern Admin-PIN
+
+PLUGIN_TRMMOBILSERVER_NEW_PIN_8_LABEL
+	EN	New Admin PIN (8+ characters):
+	NO	Ny Admin-PIN (8+ tegn):
+
+PLUGIN_TRMMOBILSERVER_REPEAT_NEW_PIN_LABEL
+	EN	Repeat new PIN:
+	NO	Gjenta ny PIN:
+
+PLUGIN_TRMMOBILSERVER_UPDATE_PIN_BTN
+	EN	Update Admin PIN
+	NO	Oppdater Admin-PIN
+
+PLUGIN_TRMMOBILSERVER_REMOVE_PIN_BTN
+	EN	Remove Admin PIN
+	NO	Fjern Admin-PIN
+
+PLUGIN_TRMMOBILSERVER_QR_PARAMS_HEADING
+	EN	Server and QR parameters
+	NO	Server- og QR-parametre
+
+PLUGIN_TRMMOBILSERVER_LAN_HOST_LABEL
+	EN	LAN host (lanHost):
+	NO	LAN-vert (lanHost):
+
+PLUGIN_TRMMOBILSERVER_LAN_HTTP_PORT_LABEL
+	EN	LAN HTTP port:
+	NO	LAN HTTP-port:
+
+PLUGIN_TRMMOBILSERVER_LAN_SLIM_PORT_LABEL
+	EN	LAN SlimProto port:
+	NO	LAN SlimProto-port:
+
+PLUGIN_TRMMOBILSERVER_LAN_SSH_PORT_LABEL
+	EN	LAN SSH tunnel port:
+	NO	LAN SSH-tunnelport:
+
+PLUGIN_TRMMOBILSERVER_EXT_ADDRS_LABEL
+	EN	External addresses (one per line or comma-separated <host>:<port>):
+	NO	Ute-adresser (én per linje eller kommaseparert <vert>:<port>):
+
+PLUGIN_TRMMOBILSERVER_SERVER_KEY_LABEL
+	EN	Server's public Ed25519 key (override):
+	NO	Serverens offentlige Ed25519-nøkkel (overstyring):
+
+PLUGIN_TRMMOBILSERVER_SERVER_KEY_PLACEHOLDER
+	EN	Leave blank to read from ssh_host_ed25519_key.pub
+	NO	La stå tom for å lese fra ssh_host_ed25519_key.pub
+
+PLUGIN_TRMMOBILSERVER_ACTIVE_IN_QR
+	EN	Active in QR:
+	NO	Aktiv i QR:
+
+PLUGIN_TRMMOBILSERVER_NO_HOST_KEY_WARN
+	EN	Warning: No Ed25519 host key found on the server yet.
+	NO	Advarsel: Fant ingen Ed25519-vertsnøkkel på serveren ennå.
+
+PLUGIN_TRMMOBILSERVER_ACCESS_MODE_LABEL
+	EN	Access mode for new device:
+	NO	Tilgangsmodus for ny enhet:
+
+PLUGIN_TRMMOBILSERVER_MODE_REMOTE_ONLY
+	EN	Remote control only (port 9000)
+	NO	Kun fjernkontroll (port 9000)
+
+PLUGIN_TRMMOBILSERVER_MODE_REMOTE_PLAYER
+	EN	Remote control + local player (port 3483 + 9000)
+	NO	Fjernkontroll + lokal spiller (port 3483 + 9000)
+
+PLUGIN_TRMMOBILSERVER_CREATE_QR_BTN
+	EN	Create new QR code (5 min)
+	NO	Lag ny QR-kode (5 min)
+
+PLUGIN_TRMMOBILSERVER_ONETIME_QR_TITLE
+	EN	One-time QR code
+	NO	Engangs QR-kode
+
+PLUGIN_TRMMOBILSERVER_ONETIME_QR_HELP
+	EN	Scan this with RallarMekk Mobile while the phone is on the home LAN. The token can only be used once.
+	NO	Skann denne med RallarMekk Mobil mens telefonen er på hjemme-LAN. Tokenet kan bare brukes én gang.
+
+PLUGIN_TRMMOBILSERVER_COPY_QR_JSON_BTN
+	EN	Copy QR JSON
+	NO	Kopier QR-JSON
+
+PLUGIN_TRMMOBILSERVER_DEVICES_HEADING
+	EN	Registered mobiles / PCs
+	NO	Registrerte mobiler / PC-er
+
+PLUGIN_TRMMOBILSERVER_NO_DEVICES
+	EN	No mobiles or PCs registered yet.
+	NO	Ingen mobiler eller PC-er registrert ennå.
+
+PLUGIN_TRMMOBILSERVER_STATUS_ACTIVE
+	EN	active
+	NO	aktiv
+
+PLUGIN_TRMMOBILSERVER_STATUS_BLOCKED
+	EN	blocked
+	NO	sperret
+
+PLUGIN_TRMMOBILSERVER_STATUS_MISSING
+	EN	missing
+	NO	mangler
+
+PLUGIN_TRMMOBILSERVER_VMAC_LABEL
+	EN	Virtual MAC:
+	NO	Virtuell MAC:
+
+PLUGIN_TRMMOBILSERVER_ALLOW_KEY_BTN
+	EN	Allow key
+	NO	Tillat nøkkel
+
+PLUGIN_TRMMOBILSERVER_BLOCK_KEY_BTN
+	EN	Block key
+	NO	Sperr nøkkel
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_BLOCK_PRE
+	EN	Block the key for
+	NO	Sperre nøkkelen til
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_BLOCK_POST
+	EN	? Active tunnels will be disconnected immediately.
+	NO	? Aktive tunneler brytes umiddelbart.
+
+PLUGIN_TRMMOBILSERVER_SWITCH_3483_BTN
+	EN	Switch to 3483+9000 (add player)
+	NO	Bytt til 3483+9000 (legg til spiller)
+
+PLUGIN_TRMMOBILSERVER_SWITCH_9000_BTN
+	EN	Switch to 9000 (remote control only)
+	NO	Bytt til 9000 (kun fjernkontroll)
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_PRE
+	EN	Downgrade
+	NO	Nedgradere
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_POST
+	EN	to port 9000? Active :3483 tunnel will be disconnected immediately.
+	NO	til port 9000? Aktiv :3483-tunnel brytes umiddelbart.
+
+PLUGIN_TRMMOBILSERVER_DELETE_DEVICE_BTN
+	EN	Delete device
+	NO	Slett enhet
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_PRE
+	EN	Delete
+	NO	Slette
+
+PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_POST
+	EN	completely from the server?
+	NO	helt fra serveren?
+
+PLUGIN_TRMMOBILSERVER_JS_QR_TOO_LONG
+	EN	QR text too long
+	NO	QR-tekst for lang
+
+PLUGIN_TRMMOBILSERVER_JS_QR_DRAW_ERR
+	EN	Could not draw QR:
+	NO	Kunne ikke tegne QR:
+
+PLUGIN_TRMMOBILSERVER_JS_QR_EXPIRED
+	EN	Expired – create new QR code
+	NO	Utløpt – lag ny QR-kode
+
+PLUGIN_TRMMOBILSERVER_JS_QR_VALID
+	EN	Valid
+	NO	Gyldig
+
+PLUGIN_TRMMOBILSERVER_JS_COPIED
+	EN	Copied!
+	NO	Kopiert!
+
+PLUGIN_TRMMOBILSERVER_JS_COPY_MANUAL
+	EN	Select the text and copy manually.
+	NO	Merk teksten og kopier manuelt.
