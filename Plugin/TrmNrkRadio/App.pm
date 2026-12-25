@@ -42,6 +42,7 @@ sub init {
 	# Protokollklassen ligger i denne fila; si fra til Perl så Lyrion ikke leter etter en egen fil
 	$INC{'Plugins/TrmNrkRadio/App/Handler.pm'} ||= __FILE__;
 	Slim::Player::ProtocolHandlers->registerHandler($SCHEME, 'Plugins::TrmNrkRadio::App::Handler');
+	Slim::Control::Request::subscribe(\&_onPlayPause, [['play', 'pause', 'mode']]);
 	$class->initPlugin(
 		feed   => \&handleFeed,
 		tag    => 'trmnrkradio',
@@ -246,6 +247,50 @@ sub handleFeed {
 	] });
 }
 
+# ---- Pause mens adressen hentes ---------------------------------------------------------
+
+# Lyrion ser bort fra pause så lenge adressen til neste spor ikke er klar, og spiller derfor
+# når svaret kommer. Stopp og av virker som de skal. Her blir en slik pause til stopp.
+my %fetching;    # client_id => { nr => 1 hvis play- eller pauseknappen startet avspillingen, ellers 0 }
+my $fetchNo = 0;
+
+# Pakker inn svarfunksjonen til Lyrion, så vi vet når adressen er hentet
+sub _whileFetching {
+	my ($client, $cb) = @_;
+	return $cb unless $client;
+	my ($cid, $no) = ($client->id, ++$fetchNo);
+	# «pause» uten verdi på en stoppet spiller starter musikken. Den skal ikke stoppe seg selv.
+	my ($i, $byPause) = (0, 0);
+	while (my $sub = (caller($i++))[3]) {
+		$byPause = 1 if $sub eq 'Slim::Control::Commands::playcontrolCommand';
+	}
+	$fetching{$cid}{$no} = $byPause;
+	return sub {
+		delete $fetching{$cid}{$no};
+		$cb->(@_);
+	};
+}
+
+sub _onPlayPause {
+	my $request = shift;
+	my $client  = $request->client or return;
+	my @fetches = map { $fetching{ $_->id } || () } ($client, $client->syncedWith);
+	my $started = grep { $_ } map { values %$_ } @fetches;
+	my $waiting = grep { !$_ } map { values %$_ } @fetches;
+	for my $f (@fetches) { $_ = 0 for values %$f }
+
+	my $cmd = $request->getRequest(0);
+	$cmd = $request->getRequest(1) || '' if $cmd eq 'mode';
+	return if $cmd ne 'pause' || $started || !$waiting;
+	my $value = $request->getParam('_newvalue');
+	return if defined $value && !$value && $request->getRequest(0) eq 'pause';   # «pause 0» betyr spill
+
+	# Spiller forrige spor fortsatt (neste hentes på forhånd), har Lyrion satt det på pause selv
+	my $c = $client->controller;
+	return if !$c->isPlaying || $c->isPlaying(1) || $c->buffering;
+	$client->execute(['stop']);
+}
+
 # ---- Avspilling -------------------------------------------------------------------------
 
 sub resolve {
@@ -352,7 +397,7 @@ sub shouldCacheImage { 1 }
 
 sub scanUrl {
 	my ($class, $url, $args) = @_;
-	my $cb = $args->{cb};
+	my $cb = Plugins::TrmNrkRadio::App::_whileFetching($args->{client}, $args->{cb});
 	Plugins::TrmNrkRadio::App::resolve($args->{client}, $args->{song}, $url, sub {
 		my $real = shift;
 		my $h = Slim::Player::ProtocolHandlers->handlerForURL($real);

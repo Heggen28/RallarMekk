@@ -307,8 +307,8 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_onPlayBegin, [['trm'], ['playbegin']]);
 	Slim::Control::Request::subscribe(\&_onStopCommand, [['stop', 'pause', 'mode', 'power', 'clear']]);
 
-	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['pause', 'stop']]);
-	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['playlist'], ['newsong', 'stop']]);
+	# Ett abonnement: Lyrion husker bare det siste per funksjon, så to kall ville tatt bort pause og stopp
+	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['pause', 'stop', 'playlist']]);
 	Slim::Utils::Timers::setTimer(undef, time() + 30, \&_periodicSync);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
