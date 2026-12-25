@@ -25,21 +25,37 @@ my $log   = logger('plugin.trmpocketcasts');
 my $prefs = preferences('plugin.trmpocketcasts');
 my $UA    = 'TRM-PocketCasts/2.0';
 
-my $POD_CACHE_MAX           = 40;
-my $POD_CACHE_TTL           = 300;
-my $MAX_FILTER_COLD_FETCHES = 24;
-my $DISCOVER_TTL         = 600;
-my $SHOW_NOTES_CACHE_MAX = 4;
-my $SHOW_NOTES_CACHE_TTL = 600;
-my $CHAPTERS_CACHE_MAX     = 80;
-my $CHAPTERS_CACHE_TTL     = 600;
-my $CHAPTERS_MAX_BYTES     = 1_048_576;
-my $SUB_STATUS_TTL         = 300;
-my $DISCOVER_AUTH_FEED_TTL = 300;
-my $FOLDER_CACHE_TTL       = 120;
-my $PLAYLIST_CACHE_TTL     = 120;
-my $PLAYLIST_EVAL_TTL      = 60;
-my $DEFAULT_FOLDER_UUID    = '973df93c-e4dc-41fb-879e-0c7b532ebb70';
+our $NOW_OVERRIDE;
+sub _now { return defined($NOW_OVERRIDE) ? $NOW_OVERRIDE : time(); }
+
+my $MAX_CACHE_AGE             = 86_400; # 24 hours
+my $LIST_CACHE_MAX            = 24;
+my $LIST_CACHE_TTL            = 45;
+my $POD_CACHE_MAX             = 20;
+my $POD_CACHE_TTL             = 300;
+my $MAX_FILTER_COLD_FETCHES   = 24;
+my $DISCOVER_TTL              = 600;
+my $DISCOVER_STATIC_CACHE_MAX = 16;
+my $DISCOVER_INDEX_CACHE_MAX  = 16;
+my $DISCOVER_SOURCES_MAX      = 200;
+my $DISCOVER_AUTH_FEED_MAX    = 32;
+my $DISCOVER_AUTH_FEED_TTL    = 300;
+my $SHOW_NOTES_CACHE_MAX      = 4;
+my $SHOW_NOTES_CACHE_TTL      = 600;
+my $CHAPTERS_CACHE_MAX        = 60;
+my $CHAPTERS_CACHE_TTL        = 600;
+my $CHAPTERS_MAX_BYTES        = 1_048_576;
+my $SUB_STATUS_CACHE_MAX      = 16;
+my $SUB_STATUS_TTL            = 300;
+my $FOLDER_CACHE_MAX          = 16;
+my $FOLDER_CACHE_TTL          = 120;
+my $PLAYLIST_CACHE_MAX        = 16;
+my $PLAYLIST_CACHE_TTL        = 120;
+my $PLAYLIST_EVAL_CACHE_MAX   = 16;
+my $PLAYLIST_EVAL_TTL         = 60;
+my $MUTATION_GEN_MAX          = 64;
+my $INFLIGHT_MAX              = 128;
+my $DEFAULT_FOLDER_UUID       = '973df93c-e4dc-41fb-879e-0c7b532ebb70';
 
 sub _tr {
 	my ($tok, @args) = @_;
@@ -47,24 +63,152 @@ sub _tr {
 	return @args ? sprintf($s, @args) : $s;
 }
 
-my %listCache;            # "$accId:$tab" => { time => epoch, items => [...] }
-my %podCache;             # "$accId:$podUuid" => { time => epoch, accessed => seq, meta => {...}, episodes => [...] }
-my $podCacheSeq = 0;
+my $cacheSeq = 0;
 
-my %showNotesCache;       # $podUuid => { time => epoch, accessed => seq, episodes => { $epUuid => {...} } }
-my $showNotesCacheSeq = 0;
-my %chaptersCache;        # "$podUuid:$epUuid" => { time => epoch, accessed => seq, chapters => [...] }
-my $chaptersCacheSeq = 0;
+my %listCache;             # "$aid:$tab" => { time => epoch, accessed => seq, value => [...] }
+my %podCache;              # "$aid:$podUuid" => { time => epoch, accessed => seq, value => { meta => {...}, episodes => [...] } }
+my %showNotesCache;        # $podUuid => { time => epoch, accessed => seq, episodes => { $epUuid => {...} } }
+my %chaptersCache;         # "$podUuid:$epUuid" => { time => epoch, accessed => seq, chapters => [...] }
 
-my $discoverContentCache; # { time => epoch, data => {...} }
-my $discoverCatsCache;    # { time => epoch, data => [...] }
-my %discoverSources;      # $sourceId => { url => ..., title => ..., resolved_title => ..., region => ..., authenticated => 0|1, is_category => 0|1 }
-my %discoverAuthFeedCache;# "$accId:$url" => { time => epoch, data => {...} }
+my %discoverStaticCache;   # "$aid:content" | "$aid:cats" => { time => epoch, accessed => seq, value => ... }
+my %discoverIndexCache;    # "$aid:$region:$lang" => { time => epoch, accessed => seq, value => {...} }
+my %discoverSources;       # "$aid:$sourceId" => { url => ..., title => ..., accessed => seq, ... }
+my %discoverAuthFeedCache; # "$aid:$url" => { time => epoch, accessed => seq, value => {...} }
 
-my %subStatusCache;       # $accId => { time => epoch, data => {...} }
-my %folderCache;          # $accId => { time => epoch, data => {...} }
-my %playlistCache;        # $accId => { time => epoch, items => [...] }
-my %playlistEvalCache;    # "$accId:$plUuid" => { time => epoch, episodes => [...] }
+my %subStatusCache;        # $aid => { time => epoch, accessed => seq, value => {...} }
+my %folderCache;           # $aid => { time => epoch, accessed => seq, value => {...} }
+my %playlistCache;         # $aid => { time => epoch, accessed => seq, value => [...] }
+my %playlistEvalCache;     # "$aid:$plUuid" => { time => epoch, accessed => seq, value => { episodes => [...], ... } }
+
+my %mutationGen;           # $aid => int
+my %mutationGenSeq;        # $aid => accessed seq
+my %inflight;              # $inflightKey => { aid => $aid, gen => $gen, accessed => seq, waiters => [...] }
+
+sub _lru_get {
+	my ($cacheRef, $key) = @_;
+	return undef unless ref($cacheRef) eq 'HASH' && defined $key;
+	my $entry = $cacheRef->{$key} or return undef;
+	$entry->{accessed} = ++$cacheSeq if ref($entry) eq 'HASH';
+	return $entry;
+}
+
+sub _lru_put {
+	my ($cacheRef, $key, $entry, $max) = @_;
+	return undef unless ref($cacheRef) eq 'HASH' && defined $key;
+	$entry->{accessed} = ++$cacheSeq if ref($entry) eq 'HASH';
+	$cacheRef->{$key} = $entry;
+	if (defined $max && $max > 0) {
+		while (scalar(keys %$cacheRef) > $max) {
+			my ($oldestKey) = sort {
+				(ref($cacheRef->{$a}) eq 'HASH' ? ($cacheRef->{$a}{accessed} || 0) : 0)
+				<=>
+				(ref($cacheRef->{$b}) eq 'HASH' ? ($cacheRef->{$b}{accessed} || 0) : 0)
+			} keys %$cacheRef;
+			last unless defined $oldestKey;
+			delete $cacheRef->{$oldestKey};
+		}
+	}
+	return $entry;
+}
+
+sub _bump_mutation_gen {
+	my ($aid) = @_;
+	return unless defined $aid && length $aid;
+	$mutationGen{$aid}    = ($mutationGen{$aid} || 0) + 1;
+	$mutationGenSeq{$aid} = ++$cacheSeq;
+	while (scalar(keys %mutationGen) > $MUTATION_GEN_MAX) {
+		my ($oldest) = sort { ($mutationGenSeq{$a} || 0) <=> ($mutationGenSeq{$b} || 0) } keys %mutationGen;
+		last unless defined $oldest;
+		delete $mutationGen{$oldest};
+		delete $mutationGenSeq{$oldest};
+	}
+	for my $k (keys %inflight) {
+		delete $inflight{$k} if ($inflight{$k}{aid} // '') eq $aid;
+	}
+}
+
+sub _swr_fetch {
+	my ($cacheRef, $cacheKey, $maxEntries, $softTtl, $aid, $inflightKey, $force, $startFetchSub, $ok, $fail) = @_;
+	$aid = '_anon' unless defined $aid && length $aid;
+	my $now   = _now();
+	my $entry = _lru_get($cacheRef, $cacheKey);
+	my $age   = ($entry && defined $entry->{time}) ? ($now - $entry->{time}) : undef;
+	my $gen   = $mutationGen{$aid} || 0;
+
+	# 1. Fresh cache hit: serve immediately with 0 HTTP calls.
+	if (!$force && $entry && defined($age) && $age < $softTtl) {
+		return $ok->($entry->{value});
+	}
+
+	my $startFlight = sub {
+		my ($waiters, $isBg) = @_;
+		if (scalar(keys %inflight) >= $INFLIGHT_MAX && !exists $inflight{$inflightKey}) {
+			my ($oldest) = sort { ($inflight{$a}{accessed} || 0) <=> ($inflight{$b}{accessed} || 0) } keys %inflight;
+			delete $inflight{$oldest} if defined $oldest;
+		}
+		my $flight = {
+			aid      => $aid,
+			gen      => $gen,
+			accessed => ++$cacheSeq,
+			waiters  => $waiters,
+		};
+		$inflight{$inflightKey} = $flight;
+
+		my $done = 0;
+		my $onFetchOk = sub {
+			my ($val, $noCache) = @_;
+			return if $done++;
+			my $cur = $inflight{$inflightKey};
+			delete $inflight{$inflightKey} if $cur && $cur == $flight;
+
+			my $accStillExists = ($aid eq '_anon' || defined get_account($aid)) ? 1 : 0;
+			my $genMatches     = (($mutationGen{$aid} || 0) == $gen) ? 1 : 0;
+			if (!$noCache && $accStillExists && $genMatches) {
+				_lru_put($cacheRef, $cacheKey, { time => _now(), value => $val }, $maxEntries);
+			}
+
+			my @w = @{ $flight->{waiters} || [] };
+			$flight->{waiters} = [];
+			for my $pair (@w) {
+				$pair->[0]->($val) if ref($pair->[0]) eq 'CODE';
+			}
+		};
+		my $onFetchFail = sub {
+			my ($err) = @_;
+			return if $done++;
+			my $cur = $inflight{$inflightKey};
+			delete $inflight{$inflightKey} if $cur && $cur == $flight;
+
+			my @w = @{ $flight->{waiters} || [] };
+			$flight->{waiters} = [];
+			for my $pair (@w) {
+				$pair->[1]->($err) if ref($pair->[1]) eq 'CODE';
+			}
+		};
+
+		$startFetchSub->($onFetchOk, $onFetchFail, $isBg);
+	};
+
+	# 2. Stale within 24h: serve immediately, then revalidate in background (single-flight).
+	if (!$force && $entry && defined($age) && $age >= $softTtl && $age < $MAX_CACHE_AGE) {
+		$ok->($entry->{value});
+		if (($mutationGen{$aid} || 0) == $gen) {
+			my $existing = $inflight{$inflightKey};
+			if (!$existing || ($existing->{gen} // -1) != $gen) {
+				$startFlight->([], 1);
+			}
+		}
+		return;
+	}
+
+	# 3. Cold, >= 24h, or forced: join existing flight for current gen or start one.
+	my $existing = $inflight{$inflightKey};
+	if ($existing && ($existing->{gen} // -1) == $gen) {
+		push @{ $existing->{waiters} }, [ $ok, $fail ];
+		return;
+	}
+	$startFlight->([ [ $ok, $fail ] ], 0);
+}
 
 sub accounts {
 	my $a = $prefs->get('accounts_pocketcasts');
@@ -91,8 +235,16 @@ sub save_account {
 sub clear_account_cache {
 	my ($accId) = @_;
 	return unless defined $accId && length $accId;
+	_bump_mutation_gen($accId);
+	if (!get_account($accId)) {
+		delete $mutationGen{$accId};
+		delete $mutationGenSeq{$accId};
+	}
 	delete $listCache{$_}             for grep { /^\Q$accId\E:/ } keys %listCache;
 	delete $podCache{$_}              for grep { /^\Q$accId\E:/ } keys %podCache;
+	delete $discoverStaticCache{$_}   for grep { /^\Q$accId\E:/ } keys %discoverStaticCache;
+	delete $discoverIndexCache{$_}    for grep { /^\Q$accId\E:/ } keys %discoverIndexCache;
+	delete $discoverSources{$_}       for grep { /^\Q$accId\E:/ } keys %discoverSources;
 	delete $discoverAuthFeedCache{$_} for grep { /^\Q$accId\E:/ } keys %discoverAuthFeedCache;
 	delete $playlistEvalCache{$_}     for grep { /^\Q$accId\E:/ } keys %playlistEvalCache;
 	delete $subStatusCache{$accId};
@@ -257,6 +409,7 @@ sub login {
 				refresh_token => $d->{refreshToken} || $d->{refresh_token} || '',
 				uuid          => $d->{uuid} || '',
 			});
+			clear_account_cache($accId);
 			$ok->(get_account($accId));
 		},
 		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
@@ -271,10 +424,17 @@ sub login {
 }
 
 sub _parse_episode {
-	my ($e, $podTitleFallback, $podUuidFallback) = @_;
+	my ($e, $podTitleFallback, $podUuidFallback, $rawImgPre, $proxiedImgPre) = @_;
 	return undef unless ref($e) eq 'HASH' && ($e->{uuid} || '');
 	my $puuid = $e->{podcastUuid} || $e->{podcast_uuid} || $e->{podcast} || $podUuidFallback || '';
-	my $raw_img = _pod_jpg($puuid);
+	my ($raw_img, $proxied_img);
+	if (defined $podUuidFallback && $puuid eq $podUuidFallback && (defined $rawImgPre || defined $proxiedImgPre)) {
+		$raw_img     = $rawImgPre;
+		$proxied_img = $proxiedImgPre;
+	} else {
+		$raw_img     = _pod_jpg($puuid);
+		$proxied_img = $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef;
+	}
 	my $seasonVal = defined $e->{season} ? $e->{season}
 		: (defined $e->{episodeSeason} ? $e->{episodeSeason} : $e->{episode_season});
 	my $season = (defined $seasonVal && $seasonVal =~ /^\d+$/) ? int($seasonVal) : 0;
@@ -306,7 +466,7 @@ sub _parse_episode {
 		archived      => (($e->{isDeleted} || $e->{is_deleted} || $e->{archived}) ? 1 : 0),
 		state_known   => $stateKnown,
 		raw_cover     => $raw_img,
-		image         => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
+		image         => $proxied_img,
 	};
 }
 
@@ -411,6 +571,7 @@ sub _fetch_episodes_by_uuids {
 	$nextChunk = sub {
 		my ($idx) = @_;
 		if ($idx >= scalar(@chunks)) {
+			undef $nextChunk;
 			return $ok->(\%resultMap);
 		}
 		my $chunk = $chunks[$idx];
@@ -428,15 +589,19 @@ sub _fetch_episodes_by_uuids {
 			sub {
 				my $raw   = $_[0]->content;
 				my $plain = _gunzip_payload($raw);
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'))
-					unless defined $plain;
+				if (!defined $plain) {
+					undef $nextChunk;
+					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'));
+				}
 
 				my $trim = $plain;
 				$trim =~ s/^\s+//;
 				if ($trim =~ /^[\{\[]/) {
 					my $d = eval { from_json($plain) };
-					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'))
-						unless ref($d) eq 'HASH' && ref($d->{episodes}) eq 'ARRAY';
+					if (ref($d) ne 'HASH' || ref($d->{episodes}) ne 'ARRAY') {
+						undef $nextChunk;
+						return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'));
+					}
 					for my $e (@{ $d->{episodes} }) {
 						my $ep = _parse_episode($e);
 						next unless $ep && $ep->{uuid};
@@ -445,15 +610,20 @@ sub _fetch_episodes_by_uuids {
 					}
 				} else {
 					my $eps = _decode_episodes_response_pb($plain);
-					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'))
-						unless defined $eps;
+					if (!defined $eps) {
+						undef $nextChunk;
+						return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/episodes'));
+					}
 					for my $ep (@$eps) {
 						$resultMap{ $ep->{uuid} } = $ep if $ep && $ep->{uuid};
 					}
 				}
 				$nextChunk->($idx + 1);
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+			sub {
+				undef $nextChunk;
+				$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0]));
+			},
 		);
 	};
 
@@ -468,308 +638,315 @@ sub fetch_tab {
 	$tab ||= 'in_progress';
 
 	my $ckey = "$aid:$tab";
-	if (!$force && $listCache{$ckey} && (time() - $listCache{$ckey}{time} < 45)) {
-		return $ok->($listCache{$ckey}{items}, $acc);
-	}
+	my $startFetch = sub {
+		my ($fOk, $fFail, $isBg) = @_;
 
-	if ($tab eq 'starred') {
-		return _auth_request(
+		if ($tab eq 'starred') {
+			return _auth_request(
+				$accId, 'POST',
+				'https://api.pocketcasts.com/starred/list',
+				[ 'Content-Type' => 'application/octet-stream' ],
+				'',
+				14,
+				sub {
+					my $plain = _gunzip_payload($_[0]->content);
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'unreadable response'))
+						unless defined $plain;
+
+					my @entries;
+					my $trim = $plain;
+					$trim =~ s/^\s+//;
+					if ($trim =~ /^[\{\[]/) {
+						my $d = eval { from_json($plain) };
+						my $arr = ref($d) eq 'HASH'
+							? (ref($d->{episodes}) eq 'ARRAY' ? $d->{episodes}
+								: (ref($d->{starred}) eq 'ARRAY' ? $d->{starred} : undef))
+							: undef;
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
+							unless defined $arr;
+						for my $e (@$arr) {
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt episode'))
+								unless ref($e) eq 'HASH';
+							my $eu = $e->{uuid} // '';
+							my $pu = $e->{podcastUuid} // $e->{podcast_uuid} // $e->{podcast} // '';
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt episode uuid'))
+								unless _is_valid_uuid($eu) && _is_valid_uuid($pu);
+							my $smod = _parse_sync_timestamp_ms($e->{starredModified} // $e->{starred_modified}, 0);
+							push @entries, { uuid => $eu, podcast_uuid => $pu, starred_modified => $smod };
+						}
+					} else {
+						my $f = _pb_decode_fields($plain);
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid protobuf'))
+							unless defined $f;
+						for my $rawEp (@{ $f->{1} || [] }) {
+							my $ef = _pb_decode_fields($rawEp);
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid protobuf episode'))
+								unless defined $ef;
+							my $eu = ($ef->{1} && @{$ef->{1}}) ? _pb_utf8($ef->{1}[-1]) : '';
+							my $pu = ($ef->{2} && @{$ef->{2}}) ? _pb_utf8($ef->{2}[-1]) : '';
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid protobuf episode uuid'))
+								unless _is_valid_uuid($eu) && _is_valid_uuid($pu);
+							my $smod = ($ef->{7} && @{$ef->{7}} && $ef->{7}[-1] =~ /^\d+$/) ? 0 + $ef->{7}[-1] : 0;
+							push @entries, { uuid => $eu, podcast_uuid => $pu, starred_modified => $smod };
+						}
+					}
+
+					@entries = sort { ($b->{starred_modified} || 0) <=> ($a->{starred_modified} || 0) } @entries;
+					return $fOk->([]) unless @entries;
+
+					_fetch_episodes_by_uuids($accId, \@entries, sub {
+						my ($map) = @_;
+						my @items;
+						for my $ent (@entries) {
+							my $ep = $map->{ $ent->{uuid} } or next;
+							$ep->{starred}     = 1;
+							$ep->{state_known} = 1;
+							push @items, $ep;
+						}
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'no matched episodes'))
+							unless @items;
+						$fOk->(\@items);
+					}, sub {
+						$fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0]));
+					});
+				},
+				sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+			);
+		}
+
+		if ($tab eq 'history') {
+			my $histPayload = to_json({
+				changes        => [],
+				deviceTime     => _now_ms(),
+				serverModified => 0,
+				version        => 2,
+			});
+			return _auth_request(
+				$accId, 'POST',
+				'https://api.pocketcasts.com/history/sync',
+				[ 'Content-Type' => 'application/json' ],
+				$histPayload,
+				14,
+				sub {
+					my $d = _decode_json_response($_[0]->content);
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
+						unless ref($d) eq 'HASH' && (ref($d->{changes}) eq 'ARRAY' || defined $d->{lastCleared} || defined $d->{serverModified});
+
+					my $clearMs = 0;
+					if (defined $d->{lastCleared}) {
+						$clearMs = _parse_sync_timestamp_ms($d->{lastCleared}, 0);
+					}
+					for my $c (@{ $d->{changes} || [] }) {
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt history entry'))
+							unless ref($c) eq 'HASH';
+						if (int($c->{action} || 0) == 3) {
+							my $mod = _parse_sync_timestamp_ms($c->{modifiedAt} // $c->{modified_at}, 0);
+							$clearMs = $mod if $mod > $clearMs;
+						}
+					}
+
+					my %latest;
+					for my $c (@{ $d->{changes} || [] }) {
+						my $act = int($c->{action} || 0);
+						next if $act == 3;
+						my $eu  = $c->{episode} // $c->{uuid} // '';
+						my $pu  = $c->{podcast} // $c->{podcastUuid} // $c->{podcast_uuid} // '';
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt history uuid'))
+							unless _is_valid_uuid($eu);
+						my $mod = _parse_sync_timestamp_ms($c->{modifiedAt} // $c->{modified_at}, 0);
+						if (!$latest{$eu} || $mod >= $latest{$eu}{modified}) {
+							$latest{$eu} = {
+								uuid         => $eu,
+								podcast_uuid => $pu,
+								action       => $act,
+								modified     => $mod,
+								title        => $c->{title},
+								url          => $c->{url},
+								published    => $c->{published},
+							};
+						}
+					}
+
+					my @kept = sort { ($b->{modified} || 0) <=> ($a->{modified} || 0) }
+						grep { $_->{action} == 1 && $_->{modified} > $clearMs }
+						values %latest;
+
+					return $fOk->([]) unless @kept;
+
+					my @pairs = grep { _is_valid_uuid($_->{podcast_uuid}) } @kept;
+					my $finishHistory = sub {
+						my ($map) = @_;
+						$map = ref($map) eq 'HASH' ? $map : {};
+						my @items;
+						for my $ent (@kept) {
+							my $ep;
+							if (my $he = $map->{ $ent->{uuid} }) {
+								$ep = { %$he };
+								$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
+								$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
+								$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
+							} elsif ((defined $ent->{title} && length $ent->{title}) || _is_valid_audio_url($ent->{url})) {
+								$ep = _parse_episode({
+									uuid         => $ent->{uuid},
+									podcast_uuid => $ent->{podcast_uuid},
+									title        => $ent->{title},
+									url          => $ent->{url},
+									published    => $ent->{published},
+								});
+							}
+							if ($ep) {
+								$ep->{history_modified} = $ent->{modified};
+								push @items, $ep;
+							}
+						}
+						$fOk->(\@items);
+					};
+
+					return $finishHistory->({}) unless @pairs;
+					_fetch_episodes_by_uuids(
+						$accId, \@pairs, $finishHistory,
+						sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+					);
+				},
+				sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+			);
+		}
+
+		my ($path, $payload);
+		if ($tab eq 'up_next') {
+			$path    = '/up_next/list';
+			$payload = { version => 2, model => 'webplayer', serverModified => 0, showPlayStatus => JSON::XS::true };
+		} elsif ($tab eq 'new_releases') {
+			$path    = '/user/new_releases';
+			$payload = {};
+		} elsif ($tab eq 'subs') {
+			$path    = '/user/podcast/list';
+			$payload = { v => 1 };
+		} else {
+			$path    = '/user/in_progress';
+			$payload = {};
+		}
+
+		_auth_request(
 			$accId, 'POST',
-			'https://api.pocketcasts.com/starred/list',
-			[ 'Content-Type' => 'application/octet-stream' ],
-			'',
-			14,
-			sub {
-				my $plain = _gunzip_payload($_[0]->content);
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'unreadable response'))
-					unless defined $plain;
-
-				my @entries;
-				my $trim = $plain;
-				$trim =~ s/^\s+//;
-				if ($trim =~ /^[\{\[]/) {
-					my $d = eval { from_json($plain) };
-					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
-						unless ref($d) eq 'HASH' && ref($d->{episodes}) eq 'ARRAY';
-					for my $e (@{ $d->{episodes} }) {
-						next unless ref($e) eq 'HASH';
-						my $eu = $e->{uuid} // '';
-						my $pu = $e->{podcastUuid} // $e->{podcast_uuid} // $e->{podcast} // '';
-						next unless _is_valid_uuid($eu) && _is_valid_uuid($pu);
-						my $smod = _parse_sync_timestamp_ms($e->{starredModified} // $e->{starred_modified}, 0);
-						push @entries, { uuid => $eu, podcast_uuid => $pu, starred_modified => $smod };
-					}
-				} else {
-					my $f = _pb_decode_fields($plain);
-					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid protobuf'))
-						unless defined $f;
-					for my $rawEp (@{ $f->{1} || [] }) {
-						my $ef = _pb_decode_fields($rawEp);
-						return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid protobuf episode'))
-							unless defined $ef;
-						my $eu = ($ef->{1} && @{$ef->{1}}) ? _pb_utf8($ef->{1}[-1]) : '';
-						my $pu = ($ef->{2} && @{$ef->{2}}) ? _pb_utf8($ef->{2}[-1]) : '';
-						next unless _is_valid_uuid($eu) && _is_valid_uuid($pu);
-						my $smod = ($ef->{7} && @{$ef->{7}} && $ef->{7}[-1] =~ /^\d+$/) ? 0 + $ef->{7}[-1] : 0;
-						push @entries, { uuid => $eu, podcast_uuid => $pu, starred_modified => $smod };
-					}
-				}
-
-				@entries = sort { ($b->{starred_modified} || 0) <=> ($a->{starred_modified} || 0) } @entries;
-				if (!@entries) {
-					$listCache{$ckey} = { time => time(), items => [] };
-					return $ok->([], $acc);
-				}
-
-				_fetch_episodes_by_uuids($accId, \@entries, sub {
-					my ($map) = @_;
-					my @items;
-					for my $ent (@entries) {
-						my $ep = $map->{ $ent->{uuid} } or next;
-						$ep->{starred}     = 1;
-						$ep->{state_known} = 1;
-						push @items, $ep;
-					}
-					$listCache{$ckey} = { time => time(), items => \@items };
-					$ok->(\@items, $acc);
-				}, sub {
-					$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0]));
-				});
-			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
-		);
-	}
-
-	if ($tab eq 'history') {
-		my $histPayload = to_json({
-			changes        => [],
-			deviceTime     => _now_ms(),
-			serverModified => 0,
-			version        => 2,
-		});
-		return _auth_request(
-			$accId, 'POST',
-			'https://api.pocketcasts.com/history/sync',
+			"https://api.pocketcasts.com$path",
 			[ 'Content-Type' => 'application/json' ],
-			$histPayload,
+			to_json($payload),
 			14,
 			sub {
 				my $d = _decode_json_response($_[0]->content);
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
-					unless ref($d) eq 'HASH' && (ref($d->{changes}) eq 'ARRAY' || defined $d->{lastCleared} || defined $d->{serverModified});
-
-				my $clearMs = 0;
-				if (defined $d->{lastCleared}) {
-					$clearMs = _parse_sync_timestamp_ms($d->{lastCleared}, 0);
-				}
-				for my $c (@{ $d->{changes} || [] }) {
-					next unless ref($c) eq 'HASH';
-					if (int($c->{action} || 0) == 3) {
-						my $mod = _parse_sync_timestamp_ms($c->{modifiedAt} // $c->{modified_at}, 0);
-						$clearMs = $mod if $mod > $clearMs;
-					}
+				if ($tab eq 'subs') {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
+						unless ref($d) eq 'HASH' && ref($d->{podcasts}) eq 'ARRAY';
+				} elsif ($tab eq 'up_next') {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
+						unless ref($d) eq 'HASH' && (ref($d->{episodes}) eq 'ARRAY' || defined $d->{serverModified});
+				} else {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
+						unless ref($d) eq 'HASH' && ref($d->{episodes}) eq 'ARRAY';
 				}
 
-				my %latest;
-				for my $c (@{ $d->{changes} || [] }) {
-					next unless ref($c) eq 'HASH';
-					my $eu  = $c->{episode} // $c->{uuid} // '';
-					my $pu  = $c->{podcast} // $c->{podcastUuid} // $c->{podcast_uuid} // '';
-					next unless _is_valid_uuid($eu);
-					my $mod = _parse_sync_timestamp_ms($c->{modifiedAt} // $c->{modified_at}, 0);
-					my $act = int($c->{action} || 0);
-					if (!$latest{$eu} || $mod >= $latest{$eu}{modified}) {
-						$latest{$eu} = {
-							uuid         => $eu,
-							podcast_uuid => $pu,
-							action       => $act,
-							modified     => $mod,
-							title        => $c->{title},
-							url          => $c->{url},
-							published    => $c->{published},
+				my @items;
+				if ($tab eq 'subs') {
+					for my $p (@{ $d->{podcasts} || [] }) {
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt podcast item'))
+							unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
+						my $raw_img = _pod_jpg($p->{uuid});
+						push @items, {
+							uuid      => $p->{uuid},
+							title     => $p->{title}  || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
+							author    => $p->{author} || '',
+							raw_cover => $raw_img,
+							image     => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
 						};
 					}
+					return $fOk->(\@items);
 				}
 
-				my @kept = sort { ($b->{modified} || 0) <=> ($a->{modified} || 0) }
-					grep { $_->{action} == 1 && $_->{modified} > $clearMs }
-					values %latest;
-
-				if (!@kept) {
-					$listCache{$ckey} = { time => time(), items => [] };
-					return $ok->([], $acc);
+				my %syncMap;
+				for my $s (@{ $d->{episodeSync} || [] }) {
+					$syncMap{ $s->{uuid} } = $s if ref($s) eq 'HASH' && $s->{uuid};
 				}
-
-				my @pairs = grep { _is_valid_uuid($_->{podcast_uuid}) } @kept;
-				my $finishHistory = sub {
-					my ($map) = @_;
-					$map = ref($map) eq 'HASH' ? $map : {};
-					my @items;
-					for my $ent (@kept) {
-						my $ep;
-						if (my $he = $map->{ $ent->{uuid} }) {
-							$ep = { %$he };
-							$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
-							$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
-							$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
-						} elsif ((defined $ent->{title} && length $ent->{title}) || _is_valid_audio_url($ent->{url})) {
-							$ep = _parse_episode({
-								uuid         => $ent->{uuid},
-								podcast_uuid => $ent->{podcast_uuid},
-								title        => $ent->{title},
-								url          => $ent->{url},
-								published    => $ent->{published},
-							});
-						}
-						if ($ep) {
-							$ep->{history_modified} = $ent->{modified};
-							push @items, $ep;
-						}
+				# Enrich Up Next podcast titles from cached subscriptions when /up_next/list omits podcastTitle.
+				my %subsTitles;
+				if ($tab eq 'up_next' && $listCache{"$aid:subs"} && ref($listCache{"$aid:subs"}{value}) eq 'ARRAY') {
+					for my $sp (@{ $listCache{"$aid:subs"}{value} }) {
+						$subsTitles{ $sp->{uuid} } = $sp->{title} if ref($sp) eq 'HASH' && $sp->{uuid} && $sp->{title};
 					}
-					$listCache{$ckey} = { time => time(), items => \@items };
-					$ok->(\@items, $acc);
-				};
+				}
+				for my $e (@{ $d->{episodes} || [] }) {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'corrupt episode item'))
+						unless ref($e) eq 'HASH' && _is_valid_uuid($e->{uuid});
+					my $puuid = $e->{podcastUuid} || $e->{podcast_uuid} || $e->{podcast} || '';
+					my $podTitleFallback = ($tab eq 'up_next' && $puuid && $subsTitles{$puuid}) ? $subsTitles{$puuid} : undef;
+					my $ep = _parse_episode($e, $podTitleFallback);
+					next unless $ep && $ep->{url};
+					if (my $sy = $syncMap{ $ep->{uuid} }) {
+						$ep->{pos}         = int($sy->{playedUpTo}    || $ep->{pos});
+						$ep->{status}      = int($sy->{playingStatus} || $ep->{status});
+						$ep->{starred}     = $sy->{starred} ? 1 : 0   if exists $sy->{starred};
+						$ep->{archived}    = $sy->{isDeleted} ? 1 : 0 if exists $sy->{isDeleted};
+						$ep->{archived}    = $sy->{archived} ? 1 : 0  if !exists $sy->{isDeleted} && exists $sy->{archived};
+						$ep->{state_known} = 1 if exists $sy->{starred} || exists $sy->{playingStatus} || exists $sy->{isDeleted} || exists $sy->{archived};
+					}
+					$ep->{starred}  = $ep->{starred}  ? 1 : 0;
+					$ep->{archived} = $ep->{archived} ? 1 : 0;
+					push @items, $ep;
+				}
 
-				return $finishHistory->({}) unless @pairs;
-				_fetch_episodes_by_uuids($accId, \@pairs, $finishHistory, sub { $finishHistory->({}) });
+				if ($tab eq 'up_next' && @items) {
+					my @pairs = map { { uuid => $_->{uuid}, podcast_uuid => $_->{podcast_uuid} } }
+						grep { _is_valid_uuid($_->{uuid}) && _is_valid_uuid($_->{podcast_uuid}) } @items;
+					if (@pairs) {
+						return _fetch_episodes_by_uuids(
+							$accId, \@pairs,
+							sub {
+								my ($map) = @_;
+								my $genericPod = _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
+								for my $ep (@items) {
+									my $he = $map->{ $ep->{uuid} } or next;
+									$ep->{podcast_title} = $he->{podcast_title} if defined $he->{podcast_title} && length $he->{podcast_title} && $he->{podcast_title} ne $genericPod;
+									$ep->{title}         = $he->{title}         if (!defined $ep->{title} || !length $ep->{title}) && defined $he->{title} && length $he->{title};
+									$ep->{published}     = $he->{published}     if (!defined $ep->{published} || !length $ep->{published}) && defined $he->{published} && length $he->{published};
+									$ep->{duration}      = $he->{duration}      if ($he->{duration} || 0) > 0;
+									$ep->{file_type}     = $he->{file_type}     if defined $he->{file_type} && length $he->{file_type};
+									$ep->{season}        = $he->{season}        if $he->{season};
+									$ep->{number}        = $he->{number}        if $he->{number};
+									$ep->{episode_type}  = $he->{episode_type}  if defined $he->{episode_type} && length $he->{episode_type};
+									$ep->{pos}           = $he->{pos};
+									$ep->{status}        = $he->{status};
+									$ep->{starred}       = $he->{starred}  ? 1 : 0;
+									$ep->{archived}      = $he->{archived} ? 1 : 0;
+									$ep->{state_known}   = 1;
+								}
+								$fOk->(\@items);
+							},
+							sub {
+								my $prior = $listCache{$ckey};
+								my $hasPriorHydrated = ($prior && ref($prior->{value}) eq 'ARRAY'
+									&& (grep { ref($_) eq 'HASH' && $_->{state_known} } @{ $prior->{value} })) ? 1 : 0;
+								if ($isBg || $hasPriorHydrated) {
+									return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0]));
+								}
+								# Graceful fallback to /up_next/list items when /user/episodes fails on cold fetch.
+								$fOk->(\@items);
+							},
+						);
+					}
+				}
+
+				$fOk->(\@items);
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
 		);
-	}
+	};
 
-	my ($path, $payload);
-	if ($tab eq 'up_next') {
-		$path    = '/up_next/list';
-		$payload = { version => 2, model => 'webplayer', serverModified => 0, showPlayStatus => JSON::XS::true };
-	} elsif ($tab eq 'new_releases') {
-		$path    = '/user/new_releases';
-		$payload = {};
-	} elsif ($tab eq 'subs') {
-		$path    = '/user/podcast/list';
-		$payload = { v => 1 };
-	} else {
-		$path    = '/user/in_progress';
-		$payload = {};
-	}
-
-	Slim::Networking::SimpleAsyncHTTP->new(
-		sub {
-			my $d = _decode_json_response($_[0]->content);
-			if ($tab eq 'subs') {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
-					unless ref($d) eq 'HASH' && ref($d->{podcasts}) eq 'ARRAY';
-			} elsif ($tab eq 'up_next') {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
-					unless ref($d) eq 'HASH' && (ref($d->{episodes}) eq 'ARRAY' || defined $d->{serverModified});
-			} else {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
-					unless ref($d) eq 'HASH' && ref($d->{episodes}) eq 'ARRAY';
-			}
-
-			my @items;
-			if ($tab eq 'subs') {
-				for my $p (@{ $d->{podcasts} || [] }) {
-					next unless ref($p) eq 'HASH' && $p->{uuid};
-					my $raw_img = _pod_jpg($p->{uuid});
-					push @items, {
-						uuid      => $p->{uuid},
-						title     => $p->{title}  || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
-						author    => $p->{author} || '',
-						raw_cover => $raw_img,
-						image     => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
-					};
-				}
-				$listCache{$ckey} = { time => time(), items => \@items };
-				return $ok->(\@items, $acc);
-			}
-
-			my %syncMap;
-			for my $s (@{ $d->{episodeSync} || [] }) {
-				$syncMap{ $s->{uuid} } = $s if ref($s) eq 'HASH' && $s->{uuid};
-			}
-			# Enrich Up Next podcast titles from cached subscriptions when /up_next/list omits podcastTitle.
-			my %subsTitles;
-			if ($tab eq 'up_next' && $listCache{"$aid:subs"} && ref($listCache{"$aid:subs"}{items}) eq 'ARRAY') {
-				for my $sp (@{ $listCache{"$aid:subs"}{items} }) {
-					$subsTitles{ $sp->{uuid} } = $sp->{title} if ref($sp) eq 'HASH' && $sp->{uuid} && $sp->{title};
-				}
-			}
-			for my $e (@{ $d->{episodes} || [] }) {
-				my $puuid = (ref($e) eq 'HASH') ? ($e->{podcastUuid} || $e->{podcast_uuid} || $e->{podcast} || '') : '';
-				my $podTitleFallback = ($tab eq 'up_next' && $puuid && $subsTitles{$puuid}) ? $subsTitles{$puuid} : undef;
-				my $ep = _parse_episode($e, $podTitleFallback);
-				next unless $ep && $ep->{url};
-				if (my $sy = $syncMap{ $ep->{uuid} }) {
-					$ep->{pos}         = int($sy->{playedUpTo}    || $ep->{pos});
-					$ep->{status}      = int($sy->{playingStatus} || $ep->{status});
-					$ep->{starred}     = $sy->{starred} ? 1 : 0   if exists $sy->{starred};
-					$ep->{archived}    = $sy->{isDeleted} ? 1 : 0 if exists $sy->{isDeleted};
-					$ep->{archived}    = $sy->{archived} ? 1 : 0  if !exists $sy->{isDeleted} && exists $sy->{archived};
-					$ep->{state_known} = 1 if exists $sy->{starred} || exists $sy->{playingStatus} || exists $sy->{isDeleted} || exists $sy->{archived};
-				}
-				$ep->{starred}  = $ep->{starred}  ? 1 : 0;
-				$ep->{archived} = $ep->{archived} ? 1 : 0;
-				push @items, $ep;
-			}
-
-			if ($tab eq 'up_next' && @items) {
-				my @pairs = map { { uuid => $_->{uuid}, podcast_uuid => $_->{podcast_uuid} } }
-					grep { _is_valid_uuid($_->{uuid}) && _is_valid_uuid($_->{podcast_uuid}) } @items;
-				if (@pairs) {
-					return _fetch_episodes_by_uuids(
-						$accId, \@pairs,
-						sub {
-							my ($map) = @_;
-							my $genericPod = _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
-							for my $ep (@items) {
-								my $he = $map->{ $ep->{uuid} } or next;
-								$ep->{podcast_title} = $he->{podcast_title} if defined $he->{podcast_title} && length $he->{podcast_title} && $he->{podcast_title} ne $genericPod;
-								$ep->{title}         = $he->{title}         if (!defined $ep->{title} || !length $ep->{title}) && defined $he->{title} && length $he->{title};
-								$ep->{published}     = $he->{published}     if (!defined $ep->{published} || !length $ep->{published}) && defined $he->{published} && length $he->{published};
-								$ep->{duration}      = $he->{duration}      if ($he->{duration} || 0) > 0;
-								$ep->{file_type}     = $he->{file_type}     if defined $he->{file_type} && length $he->{file_type};
-								$ep->{season}        = $he->{season}        if $he->{season};
-								$ep->{number}        = $he->{number}        if $he->{number};
-								$ep->{episode_type}  = $he->{episode_type}  if defined $he->{episode_type} && length $he->{episode_type};
-								$ep->{pos}           = $he->{pos};
-								$ep->{status}        = $he->{status};
-								$ep->{starred}       = $he->{starred}  ? 1 : 0;
-								$ep->{archived}      = $he->{archived} ? 1 : 0;
-								$ep->{state_known}   = 1;
-							}
-							$listCache{$ckey} = { time => time(), items => \@items };
-							$ok->(\@items, $acc);
-						},
-						sub {
-							# Graceful fallback to /up_next/list items when /user/episodes fails.
-							$listCache{$ckey} = { time => time(), items => \@items };
-							$ok->(\@items, $acc);
-						},
-					);
-				}
-			}
-
-			$listCache{$ckey} = { time => time(), items => \@items };
-			$ok->(\@items, $acc);
-		},
-		sub {
-			my $err = $_[1] // '';
-			if (!$retried && $err =~ /\b401\b/) {
-				return _refresh_token_if_possible($aid, sub {
-					return fetch_tab($accId, $tab, 1, $ok, $fail, 1) if $_[0];
-					$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $err));
-				});
-			}
-			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $err));
-		},
-		{ timeout => 14 },
-	)->post(
-		"https://api.pocketcasts.com$path",
-		'Authorization'   => "Bearer $acc->{token}",
-		'Accept-Encoding' => 'identity',
-		'Content-Type'    => 'application/json',
-		'User-Agent'      => $UA,
-		to_json($payload),
+	_swr_fetch(
+		\%listCache, $ckey, $LIST_CACHE_MAX, $LIST_CACHE_TTL,
+		$aid, "tab:$ckey", ($force ? 1 : 0),
+		$startFetch,
+		sub { $ok->($_[0], $acc) },
+		$fail,
 	);
 }
 
@@ -847,33 +1024,20 @@ sub _decode_json_response {
 
 sub _pod_cache_put {
 	my ($key, $meta, $episodes) = @_;
-	my $now = time();
-	# Evict expired entries first.
-	for my $k (keys %podCache) {
-		delete $podCache{$k} if ($now - ($podCache{$k}{time} || 0)) >= $POD_CACHE_TTL;
-	}
-	$podCache{$key} = {
-		time     => $now,
-		accessed => ++$podCacheSeq,
-		meta     => $meta,
-		episodes => $episodes,
-	};
-	# Enforce bounded LRU capacity.
-	while (scalar(keys %podCache) > $POD_CACHE_MAX) {
-		my ($oldestKey) = sort { ($podCache{$a}{accessed} || 0) <=> ($podCache{$b}{accessed} || 0) } keys %podCache;
-		delete $podCache{$oldestKey} if defined $oldestKey;
-	}
+	return _lru_put(
+		\%podCache, $key,
+		{ time => _now(), value => { meta => $meta, episodes => $episodes } },
+		$POD_CACHE_MAX,
+	);
 }
 
 sub _pod_cache_get {
 	my ($key) = @_;
-	my $entry = $podCache{$key} or return undef;
-	if ((time() - ($entry->{time} || 0)) >= $POD_CACHE_TTL) {
-		delete $podCache{$key};
+	my $entry = _lru_get(\%podCache, $key) or return undef;
+	if ((_now() - ($entry->{time} || 0)) >= $POD_CACHE_TTL) {
 		return undef;
 	}
-	$entry->{accessed} = ++$podCacheSeq;
-	return $entry;
+	return $entry->{value};
 }
 
 # Fetch per-podcast user sync state (playedUpTo, playingStatus, starred, isDeleted).
@@ -1023,72 +1187,96 @@ sub podcast_episodes {
 	my $aid  = (defined $accId && length $accId) ? $accId : '_anon';
 	my $ckey = "$aid:$podUuid";
 
-	if (!$opts->{force}) {
-		if (my $cached = _pod_cache_get($ckey)) {
-			return _finish_podcast_episodes($cached, $opts, $ok);
-		}
-	}
+	my $startFetch = sub {
+		my ($fOk, $fFail, $isBg) = @_;
+		Slim::Networking::SimpleAsyncHTTP->new(
+			sub {
+				my $d = _decode_json_response($_[0]->content);
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'invalid JSON'))
+					unless ref($d) eq 'HASH' && (ref($d->{podcast}) eq 'HASH' || exists $d->{episodes});
+				my $p = ref($d->{podcast}) eq 'HASH' ? $d->{podcast} : $d;
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'invalid episodes array'))
+					unless ref($p->{episodes}) eq 'ARRAY';
 
-	Slim::Networking::SimpleAsyncHTTP->new(
-		sub {
-			my $d = _decode_json_response($_[0]->content);
-			$d = {} unless ref($d) eq 'HASH';
-			my $p = ref($d->{podcast}) eq 'HASH' ? $d->{podcast} : $d;
-			my $ptitle = $p->{title} || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
-			my $desc   = $p->{description};
-			if (!defined $desc || !length $desc) {
-				$desc = _strip_html($p->{description_html} || '');
-			}
-			my $showType    = $p->{show_type} || 'episodic';
-			my $defaultSort = lc($showType) eq 'serial' ? 'oldest' : 'newest';
-			my $rawImg      = _pod_jpg($podUuid);
+				my $ptitle = $p->{title} || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
+				my $desc   = $p->{description};
+				if (!defined $desc || !length $desc) {
+					$desc = _strip_html($p->{description_html} || '');
+				}
+				my $showType    = $p->{show_type} || 'episodic';
+				my $defaultSort = lc($showType) eq 'serial' ? 'oldest' : 'newest';
+				my $rawImg      = _pod_jpg($podUuid);
+				my $proxiedImg  = $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef;
 
-			my @eps;
-			for my $e (@{ $p->{episodes} || [] }) {
-				my $ep = _parse_episode($e, $ptitle, $podUuid);
-				push @eps, $ep if $ep && $ep->{uuid};
-			}
+				my @eps;
+				for my $e (@{ $p->{episodes} }) {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'corrupt episode item'))
+						unless ref($e) eq 'HASH' && _is_valid_uuid($e->{uuid});
+					my $ep = _parse_episode($e, $ptitle, $podUuid, $rawImg, $proxiedImg);
+					push @eps, $ep if $ep && $ep->{uuid};
+				}
 
-			my $meta = {
-				uuid              => $podUuid,
-				title             => $ptitle,
-				author            => $p->{author} || '',
-				description       => $desc || '',
-				category          => $p->{category} || '',
-				episode_frequency => $p->{episode_frequency} || '',
-				show_type         => $showType,
-				raw_cover         => $rawImg,
-				image             => $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef,
-				subscribed        => 0,
-				default_sort      => $defaultSort,
-			};
+				my $meta = {
+					uuid              => $podUuid,
+					title             => $ptitle,
+					author            => $p->{author} || '',
+					description       => $desc || '',
+					category          => $p->{category} || '',
+					episode_frequency => $p->{episode_frequency} || '',
+					show_type         => $showType,
+					raw_cover         => $rawImg,
+					image             => $proxiedImg,
+					subscribed        => 0,
+					default_sort      => $defaultSort,
+				};
 
-			_fetch_user_podcast_sync($accId, $podUuid, sub {
-				my ($syncMap, $syncOk) = @_;
-				if (ref($syncMap) eq 'HASH' && %$syncMap) {
-					for my $ep (@eps) {
-						if (my $sy = $syncMap->{ $ep->{uuid} }) {
-							_apply_episode_sync($ep, $sy);
+				_fetch_user_podcast_sync($accId, $podUuid, sub {
+					my ($syncMap, $syncOk) = @_;
+					if ($aid ne '_anon' && get_account($accId) && !$syncOk) {
+						my $prior = $podCache{$ckey};
+						my $priorKnown = (
+							$prior
+							&& ref($prior->{value}) eq 'HASH'
+							&& ref($prior->{value}{episodes}) eq 'ARRAY'
+							&& @{ $prior->{value}{episodes} }
+							&& !grep { !$_->{state_known} } @{ $prior->{value}{episodes} }
+						) ? 1 : 0;
+						if ($isBg || $priorKnown) {
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'sync failed'));
 						}
 					}
-				}
-				if ($syncOk) {
-					$_->{state_known} = 1 for @eps;
-				}
-				_get_subs_set($accId, sub {
-					my ($subsSet) = @_;
-					$meta->{subscribed} = ($subsSet && $subsSet->{$podUuid}) ? 1 : 0;
-					_pod_cache_put($ckey, $meta, \@eps);
-					_finish_podcast_episodes($podCache{$ckey}, $opts, $ok);
+					if (ref($syncMap) eq 'HASH' && %$syncMap) {
+						for my $ep (@eps) {
+							if (my $sy = $syncMap->{ $ep->{uuid} }) {
+								_apply_episode_sync($ep, $sy);
+							}
+						}
+					}
+					if ($syncOk) {
+						$_->{state_known} = 1 for @eps;
+					}
+					_get_subs_set($accId, sub {
+						my ($subsSet) = @_;
+						$meta->{subscribed} = ($subsSet && $subsSet->{$podUuid}) ? 1 : 0;
+						$fOk->({ meta => $meta, episodes => \@eps });
+					});
 				});
-			});
-		},
-		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', $_[1])) },
-		{ timeout => 20 },
-	)->get(
-		"https://podcast-api.pocketcasts.com/mobile/podcast/full/$podUuid",
-		'Accept-Encoding' => 'identity',
-		'User-Agent'      => $UA,
+			},
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', $_[1])) },
+			{ timeout => 20 },
+		)->get(
+			"https://podcast-api.pocketcasts.com/mobile/podcast/full/$podUuid",
+			'Accept-Encoding' => 'identity',
+			'User-Agent'      => $UA,
+		);
+	};
+
+	_swr_fetch(
+		\%podCache, $ckey, $POD_CACHE_MAX, $POD_CACHE_TTL,
+		$aid, "pod:$ckey", ($opts->{force} ? 1 : 0),
+		$startFetch,
+		sub { _finish_podcast_episodes($_[0], $opts, $ok) },
+		$fail,
 	);
 }
 
@@ -1321,24 +1509,46 @@ sub search_combined {
 }
 
 sub _fetch_discover_static {
-	my ($ok, $fail) = @_;
-	my $now = time();
+	my ($aid, $force, $ok, $fail) = @_;
+	$aid = '_anon' unless defined $aid && length $aid;
+	$force = $force ? 1 : 0;
 
-	my $loadCats = sub {
-		my ($contentData) = @_;
-		if ($discoverCatsCache && ($now - $discoverCatsCache->{time} < $DISCOVER_TTL)) {
-			return $ok->($contentData, $discoverCatsCache->{data});
-		}
+	my $fetchContent = sub {
+		my ($fOk, $fFail) = @_;
+		Slim::Networking::SimpleAsyncHTTP->new(
+			sub {
+				my $d = _decode_json_response($_[0]->content);
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'Invalid discover index JSON'))
+					unless ref($d) eq 'HASH';
+				$fOk->($d);
+			},
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
+			{ timeout => 14 },
+		)->get(
+			'https://static.pocketcasts.com/discover/android/content_v3.json',
+			'Accept-Encoding' => 'identity',
+			'User-Agent'      => $UA,
+		);
+	};
+
+	my $fetchCats = sub {
+		my ($fOk, $fFail) = @_;
 		Slim::Networking::SimpleAsyncHTTP->new(
 			sub {
 				my $cats = _decode_json_response($_[0]->content);
 				my $list = ref($cats) eq 'ARRAY' ? $cats
 					: (ref($cats) eq 'HASH' && ref($cats->{categories}) eq 'ARRAY') ? $cats->{categories}
-					: [];
-				$discoverCatsCache = { time => time(), data => $list };
-				$ok->($contentData, $list);
+					: undef;
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'Invalid discover categories JSON'))
+					unless ref($list) eq 'ARRAY';
+				my @valid = grep {
+					ref($_) eq 'HASH' && ((defined $_->{name} && length $_->{name}) || defined $_->{id})
+				} @$list;
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'Empty discover categories'))
+					unless @valid;
+				$fOk->(\@valid);
 			},
-			sub { $ok->($contentData, []) },
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
 			{ timeout => 14 },
 		)->get(
 			'https://static.pocketcasts.com/discover/json/categories_v2.json',
@@ -1347,24 +1557,21 @@ sub _fetch_discover_static {
 		);
 	};
 
-	if ($discoverContentCache && ($now - $discoverContentCache->{time} < $DISCOVER_TTL)) {
-		return $loadCats->($discoverContentCache->{data});
-	}
-
-	Slim::Networking::SimpleAsyncHTTP->new(
+	_swr_fetch(
+		\%discoverStaticCache, "$aid:content", $DISCOVER_STATIC_CACHE_MAX, $DISCOVER_TTL,
+		$aid, "disc_static:$aid:content", $force,
+		$fetchContent,
 		sub {
-			my $d = _decode_json_response($_[0]->content);
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'Invalid discover index JSON'))
-				unless ref($d) eq 'HASH';
-			$discoverContentCache = { time => time(), data => $d };
-			$loadCats->($d);
+			my ($contentData) = @_;
+			_swr_fetch(
+				\%discoverStaticCache, "$aid:cats", $DISCOVER_STATIC_CACHE_MAX, $DISCOVER_TTL,
+				$aid, "disc_static:$aid:cats", $force,
+				$fetchCats,
+				sub { $ok->($contentData, $_[0]) },
+				$fail,
+			);
 		},
-		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
-		{ timeout => 14 },
-	)->get(
-		'https://static.pocketcasts.com/discover/android/content_v3.json',
-		'Accept-Encoding' => 'identity',
-		'User-Agent'      => $UA,
+		$fail,
 	);
 }
 
@@ -1603,256 +1810,313 @@ sub discover_index {
 	my ($accId, $opts, $ok, $fail) = @_;
 	$opts = ref($opts) eq 'HASH' ? $opts : {};
 
-	_fetch_discover_static(sub {
-		my ($content, $catsRaw) = @_;
+	my $lang = uc($opts->{lang} || 'EN');
+	$lang    = ($lang =~ /^N[OB]/) ? 'NO' : 'EN';
+	my $acc        = (defined $accId && length $accId) ? get_account($accId) : undef;
+	my $isLoggedIn = $acc ? 1 : 0;
+	my $aid        = $acc ? ($acc->{id} || $accId) : '_anon';
 
-		# Normalize regions map from content_v3.json.
-		my %regionsMap;
-		if (ref($content->{regions}) eq 'HASH') {
-			for my $code (keys %{ $content->{regions} }) {
-				my $r = $content->{regions}{$code};
-				my $lc = lc($code);
-				next if $lc eq 'global' || $lc !~ /^[a-z]{2,5}$/;
-				my $name = ref($r) eq 'HASH' ? ($r->{name} || uc($lc)) : ($r || uc($lc));
-				$regionsMap{$lc} = { code => $lc, name => $name };
-			}
-		} elsif (ref($content->{regions}) eq 'ARRAY') {
-			for my $r (@{ $content->{regions} }) {
-				next unless ref($r) eq 'HASH' && $r->{code};
-				my $lc = lc($r->{code});
-				next if $lc eq 'global' || $lc !~ /^[a-z]{2,5}$/;
-				$regionsMap{$lc} = { code => $lc, name => ($r->{name} || uc($lc)) };
-			}
-		}
+	my $savedRegion = (defined $accId && length $accId) ? $prefs->get("discover_region_$accId") : undef;
+	my $reqRegion   = lc($opts->{region} || $savedRegion || ($lang eq 'NO' ? 'no' : 'us'));
+	$reqRegion = 'us' unless $reqRegion =~ /^[a-z]{2,5}$/;
 
-		my $lang        = uc($opts->{lang} || 'EN');
-		$lang           = ($lang =~ /^N[OB]/) ? 'NO' : 'EN';
-		my $savedRegion = (defined $accId && length $accId) ? $prefs->get("discover_region_$accId") : undef;
-		my $region      = lc($opts->{region} || $savedRegion || ($lang eq 'NO' ? 'no' : 'us'));
-		if ($region !~ /^[a-z]{2,5}$/ || (%regionsMap && !$regionsMap{$region})) {
-			$region = $regionsMap{us} ? 'us' : ($regionsMap{no} ? 'no' : ((sort keys %regionsMap)[0] || 'us'));
-		}
+	if ($opts->{save_region} && defined $accId && length $accId && $reqRegion =~ /^[a-z]{2,5}$/) {
+		$prefs->set("discover_region_$accId", $reqRegion);
+	}
 
-		if ($opts->{save_region} && defined $accId && length $accId && $region =~ /^[a-z]{2,5}$/) {
-			$prefs->set("discover_region_$accId", $region);
-		}
+	my $idxKey = "$aid:$reqRegion:$lang";
+	my $force  = $opts->{force} ? 1 : 0;
 
-		my $rawRname = ($regionsMap{$region} && $regionsMap{$region}{name}) ? $regionsMap{$region}{name} : uc($region);
-		my $rname    = _localize_discover_region($lang, $region, $rawRname);
-		my @regions  = sort { lc($a->{name}) cmp lc($b->{name}) }
-			map { { code => $_->{code}, name => _localize_discover_region($lang, $_->{code}, $_->{name}) } }
-			values %regionsMap;
-
-		my $acc        = (defined $accId && length $accId) ? get_account($accId) : undef;
-		my $isLoggedIn = $acc ? 1 : 0;
-		my $aid        = $acc ? ($acc->{id} || $accId) : '';
-
-		my @sectionSlots;
-		my @pendingFetches;
-		my $secIdx = 0;
-		for my $row (@{ $content->{layout} || [] }) {
-			next unless ref($row) eq 'HASH';
-			next if ($row->{type} || '') eq 'categories';
-			next if $row->{sponsored};   # paid placements
-			my $src = $row->{source};
-			next unless defined $src && length $src;
-
-			my $rowRegions = ref($row->{regions}) eq 'ARRAY' ? $row->{regions} : [];
-			next unless grep { lc($_) eq $region || lc($_) eq 'global' } @$rowRegions;
-
-			$src =~ s/\[regionCode\]/$region/gi;
-			$src =~ s/\[regionName\]/$rawRname/gi;
-			next unless _is_allowed_discover_url($src);
-
-			my $isAuth = ($row->{authenticated} || $src =~ m{^https://api\.pocketcasts\.com/}i) ? 1 : 0;
-			next if !$isLoggedIn && $isAuth;
-
-			my $rawTitle = $row->{title} || 'Discover';
-			my $needsPodName = (
-				($row->{summary_style} // '') eq 'large_list_with_podcast'
-				|| $rawTitle =~ /^(?:Loved\s+by\s+listeners\s+of|Because\s+you\s+like)\s*$/i
-			) ? 1 : 0;
-			next if !$isLoggedIn && $needsPodName;
-
-			$secIdx++;
-			my $rawId = defined $row->{id} && length $row->{id} ? $row->{id} : "row$secIdx";
-			$rawId =~ s/[^a-zA-Z0-9_-]/_/g;
-			my $sourceId = "sec:$rawId:$region";
-
-			my $sourceEntry = {
-				url           => $src,
-				title         => $rawTitle,
-				region        => $region,
-				region_name   => $rawRname,
-				authenticated => $isAuth,
-				is_category   => 0,
-			};
-			$discoverSources{$sourceId} = $sourceEntry;
-
-			my $slot = {
-				source_id     => $sourceId,
-				id            => $rawId,
-				raw_title     => $rawTitle,
-				title         => _localize_discover_title($lang, $rawTitle, $region, $rawRname),
-				type          => $row->{type} || 'podcast_list',
-				url           => $src,
-				authenticated => $isAuth,
-				needs_pod     => $needsPodName,
-				hidden        => 0,
-			};
-			push @sectionSlots, $slot;
-
-			if ($isLoggedIn && ($isAuth || $needsPodName)) {
-				push @pendingFetches, $slot;
+	my $registerAndEmit = sub {
+		my ($idxData) = @_;
+		if (ref($idxData->{sources}) eq 'HASH') {
+			for my $sid (keys %{ $idxData->{sources} }) {
+				my $se = $idxData->{sources}{$sid};
+				next unless ref($se) eq 'HASH';
+				_lru_put(\%discoverSources, "$aid:$sid", { %$se }, $DISCOVER_SOURCES_MAX);
 			}
 		}
+		$ok->({
+			region      => $idxData->{region},
+			region_name => $idxData->{region_name},
+			regions     => $idxData->{regions},
+			sections    => $idxData->{sections},
+			categories  => $idxData->{categories},
+		});
+	};
 
-		my @categories;
-		my $catIdx = 0;
-		for my $cat (@{ $catsRaw || [] }) {
-			next unless ref($cat) eq 'HASH';
-			$catIdx++;
-			my $catId      = defined $cat->{id} ? $cat->{id} : $catIdx;
-			my $rawCatName = $cat->{name} || "Category $catId";
-			my $catName    = _localize_discover_category($lang, $rawCatName);
+	my $startFetch = sub {
+		my ($fOk, $fFail, $isBg) = @_;
+		_fetch_discover_static($aid, ($isBg || $force) ? 1 : 0, sub {
+			my ($content, $catsRaw) = @_;
 
-			my $url = $cat->{source};
-			if (defined $url && length $url) {
-				$url =~ s/\[regionCode\]/$region/gi;
-				$url =~ s/\[regionName\]/$rawRname/gi;
+			# Normalize regions map from content_v3.json.
+			my %regionsMap;
+			if (ref($content->{regions}) eq 'HASH') {
+				for my $code (keys %{ $content->{regions} }) {
+					my $r = $content->{regions}{$code};
+					my $lc = lc($code);
+					next if $lc eq 'global' || $lc !~ /^[a-z]{2,5}$/;
+					my $name = ref($r) eq 'HASH' ? ($r->{name} || uc($lc)) : ($r || uc($lc));
+					$regionsMap{$lc} = { code => $lc, name => $name };
+				}
+			} elsif (ref($content->{regions}) eq 'ARRAY') {
+				for my $r (@{ $content->{regions} }) {
+					next unless ref($r) eq 'HASH' && $r->{code};
+					my $lc = lc($r->{code});
+					next if $lc eq 'global' || $lc !~ /^[a-z]{2,5}$/;
+					$regionsMap{$lc} = { code => $lc, name => ($r->{name} || uc($lc)) };
+				}
 			}
-			if (!_is_allowed_discover_url($url)) {
-				my $slug = lc($rawCatName);
-				$slug =~ s/&/and/g;
-				$slug =~ s/[^a-z0-9]+/-/g;
-				$slug =~ s/^-+|-+$//g;
-				$slug ||= $catId;
-				$url = "https://lists.pocketcasts.com/category-$slug-$region.json";
+
+			my $region = $reqRegion;
+			if ($region !~ /^[a-z]{2,5}$/ || (%regionsMap && !$regionsMap{$region})) {
+				$region = $regionsMap{us} ? 'us' : ($regionsMap{no} ? 'no' : ((sort keys %regionsMap)[0] || 'us'));
 			}
-			next unless _is_allowed_discover_url($url);
 
-			my $sourceId = "cat:$catId:$region";
-			$discoverSources{$sourceId} = {
-				url           => $url,
-				title         => $rawCatName,
-				region        => $region,
-				region_name   => $rawRname,
-				authenticated => 0,
-				is_category   => 1,
-			};
+			if ($opts->{save_region} && defined $accId && length $accId && $region =~ /^[a-z]{2,5}$/) {
+				$prefs->set("discover_region_$accId", $region);
+			}
 
-			push @categories, {
-				source_id => $sourceId,
-				id        => $catId,
-				name      => $catName,
-				icon      => $cat->{icon} || '',
-			};
-		}
+			my $rawRname = ($regionsMap{$region} && $regionsMap{$region}{name}) ? $regionsMap{$region}{name} : uc($region);
+			my $rname    = _localize_discover_region($lang, $region, $rawRname);
+			my @regions  = sort { lc($a->{name}) cmp lc($b->{name}) }
+				map { { code => $_->{code}, name => _localize_discover_region($lang, $_->{code}, $_->{name}) } }
+				values %regionsMap;
 
-		my $emitIndex = sub {
-			my @sections;
-			for my $slot (@sectionSlots) {
-				next if $slot->{hidden};
-				push @sections, {
-					source_id => $slot->{source_id},
-					id        => $slot->{id},
-					title     => $slot->{title},
-					type      => $slot->{type},
+			my %localSources;
+			my @sectionSlots;
+			my @pendingFetches;
+			my $secIdx = 0;
+			for my $row (@{ $content->{layout} || [] }) {
+				next unless ref($row) eq 'HASH';
+				next if ($row->{type} || '') eq 'categories';
+				next if $row->{sponsored};   # paid placements
+				my $src = $row->{source};
+				next unless defined $src && length $src;
+
+				my $rowRegions = ref($row->{regions}) eq 'ARRAY' ? $row->{regions} : [];
+				next unless grep { lc($_) eq $region || lc($_) eq 'global' } @$rowRegions;
+
+				$src =~ s/\[regionCode\]/$region/gi;
+				$src =~ s/\[regionName\]/$rawRname/gi;
+				next unless _is_allowed_discover_url($src);
+
+				my $isAuth = ($row->{authenticated} || $src =~ m{^https://api\.pocketcasts\.com/}i) ? 1 : 0;
+				next if !$isLoggedIn && $isAuth;
+
+				my $rawTitle = $row->{title} || 'Discover';
+				my $needsPodName = (
+					($row->{summary_style} // '') eq 'large_list_with_podcast'
+					|| $rawTitle =~ /^(?:Loved\s+by\s+listeners\s+of|Because\s+you\s+like)\s*$/i
+				) ? 1 : 0;
+				next if !$isLoggedIn && $needsPodName;
+
+				$secIdx++;
+				my $rawId = defined $row->{id} && length $row->{id} ? $row->{id} : "row$secIdx";
+				$rawId =~ s/[^a-zA-Z0-9_-]/_/g;
+				my $sourceId = "sec:$rawId:$region";
+
+				my $sourceEntry = {
+					url           => $src,
+					title         => $rawTitle,
+					region        => $region,
+					region_name   => $rawRname,
+					authenticated => $isAuth,
+					is_category   => 0,
+				};
+				$localSources{$sourceId} = $sourceEntry;
+
+				my $slot = {
+					source_id     => $sourceId,
+					id            => $rawId,
+					raw_title     => $rawTitle,
+					title         => _localize_discover_title($lang, $rawTitle, $region, $rawRname),
+					type          => $row->{type} || 'podcast_list',
+					url           => $src,
+					authenticated => $isAuth,
+					needs_pod     => $needsPodName,
+					hidden        => 0,
+				};
+				push @sectionSlots, $slot;
+
+				if ($isLoggedIn && ($isAuth || $needsPodName)) {
+					push @pendingFetches, $slot;
+				}
+			}
+
+			my @categories;
+			my $catIdx = 0;
+			for my $cat (@{ $catsRaw || [] }) {
+				next unless ref($cat) eq 'HASH';
+				$catIdx++;
+				my $catId      = defined $cat->{id} ? $cat->{id} : $catIdx;
+				my $rawCatName = $cat->{name} || "Category $catId";
+				my $catName    = _localize_discover_category($lang, $rawCatName);
+
+				my $url = $cat->{source};
+				if (defined $url && length $url) {
+					$url =~ s/\[regionCode\]/$region/gi;
+					$url =~ s/\[regionName\]/$rawRname/gi;
+				}
+				if (!_is_allowed_discover_url($url)) {
+					my $slug = lc($rawCatName);
+					$slug =~ s/&/and/g;
+					$slug =~ s/[^a-z0-9]+/-/g;
+					$slug =~ s/^-+|-+$//g;
+					$slug ||= $catId;
+					$url = "https://lists.pocketcasts.com/category-$slug-$region.json";
+				}
+				next unless _is_allowed_discover_url($url);
+
+				my $sourceId = "cat:$catId:$region";
+				$localSources{$sourceId} = {
+					url           => $url,
+					title         => $rawCatName,
+					region        => $region,
+					region_name   => $rawRname,
+					authenticated => 0,
+					is_category   => 1,
+				};
+
+				push @categories, {
+					source_id => $sourceId,
+					id        => $catId,
+					name      => $catName,
+					icon      => $cat->{icon} || '',
 				};
 			}
-			$ok->({
-				region      => $region,
-				region_name => $rname,
-				regions     => \@regions,
-				sections    => \@sections,
-				categories  => \@categories,
-			});
-		};
 
-		return $emitIndex->() unless @pendingFetches;
-
-		my $remaining = scalar(@pendingFetches);
-		my $applyFeed = sub {
-			my ($slot, $feed) = @_;
-			if (ref($feed) ne 'HASH' || ref($feed->{podcasts}) ne 'ARRAY' || !@{ $feed->{podcasts} }) {
-				$slot->{hidden} = 1;
-				return;
-			}
-			if ($slot->{needs_pod}) {
-				my $rawTitle = $slot->{raw_title};
-				my $podName  = '';
-				if (defined $feed->{title} && length $feed->{title} && lc($feed->{title}) ne lc($rawTitle)) {
-					$podName = $feed->{title};
-				} elsif (defined $feed->{subtitle} && length $feed->{subtitle} && lc($feed->{subtitle}) ne lc($rawTitle)) {
-					$podName = $feed->{subtitle};
+			my %priorSecIds;
+			if ($isBg && $discoverIndexCache{$idxKey} && ref($discoverIndexCache{$idxKey}{value}) eq 'HASH') {
+				for my $ps (@{ $discoverIndexCache{$idxKey}{value}{sections} || [] }) {
+					$priorSecIds{ $ps->{id} } = 1 if ref($ps) eq 'HASH' && defined $ps->{id};
 				}
-				$podName =~ s/^\s+|\s+$//g;
-				if (!length $podName) {
+			}
+
+			my $bgAuthErr;
+			my $emitIndex = sub {
+				if ($isBg && defined $bgAuthErr) {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $bgAuthErr));
+				}
+				my @sections;
+				for my $slot (@sectionSlots) {
+					next if $slot->{hidden};
+					push @sections, {
+						source_id => $slot->{source_id},
+						id        => $slot->{id},
+						title     => $slot->{title},
+						type      => $slot->{type},
+					};
+				}
+				$fOk->({
+					region      => $region,
+					region_name => $rname,
+					regions     => \@regions,
+					sections    => \@sections,
+					categories  => \@categories,
+					sources     => \%localSources,
+				});
+			};
+
+			return $emitIndex->() unless @pendingFetches;
+
+			my $remaining = scalar(@pendingFetches);
+			my $applyFeed = sub {
+				my ($slot, $feed) = @_;
+				if (ref($feed) ne 'HASH' || ref($feed->{podcasts}) ne 'ARRAY' || !@{ $feed->{podcasts} }) {
 					$slot->{hidden} = 1;
 					return;
 				}
-				my $effectiveRawTitle = "$rawTitle $podName";
-				if ($discoverSources{ $slot->{source_id} }) {
-					$discoverSources{ $slot->{source_id} }{resolved_title} = $effectiveRawTitle;
+				if ($slot->{needs_pod}) {
+					my $rawTitle = $slot->{raw_title};
+					my $podName  = '';
+					if (defined $feed->{title} && length $feed->{title} && lc($feed->{title}) ne lc($rawTitle)) {
+						$podName = $feed->{title};
+					} elsif (defined $feed->{subtitle} && length $feed->{subtitle} && lc($feed->{subtitle}) ne lc($rawTitle)) {
+						$podName = $feed->{subtitle};
+					}
+					$podName =~ s/^\s+|\s+$//g;
+					if (!length $podName) {
+						$slot->{hidden} = 1;
+						return;
+					}
+					my $effectiveRawTitle = "$rawTitle $podName";
+					if ($localSources{ $slot->{source_id} }) {
+						$localSources{ $slot->{source_id} }{resolved_title} = $effectiveRawTitle;
+					}
+					$slot->{title} = _localize_discover_title($lang, $effectiveRawTitle, $region, $rawRname);
 				}
-				$slot->{title} = _localize_discover_title($lang, $effectiveRawTitle, $region, $rawRname);
-			}
-		};
+			};
 
-		my $doneOne = sub {
-			$remaining--;
-			$emitIndex->() if $remaining <= 0;
-		};
+			my $doneOne = sub {
+				$remaining--;
+				$emitIndex->() if $remaining <= 0;
+			};
 
-		my $now = time();
-		for my $slot (@pendingFetches) {
-			my $fKey = "$aid:$slot->{url}";
-			my $cached = $discoverAuthFeedCache{$fKey};
-			if ($cached && ($now - ($cached->{time} || 0)) < $DISCOVER_AUTH_FEED_TTL) {
-				$applyFeed->($slot, $cached->{data});
-				$doneOne->();
-				next;
-			}
+			my $now = _now();
+			for my $slot (@pendingFetches) {
+				my $fKey = "$aid:$slot->{url}";
+				my $cached = (!$isBg && !$force) ? _lru_get(\%discoverAuthFeedCache, $fKey) : undef;
+				if ($cached && ($now - ($cached->{time} || 0)) < $DISCOVER_AUTH_FEED_TTL) {
+					$applyFeed->($slot, $cached->{value});
+					$doneOne->();
+					next;
+				}
 
-			my $onFeedHttp = sub {
-				my ($resp) = @_;
-				my $feed = _decode_json_response($resp->content);
-				if (ref($feed) eq 'HASH' && ref($feed->{podcasts}) eq 'ARRAY' && @{ $feed->{podcasts} }) {
-					$discoverAuthFeedCache{$fKey} = { time => time(), data => $feed };
-					$applyFeed->($slot, $feed);
-				} else {
+				my $onFeedHttp = sub {
+					my ($resp) = @_;
+					my $feed = _decode_json_response($resp->content);
+					if (ref($feed) eq 'HASH' && ref($feed->{podcasts}) eq 'ARRAY' && @{ $feed->{podcasts} }) {
+						_lru_put(\%discoverAuthFeedCache, $fKey, { time => _now(), value => $feed }, $DISCOVER_AUTH_FEED_MAX);
+						$applyFeed->($slot, $feed);
+					} else {
+						$slot->{hidden} = 1;
+					}
+					$doneOne->();
+				};
+				my $onFeedErr = sub {
+					my ($err) = @_;
+					$err = '' unless defined $err;
+					if ($isBg && $slot->{authenticated} && $priorSecIds{ $slot->{id} } && $err !~ /\b404\b/) {
+						$bgAuthErr = $err || 'recommendation fetch failed';
+					}
 					$slot->{hidden} = 1;
-				}
-				$doneOne->();
-			};
-			my $onFeedErr = sub {
-				$slot->{hidden} = 1;
-				$doneOne->();
-			};
+					$doneOne->();
+				};
 
-			if ($slot->{authenticated}) {
-				_auth_request($accId, 'GET', $slot->{url}, [], undef, 6, $onFeedHttp, $onFeedErr);
-			} else {
-				Slim::Networking::SimpleAsyncHTTP->new(
-					$onFeedHttp,
-					$onFeedErr,
-					{ timeout => 6 },
-				)->get(
-					$slot->{url},
-					'Accept-Encoding' => 'identity',
-					'User-Agent'      => $UA,
-				);
+				if ($slot->{authenticated}) {
+					_auth_request($accId, 'GET', $slot->{url}, [], undef, 6, $onFeedHttp, $onFeedErr);
+				} else {
+					Slim::Networking::SimpleAsyncHTTP->new(
+						$onFeedHttp,
+						sub { $onFeedErr->($_[1]) },
+						{ timeout => 6 },
+					)->get(
+						$slot->{url},
+						'Accept-Encoding' => 'identity',
+						'User-Agent'      => $UA,
+					);
+				}
 			}
-		}
-	}, $fail);
+		}, $fFail);
+	};
+
+	_swr_fetch(
+		\%discoverIndexCache, $idxKey, $DISCOVER_INDEX_CACHE_MAX, $DISCOVER_TTL,
+		$aid, "disc_idx:$idxKey", $force,
+		$startFetch,
+		$registerAndEmit,
+		$fail,
+	);
 }
 
 sub _fetch_discover_list_entry {
-	my ($accId, $entry, $url, $offset, $limit, $lang, $ok, $fail, $retriedUs) = @_;
+	my ($accId, $entry, $url, $offset, $limit, $lang, $ok, $fail, $retriedUs, $force) = @_;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless _is_allowed_discover_url($url);
 
 	my $acc = (defined $accId && length $accId) ? get_account($accId) : undef;
-	my $aid = $acc ? ($acc->{id} || $accId) : '';
+	my $aid = $acc ? ($acc->{id} || $accId) : '_anon';
 
 	my $onData = sub {
 		my ($d) = @_;
@@ -1922,23 +2186,54 @@ sub _fetch_discover_list_entry {
 		});
 	};
 
-	if (length $aid) {
-		my $cached = $discoverAuthFeedCache{"$aid:$url"};
-		if ($cached && (time() - ($cached->{time} || 0)) < $DISCOVER_AUTH_FEED_TTL) {
-			return $onData->($cached->{data});
-		}
-	}
+	my $isAuth  = ($entry->{authenticated} || $url =~ m{^https://api\.pocketcasts\.com/}i) ? 1 : 0;
+	my $softTtl = $isAuth ? $DISCOVER_AUTH_FEED_TTL : $DISCOVER_TTL;
+	my $fKey    = "$aid:$url";
 
-	my $onSuccess = sub {
-		my ($httpResp) = @_;
-		my $d = _decode_json_response($httpResp->content);
-		if (length $aid && ref($d) eq 'HASH' && ($entry->{authenticated} || $url =~ m{^https://api\.pocketcasts\.com/}i)) {
-			$discoverAuthFeedCache{"$aid:$url"} = { time => time(), data => $d };
+	my $startFetch = sub {
+		my ($fOk, $fFail) = @_;
+		my $onSuccess = sub {
+			my ($httpResp) = @_;
+			my $d = _decode_json_response($httpResp->content);
+			return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'invalid discover feed'))
+				unless ref($d) eq 'HASH' && (ref($d->{podcasts}) eq 'ARRAY' || ref($d->{episodes}) eq 'ARRAY');
+			if (ref($d->{podcasts}) eq 'ARRAY') {
+				for my $p (@{ $d->{podcasts} }) {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt discover podcast'))
+						unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
+				}
+			}
+			if (ref($d->{episodes}) eq 'ARRAY') {
+				for my $e (@{ $d->{episodes} }) {
+					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt discover episode'))
+						unless ref($e) eq 'HASH' && _is_valid_uuid($e->{uuid});
+				}
+			}
+			$fOk->($d);
+		};
+
+		my $onError = sub {
+			my ($err) = @_;
+			$err = '' unless defined $err;
+			$fFail->($err);
+		};
+
+		if ($url =~ m{^https://api\.pocketcasts\.com/}i) {
+			return _auth_request($accId, 'GET', $url, [], undef, 14, $onSuccess, $onError);
 		}
-		$onData->($d);
+
+		Slim::Networking::SimpleAsyncHTTP->new(
+			$onSuccess,
+			sub { $onError->($_[1]) },
+			{ timeout => 14 },
+		)->get(
+			$url,
+			'Accept-Encoding' => 'identity',
+			'User-Agent'      => $UA,
+		);
 	};
 
-	my $onError = sub {
+	my $onFail = sub {
 		my ($err) = @_;
 		$err = '' unless defined $err;
 		# Automatic fallback to 'us' on 404 for regional category feeds.
@@ -1946,24 +2241,18 @@ sub _fetch_discover_list_entry {
 			my $usUrl = $url;
 			$usUrl =~ s{([-_])[a-z]{2,5}\.json$}{${1}us.json}i;
 			if (_is_allowed_discover_url($usUrl)) {
-				return _fetch_discover_list_entry($accId, $entry, $usUrl, $offset, $limit, $lang, $ok, $fail, 1);
+				return _fetch_discover_list_entry($accId, $entry, $usUrl, $offset, $limit, $lang, $ok, $fail, 1, $force);
 			}
 		}
 		$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $err));
 	};
 
-	if ($url =~ m{^https://api\.pocketcasts\.com/}i) {
-		return _auth_request($accId, 'GET', $url, [], undef, 14, $onSuccess, $onError);
-	}
-
-	Slim::Networking::SimpleAsyncHTTP->new(
-		$onSuccess,
-		sub { $onError->($_[1]) },
-		{ timeout => 14 },
-	)->get(
-		$url,
-		'Accept-Encoding' => 'identity',
-		'User-Agent'      => $UA,
+	_swr_fetch(
+		\%discoverAuthFeedCache, $fKey, $DISCOVER_AUTH_FEED_MAX, $softTtl,
+		$aid, "disc_feed:$fKey", ($force ? 1 : 0),
+		$startFetch,
+		$onData,
+		$onFail,
 	);
 }
 
@@ -1974,14 +2263,18 @@ sub discover_list {
 
 	my $lang = uc($opts->{lang} || 'EN');
 	$lang    = ($lang =~ /^N[OB]/) ? 'NO' : 'EN';
+	my $acc  = (defined $accId && length $accId) ? get_account($accId) : undef;
+	my $aid  = $acc ? ($acc->{id} || $accId) : '_anon';
 
 	my $offset = int($opts->{offset} || 0);
 	$offset = 0 if $offset < 0;
 	my $limit  = (defined $opts->{limit} && $opts->{limit} =~ /^\d+$/ && $opts->{limit} > 0) ? int($opts->{limit}) : 30;
 	$limit = 100 if $limit > 100;
+	my $force  = $opts->{force} ? 1 : 0;
 
-	if (my $entry = $discoverSources{$sourceId}) {
-		return _fetch_discover_list_entry($accId, $entry, $entry->{url}, $offset, $limit, $lang, $ok, $fail, 0);
+	my $entry = _lru_get(\%discoverSources, "$aid:$sourceId") || _lru_get(\%discoverSources, $sourceId);
+	if ($entry) {
+		return _fetch_discover_list_entry($accId, $entry, $entry->{url}, $offset, $limit, $lang, $ok, $fail, 0, $force);
 	}
 
 	# Populate %discoverSources if cache is cold, then resolve strictly via allowlist map.
@@ -1990,9 +2283,9 @@ sub discover_list {
 		$inferredRegion = lc($1);
 	}
 	discover_index($accId, { region => $inferredRegion, lang => $lang }, sub {
-		my $entry = $discoverSources{$sourceId}
+		my $resolved = _lru_get(\%discoverSources, "$aid:$sourceId") || _lru_get(\%discoverSources, $sourceId)
 			or return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL'));
-		_fetch_discover_list_entry($accId, $entry, $entry->{url}, $offset, $limit, $lang, $ok, $fail, 0);
+		_fetch_discover_list_entry($accId, $resolved, $resolved->{url}, $offset, $limit, $lang, $ok, $fail, 0, $force);
 	}, $fail);
 }
 
@@ -2303,10 +2596,12 @@ sub set_podcast_subscription {
 			$protoBody,
 			14,
 			sub {
+				_bump_mutation_gen($aid);
 				delete $listCache{$_} for grep { /^\Q$aid\E:/ } keys %listCache;
 				_invalidate_library_caches($aid);
 				if (my $cached = $podCache{"$aid:$podUuid"}) {
-					$cached->{meta}{subscribed} = $subscribe if ref($cached->{meta}) eq 'HASH';
+					$cached->{value}{meta}{subscribed} = $subscribe
+						if ref($cached->{value}) eq 'HASH' && ref($cached->{value}{meta}) eq 'HASH';
 				}
 				$ok->({ ok => 1, uuid => $podUuid, subscribed => $subscribe });
 			},
@@ -2379,6 +2674,7 @@ sub up_next_mutate {
 			},
 		};
 		my $onDone = sub {
+			_bump_mutation_gen($aid);
 			delete $listCache{"$aid:up_next"};
 			return $onSynced->() if ref($onSynced) eq 'CODE';
 			$ok->({ ok => 1, op => $op, count => $newCount });
@@ -2464,7 +2760,7 @@ sub up_next_mutate {
 				if (!defined($knownStatus) || !defined($knownArchived) || !length($url) || !length($title) || !length($published)) {
 					for my $t ('in_progress', 'new_releases', 'starred', 'history', 'up_next') {
 						my $lc = $listCache{"$aid:$t"} or next;
-						for my $ce (@{ $lc->{items} || [] }) {
+						for my $ce (@{ $lc->{value} || [] }) {
 							next unless ref($ce) eq 'HASH' && ($ce->{uuid} || '') eq $epUuid;
 							$title     = $ce->{title}     if !length($title)     && defined $ce->{title};
 							$url       = $ce->{url}       if !length($url)       && defined $ce->{url};
@@ -2681,9 +2977,11 @@ sub set_episode_state {
 			$protoBody,
 			14,
 			sub {
+				_bump_mutation_gen($aid);
 				my ($resStatus, $resPos, $resStarred, $resArchived);
 				if (my $cached = $podCache{"$aid:$podUuid"}) {
-					for my $ep (@{ $cached->{episodes} || [] }) {
+					my $epsList = ref($cached->{value}) eq 'HASH' ? ($cached->{value}{episodes} || []) : [];
+					for my $ep (@$epsList) {
 						if ($ep->{uuid} eq $epUuid) {
 							if (defined $changes->{played}) {
 								$ep->{status} = $changes->{played} ? 3 : 1;
@@ -2698,6 +2996,7 @@ sub set_episode_state {
 							if (defined $changes->{archived}) {
 								$ep->{archived} = $changes->{archived} ? 1 : 0;
 							}
+							$ep->{state_known} = 1;
 							$resStatus   = $ep->{status};
 							$resPos      = $ep->{pos};
 							$resStarred  = $ep->{starred};
@@ -2856,13 +3155,17 @@ sub _get_public_https {
 
 	my $http = Slim::Networking::Async::HTTP->new;
 	my $finished = 0;
+	my $timer;
 	my $end = sub {
 		my ($cb, @args) = @_;
 		return if $finished++;
+		Slim::Utils::Timers::killSpecific($timer) if $timer && Slim::Utils::Timers->can('killSpecific');
+		undef $timer;
 		$cb->(@args);
 	};
-	Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+	$timer = Slim::Utils::Timers::setTimer(undef, $deadline, sub {
 		return if $finished;
+		undef $timer;
 		$http->disconnect;
 		$end->($fail, 'timeout');
 	});
@@ -2885,58 +3188,32 @@ sub _get_public_https {
 
 sub _show_notes_cache_get {
 	my ($podUuid) = @_;
-	my $entry = $showNotesCache{$podUuid} or return undef;
-	if ((time() - ($entry->{time} || 0)) >= $SHOW_NOTES_CACHE_TTL) {
+	my $entry = _lru_get(\%showNotesCache, $podUuid) or return undef;
+	if ((_now() - ($entry->{time} || 0)) >= $SHOW_NOTES_CACHE_TTL) {
 		delete $showNotesCache{$podUuid};
 		return undef;
 	}
-	$entry->{accessed} = ++$showNotesCacheSeq;
 	return $entry->{episodes};
 }
 
 sub _show_notes_cache_put {
 	my ($podUuid, $epMap) = @_;
-	my $now = time();
-	for my $k (keys %showNotesCache) {
-		delete $showNotesCache{$k} if ($now - ($showNotesCache{$k}{time} || 0)) >= $SHOW_NOTES_CACHE_TTL;
-	}
-	$showNotesCache{$podUuid} = {
-		time     => $now,
-		accessed => ++$showNotesCacheSeq,
-		episodes => $epMap,
-	};
-	while (scalar(keys %showNotesCache) > $SHOW_NOTES_CACHE_MAX) {
-		my ($oldestKey) = sort { ($showNotesCache{$a}{accessed} || 0) <=> ($showNotesCache{$b}{accessed} || 0) } keys %showNotesCache;
-		delete $showNotesCache{$oldestKey} if defined $oldestKey;
-	}
+	_lru_put(\%showNotesCache, $podUuid, { time => _now(), episodes => $epMap }, $SHOW_NOTES_CACHE_MAX);
 }
 
 sub _chapters_cache_get {
 	my ($key) = @_;
-	my $entry = $chaptersCache{$key} or return undef;
-	if ((time() - ($entry->{time} || 0)) >= $CHAPTERS_CACHE_TTL) {
+	my $entry = _lru_get(\%chaptersCache, $key) or return undef;
+	if ((_now() - ($entry->{time} || 0)) >= $CHAPTERS_CACHE_TTL) {
 		delete $chaptersCache{$key};
 		return undef;
 	}
-	$entry->{accessed} = ++$chaptersCacheSeq;
 	return $entry->{chapters};
 }
 
 sub _chapters_cache_put {
 	my ($key, $chapters) = @_;
-	my $now = time();
-	for my $k (keys %chaptersCache) {
-		delete $chaptersCache{$k} if ($now - ($chaptersCache{$k}{time} || 0)) >= $CHAPTERS_CACHE_TTL;
-	}
-	$chaptersCache{$key} = {
-		time     => $now,
-		accessed => ++$chaptersCacheSeq,
-		chapters => $chapters,
-	};
-	while (scalar(keys %chaptersCache) > $CHAPTERS_CACHE_MAX) {
-		my ($oldestKey) = sort { ($chaptersCache{$a}{accessed} || 0) <=> ($chaptersCache{$b}{accessed} || 0) } keys %chaptersCache;
-		delete $chaptersCache{$oldestKey} if defined $oldestKey;
-	}
+	_lru_put(\%chaptersCache, $key, { time => _now(), chapters => $chapters }, $CHAPTERS_CACHE_MAX);
 }
 
 sub _parse_chapters {
@@ -3046,7 +3323,7 @@ sub episode_details {
 		# (2) List caches (adopt state ONLY when state_known == 1).
 		for my $t ('in_progress', 'new_releases', 'starred', 'history', 'up_next') {
 			my $lc = $listCache{"$aid:$t"} or next;
-			for my $e (@{ $lc->{items} || [] }) {
+			for my $e (@{ $lc->{value} || [] }) {
 				next unless ref($e) eq 'HASH' && ($e->{uuid} || '') eq $epUuid;
 				$adopt->($e, $e->{state_known} ? 1 : 0);
 				last;
@@ -3054,7 +3331,7 @@ sub episode_details {
 		}
 		if (!defined $meta{podcast_title} || !length $meta{podcast_title} || $meta{podcast_title} eq $genericPod) {
 			if (my $subs = $listCache{"$aid:subs"}) {
-				for my $sp (@{ $subs->{items} || [] }) {
+				for my $sp (@{ $subs->{value} || [] }) {
 					if (ref($sp) eq 'HASH' && ($sp->{uuid} || '') eq $podUuid && defined $sp->{title} && length $sp->{title}) {
 						$meta{podcast_title} = $sp->{title};
 						last;
@@ -3228,22 +3505,51 @@ sub update_progress {
 	$posSec = int($posSec || 0);
 	$status = int($status || 2);
 
+	_bump_mutation_gen($aid);
+
 	# Oppdater hurtigminne lokalt
-	for my $t ('in_progress', 'up_next', 'new_releases', 'starred', 'history') {
+	for my $t ('in_progress', 'up_next', 'new_releases', 'starred') {
 		my $c = $listCache{"$aid:$t"} or next;
-		for my $ep (@{ $c->{items} || [] }) {
-			if ($ep->{uuid} eq $epUuid) {
-				$ep->{pos}    = $posSec;
-				$ep->{status} = $status;
+		my $items = $c->{value};
+		next unless ref($items) eq 'ARRAY';
+		if ($t eq 'in_progress' && $status == 3) {
+			$c->{value} = [ grep { ($_->{uuid} // '') ne $epUuid } @$items ];
+		} else {
+			for my $ep (@$items) {
+				if (($ep->{uuid} // '') eq $epUuid) {
+					$ep->{pos}    = $posSec;
+					$ep->{status} = $status;
+				}
 			}
 		}
 	}
 	delete $listCache{"$aid:history"};
 	delete $playlistEvalCache{$_} for grep { /^\Q$aid\E:/ } keys %playlistEvalCache;
 	if ($podUuid && length $podUuid) {
-		delete $podCache{"$aid:$podUuid"};
+		if (my $pc = $podCache{"$aid:$podUuid"}) {
+			if (ref($pc->{value}) eq 'HASH' && ref($pc->{value}{episodes}) eq 'ARRAY') {
+				for my $ep (@{ $pc->{value}{episodes} }) {
+					if (($ep->{uuid} // '') eq $epUuid) {
+						$ep->{pos}         = $posSec;
+						$ep->{status}      = $status;
+						$ep->{state_known} = 1;
+						last;
+					}
+				}
+			}
+		}
 	} else {
-		delete $podCache{$_} for grep { /^\Q$aid\E:/ } keys %podCache;
+		for my $k (grep { /^\Q$aid\E:/ } keys %podCache) {
+			my $pc = $podCache{$k} or next;
+			next unless ref($pc->{value}) eq 'HASH' && ref($pc->{value}{episodes}) eq 'ARRAY';
+			for my $ep (@{ $pc->{value}{episodes} }) {
+				if (($ep->{uuid} // '') eq $epUuid) {
+					$ep->{pos}         = $posSec;
+					$ep->{status}      = $status;
+					$ep->{state_known} = 1;
+				}
+			}
+		}
 	}
 
 	my $body = to_json({
@@ -3288,52 +3594,56 @@ sub subscription_status {
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
 	my $aid = $acc->{id} || $accId || 'default';
 
-	if (!$force && $subStatusCache{$aid} && (time() - ($subStatusCache{$aid}{time} || 0)) < $SUB_STATUS_TTL) {
-		return $ok->($subStatusCache{$aid}{data});
-	}
+	my $startFetch = sub {
+		my ($fOk, $fFail) = @_;
+		_auth_request(
+			$accId, 'GET',
+			'https://api.pocketcasts.com/subscription/status',
+			[], undef, 12,
+			sub {
+				my $d = _decode_json_response($_[0]->content);
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'subscription/status'))
+					unless ref($d) eq 'HASH' && exists $d->{paid};
 
-	_auth_request(
-		$accId, 'GET',
-		'https://api.pocketcasts.com/subscription/status',
-		[], undef, 12,
-		sub {
-			my $d = _decode_json_response($_[0]->content);
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'subscription/status'))
-				unless ref($d) eq 'HASH' && exists $d->{paid};
-
-			my $paid    = int($d->{paid} || 0);
-			my $tier    = 'free';
-			my $hasPlus = 0;
-			if ($paid != 0) {
-				my $rawTier = '';
-				if (ref($d->{subscriptions}) eq 'ARRAY' && @{ $d->{subscriptions} }) {
-					my $idx = (defined $d->{index} && $d->{index} =~ /^\d+$/) ? int($d->{index}) : 0;
-					my $sub = ($idx < @{ $d->{subscriptions} } && ref($d->{subscriptions}[$idx]) eq 'HASH')
-						? $d->{subscriptions}[$idx]
-						: (ref($d->{subscriptions}[0]) eq 'HASH' ? $d->{subscriptions}[0] : undef);
-					$rawTier = $sub->{tier} if $sub && defined $sub->{tier};
+				my $paid    = int($d->{paid} || 0);
+				my $tier    = 'free';
+				my $hasPlus = 0;
+				if ($paid != 0) {
+					my $rawTier = '';
+					if (ref($d->{subscriptions}) eq 'ARRAY' && @{ $d->{subscriptions} }) {
+						my $idx = (defined $d->{index} && $d->{index} =~ /^\d+$/) ? int($d->{index}) : 0;
+						my $sub = ($idx < @{ $d->{subscriptions} } && ref($d->{subscriptions}[$idx]) eq 'HASH')
+							? $d->{subscriptions}[$idx]
+							: (ref($d->{subscriptions}[0]) eq 'HASH' ? $d->{subscriptions}[0] : undef);
+						$rawTier = $sub->{tier} if $sub && defined $sub->{tier};
+					}
+					$rawTier = $d->{tier} if !length($rawTier) && defined $d->{tier};
+					my $lcTier = lc($rawTier // '');
+					if ($lcTier eq 'plus' || $lcTier eq 'patron') {
+						$tier    = $lcTier;
+						$hasPlus = 1;
+					} elsif (length $lcTier) {
+						$tier = $lcTier;
+					}
 				}
-				$rawTier = $d->{tier} if !length($rawTier) && defined $d->{tier};
-				my $lcTier = lc($rawTier // '');
-				if ($lcTier eq 'plus' || $lcTier eq 'patron') {
-					$tier    = $lcTier;
-					$hasPlus = 1;
-				} elsif (length $lcTier) {
-					$tier = $lcTier;
-				}
-			}
 
-			my $res = {
-				paid     => $paid ? 1 : 0,
-				has_plus => $hasPlus,
-				tier     => $tier,
-				platform => int($d->{platform} || 0),
-				expiry   => $d->{expiryDate} // $d->{expiry_date} // '',
-			};
-			$subStatusCache{$aid} = { time => time(), data => $res };
-			$ok->($res);
-		},
-		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+				my $res = {
+					paid     => $paid ? 1 : 0,
+					has_plus => $hasPlus,
+					tier     => $tier,
+					platform => int($d->{platform} || 0),
+					expiry   => $d->{expiryDate} // $d->{expiry_date} // '',
+				};
+				$fOk->($res);
+			},
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+		);
+	};
+
+	_swr_fetch(
+		\%subStatusCache, $aid, $SUB_STATUS_CACHE_MAX, $SUB_STATUS_TTL,
+		$aid, "sub_status:$aid", ($force ? 1 : 0),
+		$startFetch, $ok, $fail,
 	);
 }
 
@@ -3569,6 +3879,7 @@ sub _send_sync_records {
 			$req,
 			14,
 			sub {
+				_bump_mutation_gen($aid);
 				delete $listCache{"$aid:subs"};
 				_invalidate_library_caches($aid);
 				$ok->();
@@ -3609,21 +3920,25 @@ sub fetch_folders_and_podcasts {
 				unfiled_podcasts => [],
 			});
 		}
-		if (!$force && $folderCache{$aid} && (time() - ($folderCache{$aid}{time} || 0)) < $FOLDER_CACHE_TTL) {
-			return $ok->($folderCache{$aid}{data});
-		}
-		_fetch_fresh_podcast_list($accId, sub {
-			my ($parsed) = @_;
-			my $data = {
-				has_plus         => 1,
-				tier             => $sub->{tier} || 'plus',
-				folders          => $parsed->{folders},
-				podcasts         => $parsed->{podcasts},
-				unfiled_podcasts => $parsed->{unfiled_podcasts},
-			};
-			$folderCache{$aid} = { time => time(), data => $data };
-			$ok->($data);
-		}, $fail);
+		my $startFetch = sub {
+			my ($fOk, $fFail) = @_;
+			_fetch_fresh_podcast_list($accId, sub {
+				my ($parsed) = @_;
+				my $data = {
+					has_plus         => 1,
+					tier             => $sub->{tier} || 'plus',
+					folders          => $parsed->{folders},
+					podcasts         => $parsed->{podcasts},
+					unfiled_podcasts => $parsed->{unfiled_podcasts},
+				};
+				$fOk->($data);
+			}, $fFail);
+		};
+		_swr_fetch(
+			\%folderCache, $aid, $FOLDER_CACHE_MAX, $FOLDER_CACHE_TTL,
+			$aid, "folders:$aid", ($force ? 1 : 0),
+			$startFetch, $ok, $fail,
+		);
 	}, $fail);
 }
 
@@ -3961,7 +4276,7 @@ sub _evaluate_smart_playlist_rules {
 
 	my $av         = int($pl->{audio_video} || 0);
 	my $fh         = int($pl->{filter_hours} || 0);
-	my $cutoffSec  = $fh > 0 ? (time() - ($fh * 3600)) : 0;
+	my $cutoffSec  = $fh > 0 ? (_now() - ($fh * 3600)) : 0;
 	my $useDurRule = $pl->{filter_duration} ? 1 : 0;
 	my $minSec     = int($pl->{longer_than}  || 0) * 60;
 	my $maxSec     = int($pl->{shorter_than} || 0) * 60 + 59;
@@ -4048,25 +4363,29 @@ sub fetch_playlists {
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
 	my $aid = $acc->{id} || $accId || 'default';
 
-	if (!$force && $playlistCache{$aid} && (time() - ($playlistCache{$aid}{time} || 0)) < $PLAYLIST_CACHE_TTL) {
-		return $ok->($playlistCache{$aid}{items});
-	}
+	my $startFetch = sub {
+		my ($fOk, $fFail) = @_;
+		my $reqBody = _pb_field_bytes(1, '2') . _pb_field_bytes(2, 'Pocket Casts');
+		_auth_request(
+			$accId, 'POST',
+			'https://api.pocketcasts.com/user/playlist/list',
+			[ 'Content-Type' => 'application/octet-stream' ],
+			$reqBody,
+			14,
+			sub {
+				my $list = _decode_playlist_sync_response($_[0]->content);
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/playlist/list'))
+					unless defined $list;
+				$fOk->($list);
+			},
+			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+		);
+	};
 
-	my $reqBody = _pb_field_bytes(1, '2') . _pb_field_bytes(2, 'Pocket Casts');
-	_auth_request(
-		$accId, 'POST',
-		'https://api.pocketcasts.com/user/playlist/list',
-		[ 'Content-Type' => 'application/octet-stream' ],
-		$reqBody,
-		14,
-		sub {
-			my $list = _decode_playlist_sync_response($_[0]->content);
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/playlist/list'))
-				unless defined $list;
-			$playlistCache{$aid} = { time => time(), items => $list };
-			$ok->($list);
-		},
-		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+	_swr_fetch(
+		\%playlistCache, $aid, $PLAYLIST_CACHE_MAX, $PLAYLIST_CACHE_TTL,
+		$aid, "playlists:$aid", ($force ? 1 : 0),
+		$startFetch, $ok, $fail,
 	);
 }
 
@@ -4139,270 +4458,277 @@ sub playlist_episodes {
 		};
 
 		my $evalKey = "$aid:$pl->{uuid}";
-		if (!$force && $playlistEvalCache{$evalKey} && (time() - ($playlistEvalCache{$evalKey}{time} || 0)) < $PLAYLIST_EVAL_TTL) {
-			my $ce = $playlistEvalCache{$evalKey};
-			return $sliceAndEmit->($ce->{episodes}, $ce);
-		}
 
-		if ($pl->{manual}) {
-			my @rawEps = @{ $pl->{episodes} || [] };
-			if (!@rawEps) {
-				$playlistEvalCache{$evalKey} = { time => time(), episodes => [], limited => 0, scanned_podcasts => 0, total_podcasts => 0 };
-				return $sliceAndEmit->([], { limited => 0, scanned_podcasts => 0, total_podcasts => 0 });
-			}
-			my %entByUuid = map { $_->{uuid} => $_ } grep { ref($_) eq 'HASH' && _is_valid_uuid($_->{uuid}) } @rawEps;
-			my @pairs = grep { _is_valid_uuid($_->{uuid}) && _is_valid_uuid($_->{podcast_uuid}) } @rawEps;
+		my $startEval = sub {
+			my ($fOk, $fFail, $isBg) = @_;
 
-			my $buildManual = sub {
-				my ($map) = @_;
-				$map = ref($map) eq 'HASH' ? $map : {};
-				my %seen;
-				my @ordered;
-				my $resolveEntry = sub {
-					my ($eu) = @_;
-					my $he  = $map->{$eu};
-					my $ent = $entByUuid{$eu};
-					my $ep;
-					if (ref($he) eq 'HASH') {
-						$ep = { %$he };
-						if (ref($ent) eq 'HASH') {
-							$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
-							$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
-							$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
+			if ($pl->{manual}) {
+				my @rawEps = @{ $pl->{episodes} || [] };
+				if (!@rawEps) {
+					return $fOk->({ episodes => [], limited => 0, scanned_podcasts => 0, total_podcasts => 0 });
+				}
+				my %entByUuid = map { $_->{uuid} => $_ } grep { ref($_) eq 'HASH' && _is_valid_uuid($_->{uuid}) } @rawEps;
+				my @pairs = grep { _is_valid_uuid($_->{uuid}) && _is_valid_uuid($_->{podcast_uuid}) } @rawEps;
+
+				my $buildManual = sub {
+					my ($map) = @_;
+					$map = ref($map) eq 'HASH' ? $map : {};
+					my %seen;
+					my @ordered;
+					my $resolveEntry = sub {
+						my ($eu) = @_;
+						my $he  = $map->{$eu};
+						my $ent = $entByUuid{$eu};
+						my $ep;
+						if (ref($he) eq 'HASH') {
+							$ep = { %$he };
+							if (ref($ent) eq 'HASH') {
+								$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
+								$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
+								$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
+							}
+						} elsif (ref($ent) eq 'HASH' && ((defined $ent->{title} && length $ent->{title}) || _is_valid_audio_url($ent->{url}))) {
+							$ep = _parse_episode({
+								uuid         => $eu,
+								podcast_uuid => $ent->{podcast_uuid},
+								title        => $ent->{title},
+								published    => $ent->{published},
+								url          => $ent->{url},
+							});
 						}
-					} elsif (ref($ent) eq 'HASH' && ((defined $ent->{title} && length $ent->{title}) || _is_valid_audio_url($ent->{url}))) {
-						$ep = _parse_episode({
-							uuid         => $eu,
-							podcast_uuid => $ent->{podcast_uuid},
-							title        => $ent->{title},
-							published    => $ent->{published},
-							url          => $ent->{url},
-						});
+						return $ep;
+					};
+
+					for my $eu (@{ $pl->{episode_order} || [] }) {
+						next if $seen{$eu}++;
+						my $ep = $resolveEntry->($eu) or next;
+						next if !$pl->{show_archived} && $ep->{archived};
+						push @ordered, $ep;
 					}
-					return $ep;
+					for my $ent (@rawEps) {
+						my $eu = $ent->{uuid};
+						next if $seen{$eu}++;
+						my $ep = $resolveEntry->($eu) or next;
+						next if !$pl->{show_archived} && $ep->{archived};
+						push @ordered, $ep;
+					}
+					my $list = $pl->{sort_type} == 4 ? \@ordered : _sort_playlist_episodes(\@ordered, $pl->{sort_type});
+					$fOk->({ episodes => $list, limited => 0, scanned_podcasts => 0, total_podcasts => 0 });
 				};
 
-				for my $eu (@{ $pl->{episode_order} || [] }) {
-					next if $seen{$eu}++;
-					my $ep = $resolveEntry->($eu) or next;
-					next if !$pl->{show_archived} && $ep->{archived};
-					push @ordered, $ep;
-				}
-				for my $ent (@rawEps) {
-					my $eu = $ent->{uuid};
-					next if $seen{$eu}++;
-					my $ep = $resolveEntry->($eu) or next;
-					next if !$pl->{show_archived} && $ep->{archived};
-					push @ordered, $ep;
-				}
-				my $list = $pl->{sort_type} == 4 ? \@ordered : _sort_playlist_episodes(\@ordered, $pl->{sort_type});
-				my $meta = { limited => 0, scanned_podcasts => 0, total_podcasts => 0 };
-				$playlistEvalCache{$evalKey} = { time => time(), episodes => $list, %$meta };
-				$sliceAndEmit->($list, $meta);
-			};
-
-			return $buildManual->({}) unless @pairs;
-			return _fetch_episodes_by_uuids($accId, \@pairs, $buildManual, $fail);
-		}
-
-		my %candByUuid;
-		my $addCandidates = sub {
-			my ($list) = @_;
-			for my $ep (@{ $list || [] }) {
-				next unless ref($ep) eq 'HASH' && $ep->{uuid};
-				my $cur = $candByUuid{ $ep->{uuid} };
-				if (!$cur || (!$cur->{state_known} && $ep->{state_known})) {
-					$candByUuid{ $ep->{uuid} } = $ep;
-				}
+				return $buildManual->({}) unless @pairs;
+				return _fetch_episodes_by_uuids($accId, \@pairs, $buildManual, $fFail);
 			}
-		};
 
-		# Smart filter with starred rule: starred tab already contains all starred episodes.
-		if ($pl->{starred}) {
-			my $subsSet = {};
-			my @tabs = ('starred', 'new_releases', 'in_progress');
-			push @tabs, 'history' if $pl->{finished};
-			my $failed;
-			my $remaining = 1 + scalar(@tabs);
-			my $doneStep = sub {
-				$remaining--;
-				return if $remaining > 0;
-				my @cands = values %candByUuid;
-				return $fail->($failed) if defined $failed && !@cands;
-				my $matched = _evaluate_smart_playlist_rules($pl, \@cands, $subsSet);
-				my $meta    = { limited => 0, scanned_podcasts => 0, total_podcasts => 0 };
-				$playlistEvalCache{$evalKey} = { time => time(), episodes => $matched, %$meta } unless defined $failed;
-				$sliceAndEmit->($matched, $meta);
+			my %candByUuid;
+			my $addCandidates = sub {
+				my ($list) = @_;
+				for my $ep (@{ $list || [] }) {
+					next unless ref($ep) eq 'HASH' && $ep->{uuid};
+					my $cur = $candByUuid{ $ep->{uuid} };
+					if (!$cur || (!$cur->{state_known} && $ep->{state_known})) {
+						$candByUuid{ $ep->{uuid} } = $ep;
+					}
+				}
 			};
 
-			_get_subs_set($accId, sub {
-				$subsSet = $_[0] || {};
-				$doneStep->();
+			# Smart filter with starred rule: starred tab already contains all starred episodes.
+			if ($pl->{starred}) {
+				my $subsSet = {};
+				my @tabs = ('starred', 'new_releases', 'in_progress');
+				push @tabs, 'history' if $pl->{finished};
+				my $failed;
+				my $remaining = 1 + scalar(@tabs);
+				my $doneStep = sub {
+					$remaining--;
+					return if $remaining > 0;
+					my @cands = values %candByUuid;
+					return $fFail->($failed) if defined $failed && ($isBg || !@cands);
+					my $matched = _evaluate_smart_playlist_rules($pl, \@cands, $subsSet);
+					my $val     = { episodes => $matched, limited => 0, scanned_podcasts => 0, total_podcasts => 0 };
+					$fOk->($val, defined($failed) ? 1 : 0);
+				};
+
+				_get_subs_set($accId, sub {
+					$subsSet = $_[0] || {};
+					$doneStep->();
+				});
+				for my $t (@tabs) {
+					fetch_tab($accId, $t, 0, sub {
+						$addCandidates->($_[0]);
+						$doneStep->();
+					}, sub {
+						$failed = $_[0] // '';
+						$doneStep->();
+					});
+				}
+				return;
+			}
+
+			# Smart filter (!$pl->{manual} && !$pl->{starred}):
+			# 1. Fetch subs, new_releases, in_progress, and (if finished) history.
+			# 2. Harvest warm podcast caches immediately (0 network calls).
+			# 3. Fetch cold podcasts in non-blocking batches of 4, capped at $MAX_FILTER_COLD_FETCHES and 7s wall-clock budget.
+			my @subsOrder;
+			my %subsSet;
+			my @tabs = ('new_releases', 'in_progress');
+			push @tabs, 'history' if $pl->{finished};
+
+			my $failed;
+			my $subsFailed;
+			my $phase1Remaining = 1 + scalar(@tabs);
+			my $onPhase1Done = sub {
+				$phase1Remaining--;
+				return if $phase1Remaining > 0;
+				# Without the subscriptions the list would look complete while most podcasts are missing.
+				return $fFail->($subsFailed) if defined $subsFailed;
+
+				my %allowPods = map { lc($_) => 1 } grep { _is_valid_uuid($_) } @{ $pl->{podcast_uuids} || [] };
+				my @targetPods;
+				if ($pl->{all_podcasts} || !%allowPods) {
+					@targetPods = @subsOrder;
+				} else {
+					my %seenPod;
+					for my $pu (@{ $pl->{podcast_uuids} || [] }) {
+						next unless _is_valid_uuid($pu) && !$seenPod{ lc($pu) }++;
+						push @targetPods, $pu;
+					}
+				}
+
+				my $totalTargetPods = scalar(@targetPods);
+				my $warmCount       = 0;
+				# Unknown account state looks like "unplayed": never match rules against such episodes.
+				my $stateKnown = sub {
+					my ($eps) = @_;
+					return !grep { !$_->{state_known} } @{ $eps || [] };
+				};
+				my @coldPods;
+				for my $pu (@targetPods) {
+					my $cached = _pod_cache_get("$aid:$pu");
+					if ($cached && $stateKnown->($cached->{episodes})) {
+						$addCandidates->($cached->{episodes});
+						$warmCount++;
+					} else {
+						push @coldPods, $pu;
+					}
+				}
+
+				my $fetchedOkCount    = 0;
+				my $anyPodFetchFailed = 0;
+
+				my $finished = 0;
+				my $runBatch;
+				my $hangTimer;
+				my $finishSmart = sub {
+					return if $finished++;
+					Slim::Utils::Timers::killSpecific($hangTimer) if $hangTimer && Slim::Utils::Timers->can('killSpecific');
+					undef $hangTimer;
+					undef $runBatch;    # break the closure cycle, or every scan leaks its episodes
+					my @cands = values %candByUuid;
+					if ($isBg && (defined($failed) || $anyPodFetchFailed)) {
+						return $fFail->($failed || 'partial podcast scan failed');
+					}
+					return $fFail->($failed) if defined $failed && !@cands;
+					my $scannedPods = $warmCount + $fetchedOkCount;
+					my $limited     = ($scannedPods < $totalTargetPods || $anyPodFetchFailed || defined $failed) ? 1 : 0;
+					my $matched     = _evaluate_smart_playlist_rules($pl, \@cands, \%subsSet);
+					my $val         = {
+						episodes         => $matched,
+						limited          => $limited,
+						scanned_podcasts => $scannedPods,
+						total_podcasts   => $totalTargetPods,
+					};
+					my $noCache = (defined($failed) || $anyPodFetchFailed) ? 1 : 0;
+					$fOk->($val, $noCache);
+				};
+
+				return $finishSmart->() unless @coldPods;
+
+				my @toFetch = scalar(@coldPods) > $MAX_FILTER_COLD_FETCHES
+					? @coldPods[0 .. $MAX_FILTER_COLD_FETCHES - 1]
+					: @coldPods;
+				my $deadline  = Time::HiRes::time() + 7.0;
+				my $batchSize = 4;
+				my $nextIdx   = 0;
+
+				# A batch that hangs must not keep the client waiting past its own time limit.
+				$hangTimer = Slim::Utils::Timers::setTimer(undef, $deadline + 3, sub {
+					return if $finished;
+					undef $hangTimer;
+					$anyPodFetchFailed = 1;
+					$finishSmart->();
+				});
+
+				$runBatch = sub {
+					if ($nextIdx >= scalar(@toFetch) || Time::HiRes::time() >= $deadline) {
+						return $finishSmart->();
+					}
+					my $endIdx = $nextIdx + $batchSize - 1;
+					$endIdx = $#toFetch if $endIdx > $#toFetch;
+					my @batch = @toFetch[$nextIdx .. $endIdx];
+					$nextIdx = $endIdx + 1;
+
+					my $batchRem = scalar(@batch);
+					my $onPodDone = sub {
+						$batchRem--;
+						return if $batchRem > 0 || $finished;
+						$runBatch->();
+					};
+
+					for my $pu (@batch) {
+						podcast_episodes($accId, $pu, sub {
+							my ($res) = @_;
+							return if $finished;
+							if (ref($res) eq 'HASH' && $stateKnown->($res->{episodes})) {
+								$addCandidates->($res->{episodes});
+								$fetchedOkCount++;
+							} else {
+								$anyPodFetchFailed = 1;
+							}
+							$onPodDone->();
+						}, sub {
+							$anyPodFetchFailed = 1;
+							$onPodDone->();
+						}, { force => 1, offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
+					}
+				};
+
+				$runBatch->();
+			};
+
+			fetch_tab($accId, 'subs', 0, sub {
+				my ($items) = @_;
+				my %seenSub;
+				for my $p (@{ $items || [] }) {
+					next unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
+					next if $seenSub{ $p->{uuid} }++;
+					push @subsOrder, $p->{uuid};
+					$subsSet{ $p->{uuid} } = 1;
+				}
+				$onPhase1Done->();
+			}, sub {
+				$subsFailed = $_[0] // '';
+				$onPhase1Done->();
 			});
+
 			for my $t (@tabs) {
 				fetch_tab($accId, $t, 0, sub {
 					$addCandidates->($_[0]);
-					$doneStep->();
+					$onPhase1Done->();
 				}, sub {
 					$failed = $_[0] // '';
-					$doneStep->();
+					$onPhase1Done->();
 				});
 			}
-			return;
-		}
-
-		# Smart filter (!$pl->{manual} && !$pl->{starred}):
-		# 1. Fetch subs, new_releases, in_progress, and (if finished) history.
-		# 2. Harvest warm podcast caches immediately (0 network calls).
-		# 3. Fetch cold podcasts in non-blocking batches of 4, capped at $MAX_FILTER_COLD_FETCHES and 7s wall-clock budget.
-		my @subsOrder;
-		my %subsSet;
-		my @tabs = ('new_releases', 'in_progress');
-		push @tabs, 'history' if $pl->{finished};
-
-		my $failed;
-		my $subsFailed;
-		my $phase1Remaining = 1 + scalar(@tabs);
-		my $onPhase1Done = sub {
-			$phase1Remaining--;
-			return if $phase1Remaining > 0;
-			# Without the subscriptions the list would look complete while most podcasts are missing.
-			return $fail->($subsFailed) if defined $subsFailed;
-
-			my %allowPods = map { lc($_) => 1 } grep { _is_valid_uuid($_) } @{ $pl->{podcast_uuids} || [] };
-			my @targetPods;
-			if ($pl->{all_podcasts} || !%allowPods) {
-				@targetPods = @subsOrder;
-			} else {
-				my %seenPod;
-				for my $pu (@{ $pl->{podcast_uuids} || [] }) {
-					next unless _is_valid_uuid($pu) && !$seenPod{ lc($pu) }++;
-					push @targetPods, $pu;
-				}
-			}
-
-			my $totalTargetPods = scalar(@targetPods);
-			my $warmCount       = 0;
-			# Unknown account state looks like "unplayed": never match rules against such episodes.
-			my $stateKnown = sub {
-				my ($eps) = @_;
-				return !grep { !$_->{state_known} } @{ $eps || [] };
-			};
-			my @coldPods;
-			for my $pu (@targetPods) {
-				my $cached = _pod_cache_get("$aid:$pu");
-				if ($cached && $stateKnown->($cached->{episodes})) {
-					$addCandidates->($cached->{episodes});
-					$warmCount++;
-				} else {
-					push @coldPods, $pu;
-				}
-			}
-
-			my $fetchedOkCount    = 0;
-			my $anyPodFetchFailed = 0;
-
-			my $finished = 0;
-			my $runBatch;
-			my $hangTimer;
-			my $finishSmart = sub {
-				return if $finished++;
-				Slim::Utils::Timers::killSpecific($hangTimer) if $hangTimer;
-				undef $hangTimer;
-				undef $runBatch;    # break the closure cycle, or every scan leaks its episodes
-				my @cands = values %candByUuid;
-				return $fail->($failed) if defined $failed && !@cands;
-				my $scannedPods = $warmCount + $fetchedOkCount;
-				my $limited     = ($scannedPods < $totalTargetPods || $anyPodFetchFailed || defined $failed) ? 1 : 0;
-				my $matched     = _evaluate_smart_playlist_rules($pl, \@cands, \%subsSet);
-				my $meta        = {
-					limited          => $limited,
-					scanned_podcasts => $scannedPods,
-					total_podcasts   => $totalTargetPods,
-				};
-				$playlistEvalCache{$evalKey} = { time => time(), episodes => $matched, %$meta }
-					unless defined($failed) || $anyPodFetchFailed;
-				$sliceAndEmit->($matched, $meta);
-			};
-
-			return $finishSmart->() unless @coldPods;
-
-			my @toFetch = scalar(@coldPods) > $MAX_FILTER_COLD_FETCHES
-				? @coldPods[0 .. $MAX_FILTER_COLD_FETCHES - 1]
-				: @coldPods;
-			my $deadline  = Time::HiRes::time() + 7.0;
-			my $batchSize = 4;
-			my $nextIdx   = 0;
-
-			# A batch that hangs must not keep the client waiting past its own time limit.
-			$hangTimer = Slim::Utils::Timers::setTimer(undef, $deadline + 3, sub {
-				return if $finished;
-				undef $hangTimer;
-				$anyPodFetchFailed = 1;
-				$finishSmart->();
-			});
-
-			$runBatch = sub {
-				if ($nextIdx >= scalar(@toFetch) || Time::HiRes::time() >= $deadline) {
-					return $finishSmart->();
-				}
-				my $endIdx = $nextIdx + $batchSize - 1;
-				$endIdx = $#toFetch if $endIdx > $#toFetch;
-				my @batch = @toFetch[$nextIdx .. $endIdx];
-				$nextIdx = $endIdx + 1;
-
-				my $batchRem = scalar(@batch);
-				my $onPodDone = sub {
-					$batchRem--;
-					return if $batchRem > 0 || $finished;
-					$runBatch->();
-				};
-
-				for my $pu (@batch) {
-					podcast_episodes($accId, $pu, sub {
-						my ($res) = @_;
-						return if $finished;
-						if (ref($res) eq 'HASH' && $stateKnown->($res->{episodes})) {
-							$addCandidates->($res->{episodes});
-							$fetchedOkCount++;
-						} else {
-							$anyPodFetchFailed = 1;
-						}
-						$onPodDone->();
-					}, sub {
-						$anyPodFetchFailed = 1;
-						$onPodDone->();
-					}, { force => 1, offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
-				}
-			};
-
-			$runBatch->();
 		};
 
-		fetch_tab($accId, 'subs', 0, sub {
-			my ($items) = @_;
-			my %seenSub;
-			for my $p (@{ $items || [] }) {
-				next unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
-				next if $seenSub{ $p->{uuid} }++;
-				push @subsOrder, $p->{uuid};
-				$subsSet{ $p->{uuid} } = 1;
-			}
-			$onPhase1Done->();
-		}, sub {
-			$subsFailed = $_[0] // '';
-			$onPhase1Done->();
-		});
-
-		for my $t (@tabs) {
-			fetch_tab($accId, $t, 0, sub {
-				$addCandidates->($_[0]);
-				$onPhase1Done->();
-			}, sub {
-				$failed = $_[0] // '';
-				$onPhase1Done->();
-			});
-		}
+		_swr_fetch(
+			\%playlistEvalCache, $evalKey, $PLAYLIST_EVAL_CACHE_MAX, $PLAYLIST_EVAL_TTL,
+			$aid, "pl_eval:$evalKey", $force,
+			$startEval,
+			sub { my ($ce) = @_; $sliceAndEmit->($ce->{episodes}, $ce); },
+			$fail,
+		);
 	}, $fail);
 }
 

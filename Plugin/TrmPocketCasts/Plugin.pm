@@ -46,8 +46,13 @@ sub _tr {
 	return @args ? sprintf($s, @args) : $s;
 }
 
-my %sessions;   # client_id (MAC) => aktiv økt for denne tjenesten
-my %urlMeta;    # strøm-URL => metadata for Lyrions «spilles nå»
+my $URL_META_MAX      = 200;
+my $HOST_IP_CACHE_MAX = 32;
+my $pluginCacheSeq    = 0;
+
+my %sessions;    # client_id (MAC) => aktiv økt for denne tjenesten
+my %urlMeta;     # strøm-URL => metadata for Lyrions «spilles nå»
+my %urlMetaSeq;  # strøm-URL => accessed seq
 my %playSeq;    # client_id => løpenummer mot dobbeltklikk
 my %begun;      # client_id => siste løpenummer som er meldt med «trm playbegin»
 my %stopped;    # client_id => løpenumre til og med dette er avbrutt av stopp, pause eller av
@@ -63,14 +68,21 @@ my $META_RE = eval { no warnings 'regexp'; use re 'eval'; qr{(?#TrmPocketCasts)\
 sub _metaProvider {
 	my ($client, $url) = @_;
 	return undef unless $url && $urlMeta{$url};
+	$urlMetaSeq{$url} = ++$pluginCacheSeq;
 	return { %{ $urlMeta{$url} } };
 }
 
 sub _rememberUrlMeta {
 	my ($url, $meta) = @_;
 	return unless $url;
-	%urlMeta = () if scalar(keys %urlMeta) > 300;
-	$urlMeta{$url} = $meta;
+	$urlMeta{$url}    = $meta;
+	$urlMetaSeq{$url} = ++$pluginCacheSeq;
+	while (scalar(keys %urlMeta) > $URL_META_MAX) {
+		my ($oldest) = sort { ($urlMetaSeq{$a} || 0) <=> ($urlMetaSeq{$b} || 0) } keys %urlMeta;
+		last unless defined $oldest;
+		delete $urlMeta{$oldest};
+		delete $urlMetaSeq{$oldest};
+	}
 }
 
 sub _fail {
@@ -164,7 +176,7 @@ sub _sessionMatchesCurrentTrack {
 	if ((time() - ($sess->{started_at} || 0)) <= 12 && $cur_url =~ m{^https?://}
 		&& (($lastBegin{ $client->id } || $ME) eq $ME)) {
 		$sess->{redirect_url} = $cur_url;
-		$urlMeta{$cur_url} = $urlMeta{ $sess->{url} } if $urlMeta{ $sess->{url} };
+		_rememberUrlMeta($cur_url, $urlMeta{ $sess->{url} }) if $urlMeta{ $sess->{url} };
 		return 1;
 	}
 	return 0;
@@ -613,6 +625,7 @@ sub _resolveHostIpv4 {
 	return $host if _isPrivateLanIpv4($host);
 	my $now = time();
 	if (exists $hostIpCache{$host} && ($now - ($hostIpCache{$host}{ts} // 0)) < 60) {
+		$hostIpCache{$host}{accessed} = ++$pluginCacheSeq;
 		return $hostIpCache{$host}{ip};
 	}
 	my $packed = eval { (gethostbyname($host))[4] };
@@ -621,8 +634,12 @@ sub _resolveHostIpv4 {
 		my $cand = join('.', unpack('C4', $packed));
 		$ip = $cand if _isPrivateLanIpv4($cand);
 	}
-	%hostIpCache = () if scalar(keys %hostIpCache) > 32;
-	$hostIpCache{$host} = { ip => $ip, ts => $now };
+	$hostIpCache{$host} = { ip => $ip, ts => $now, accessed => ++$pluginCacheSeq };
+	while (scalar(keys %hostIpCache) > $HOST_IP_CACHE_MAX) {
+		my ($oldest) = sort { ($hostIpCache{$a}{accessed} || 0) <=> ($hostIpCache{$b}{accessed} || 0) } keys %hostIpCache;
+		last unless defined $oldest;
+		delete $hostIpCache{$oldest};
+	}
 	return $ip;
 }
 
@@ -734,6 +751,7 @@ sub adminImportTokCmd {
 	my $tok  = $request->getParam('token') || '';
 	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_TOKEN')) unless $tok;
 	Plugins::TrmPocketCasts::Api::save_account($id, { label => $request->getParam('label') || $id, token => $tok, uuid => $request->getParam('uuid') || '' });
+	Plugins::TrmPocketCasts::Api::clear_account_cache($id);
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
 }
@@ -777,6 +795,9 @@ sub adminDelAccountCmd {
 	my $all = { %{ $prefs->get('accounts_pocketcasts') || {} } };
 	delete $all->{$id};
 	$prefs->set('accounts_pocketcasts', $all);
+	for my $cid (keys %sessions) {
+		delete $sessions{$cid} if ref($sessions{$cid}) eq 'HASH' && ($sessions{$cid}{acc} // '') eq $id;
+	}
 	Plugins::TrmPocketCasts::Api::clear_account_cache($id);
 	eval { Plugins::TrmPocketCasts::App::clear_account_cache($id) };
 	$request->addResult('ok', 1);

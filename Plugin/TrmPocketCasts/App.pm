@@ -26,13 +26,28 @@ my $log = logger('plugin.trmpocketcasts');
 my $P   = 'Plugins::TrmPocketCasts::Plugin';
 my $SCHEME = 'trmpc';
 
-my %itemMeta;   # trmpc://-adresse => { title, artist, cover }
-my %epCache;    # "$acc:$ep_uuid" => episode fra siste liste (lydfil og posisjon)
+my $ITEM_META_MAX = 500;
+my $EP_CACHE_MAX  = 500;
+my $appCacheSeq   = 0;
+
+my %itemMeta;     # trmpc://-adresse => { title, artist, cover }
+my %itemMetaSeq;  # trmpc://-adresse => accessed seq
+my %epCache;      # "$acc:$ep_uuid" => episode fra siste liste (lydfil og posisjon)
+my %epCacheSeq;   # "$acc:$ep_uuid" => accessed seq
 
 sub clear_account_cache {
 	my ($acc) = @_;
 	return unless defined $acc && length $acc;
-	delete $epCache{$_} for grep { /^\Q$acc\E:/ } keys %epCache;
+	for my $k (grep { /^\Q$acc\E:/ } keys %epCache) {
+		delete $epCache{$k};
+		delete $epCacheSeq{$k};
+	}
+	my $esc    = uri_escape_utf8($acc);
+	my $prefix = "$SCHEME://$esc/";
+	for my $k (grep { index($_, $prefix) == 0 } keys %itemMeta) {
+		delete $itemMeta{$k};
+		delete $itemMetaSeq{$k};
+	}
 }
 
 sub getDisplayName { 'PLUGIN_TRMPOCKETCASTS_APP' }
@@ -112,12 +127,37 @@ sub parseUrl {
 	return map { uri_unescape($_) } split m{/}, $rest;
 }
 
-sub metaFor { return $itemMeta{ $_[0] || '' } }
+sub metaFor {
+	my ($url) = @_;
+	return undef unless defined $url && exists $itemMeta{$url};
+	$itemMetaSeq{$url} = ++$appCacheSeq;
+	return $itemMeta{$url};
+}
 
 sub _remember {
 	my ($url, $meta) = @_;
-	%itemMeta = () if scalar(keys %itemMeta) > 2000;
-	$itemMeta{$url} = $meta;
+	return unless defined $url && length $url;
+	$itemMeta{$url}    = $meta;
+	$itemMetaSeq{$url} = ++$appCacheSeq;
+	while (scalar(keys %itemMeta) > $ITEM_META_MAX) {
+		my ($oldest) = sort { ($itemMetaSeq{$a} || 0) <=> ($itemMetaSeq{$b} || 0) } keys %itemMeta;
+		last unless defined $oldest;
+		delete $itemMeta{$oldest};
+		delete $itemMetaSeq{$oldest};
+	}
+}
+
+sub _ep_cache_put {
+	my ($key, $ep) = @_;
+	return unless defined $key && length $key;
+	$epCache{$key}    = $ep;
+	$epCacheSeq{$key} = ++$appCacheSeq;
+	while (scalar(keys %epCache) > $EP_CACHE_MAX) {
+		my ($oldest) = sort { ($epCacheSeq{$a} || 0) <=> ($epCacheSeq{$b} || 0) } keys %epCache;
+		last unless defined $oldest;
+		delete $epCache{$oldest};
+		delete $epCacheSeq{$oldest};
+	}
 }
 
 sub _fmtTime {
@@ -139,8 +179,7 @@ sub _fmtClock {
 
 sub _epItem {
 	my ($client, $acc, $ep, $withPod) = @_;
-	%epCache = () if scalar(keys %epCache) > 3000;
-	$epCache{ "$acc:$ep->{uuid}" } = $ep;
+	_ep_cache_put("$acc:$ep->{uuid}", $ep) if defined $ep->{uuid} && length $ep->{uuid};
 	my $url = _url($acc, 'ep', $ep->{podcast_uuid}, $ep->{uuid});
 	_remember($url, { title => $ep->{title}, artist => $ep->{podcast_title}, cover => $ep->{image} });
 	my @l2;
@@ -321,8 +360,7 @@ sub _epChaptersFeed {
 	my ($acc, $ep, $chapters) = @_;
 	return sub {
 		my ($client, $cb) = @_;
-		%epCache = () if scalar(keys %epCache) > 3000;
-		$epCache{ "$acc:$ep->{uuid}" } = $ep if $ep->{uuid};
+		_ep_cache_put("$acc:$ep->{uuid}", $ep) if $ep->{uuid};
 		my @items;
 		my $ci = 0;
 		for my $ch (@{ $chapters || [] }) {
