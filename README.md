@@ -1,6 +1,6 @@
 # RallarMekk
 
-> **Beta (v0.9.0-beta.5).** This is an early public test version. Expect rough edges, and take a backup before you install.
+> **Beta (v0.9.0-beta.6).** This is an early public test version. Expect rough edges, and take a backup before you install.
 
 RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of ten server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, a Chromecast bridge, and a secure connection home when you travel.
 
@@ -47,7 +47,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
 | Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta.** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
 
-**Language:** menus and settings are mostly in Norwegian.
+**Language:** menus and settings are in English and Norwegian. The server pages follow the language set in Lyrion, and the applets follow the language set on the Touch or Duet.
 
 ### Kort på norsk
 
