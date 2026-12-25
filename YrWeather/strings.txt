@@ -87,19 +87,19 @@ YRWEATHER_WDAY_7
 	NO	lørdag
 
 YRWEATHER_MONTH_1
-	EN	January
+	EN	Jan
 	NO	januar
 
 YRWEATHER_MONTH_2
-	EN	February
+	EN	Feb
 	NO	februar
 
 YRWEATHER_MONTH_3
-	EN	March
+	EN	Mar
 	NO	mars
 
 YRWEATHER_MONTH_4
-	EN	April
+	EN	Apr
 	NO	april
 
 YRWEATHER_MONTH_5
@@ -107,31 +107,31 @@ YRWEATHER_MONTH_5
 	NO	mai
 
 YRWEATHER_MONTH_6
-	EN	June
+	EN	Jun
 	NO	juni
 
 YRWEATHER_MONTH_7
-	EN	July
+	EN	Jul
 	NO	juli
 
 YRWEATHER_MONTH_8
-	EN	August
+	EN	Aug
 	NO	august
 
 YRWEATHER_MONTH_9
-	EN	September
+	EN	Sep
 	NO	september
 
 YRWEATHER_MONTH_10
-	EN	October
+	EN	Oct
 	NO	oktober
 
 YRWEATHER_MONTH_11
-	EN	November
+	EN	Nov
 	NO	november
 
 YRWEATHER_MONTH_12
-	EN	December
+	EN	Dec
 	NO	desember
 
 YRWEATHER_COND_CLEARSKY

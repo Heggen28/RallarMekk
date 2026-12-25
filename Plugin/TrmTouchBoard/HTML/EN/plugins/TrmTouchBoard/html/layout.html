@@ -193,9 +193,8 @@
 <div class="melding" id="melding" role="status"></div>
 
 <script>
-// ============================================================ i18n (Lyrion getstring + offline fallback)
-const I18N_PREFIX = 'PLUGIN_TRMTOUCHBOARD_LAYOUT_';
-const I18N_FALLBACK = {
+// ============================================================ i18n
+const I18N = {
   no: {
     PAGE_TITLE: 'RallarMekk – Layout for Touch-brett',
     HEADER_TITLE: 'Touch-brett',
@@ -396,7 +395,7 @@ const I18N_FALLBACK = {
     APP_NRK_SUB: 'The full NRK app',
     APP_STORYTEL_SUB: 'Bookshelf',
     APP_POCKET_SUB: 'Your podcasts',
-    APP_DRAMA_NAME: 'NRK Radio Drama',
+    APP_DRAMA_NAME: 'NRK Drama',
     APP_DRAMA_SUB: 'Radio drama and archive',
     APP_ROON_SUB: 'Switch to Roon',
     APP_SLEEP_NAME: 'Sleep Timer',
@@ -440,7 +439,7 @@ const I18N_FALLBACK = {
     BTN_REMOVE: 'Remove',
     GRP_APPS: 'Apps on Touch',
     GRP_RESUME: 'Continue where you left off',
-    TILE_RESUME_ST: 'Resume audiobook',
+    TILE_RESUME_ST: 'Resume book',
     TILE_RESUME_PC: 'Resume podcast',
     GRP_NRK_SEARCH: 'Found in NRK',
     SUB_SERIES: 'Series',
@@ -523,43 +522,33 @@ const I18N_FALLBACK = {
     NP_ON_STATION: ' on %s'
   }
 };
-const I18N_LANG = (() => {
+const I18N_FROM_URL = (() => {
   const q = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
-  if (q === 'en' || q === 'no' || q === 'nb' || q === 'nn') return q === 'en' ? 'en' : 'no';
-  return /^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en';
+  return q === 'en' ? 'en' : /^(no|nb|nn)$/.test(q) ? 'no' : '';
 })();
-let I18N = Object.assign({}, I18N_FALLBACK[I18N_LANG]);
+let I18N_LANG = I18N_FROM_URL || (/^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en');
 function tr(k, ...args) {
-  let s = I18N[k] ?? I18N_FALLBACK[I18N_LANG][k] ?? I18N_FALLBACK.en[k] ?? k;
+  let s = I18N[I18N_LANG][k] ?? I18N.en[k] ?? k;
   let i = 0;
   return args.length ? String(s).replace(/%s/g, () => (i < args.length ? String(args[i++]) : '%s')) : String(s);
 }
 function applyStaticI18n() {
-  document.documentElement.lang = (I18N.PAGE_TITLE === I18N_FALLBACK.no.PAGE_TITLE) ? 'no' : 'en';
+  document.documentElement.lang = I18N_LANG;
   document.title = tr('PAGE_TITLE');
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = tr(el.dataset.i18nTitle); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.i18nPlaceholder); });
   document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.i18nAria)); });
 }
+// Follows the language Lyrion is set to, like the settings pages do. The getstring query is
+// not used: it follows the browser's Accept-Language instead, does not know "nb", and strips
+// the %s placeholders from the texts.
 async function loadI18n() {
-  if (!DEMO) {
-    const keys = Object.keys(I18N_FALLBACK.en).map(k => I18N_PREFIX + k);
-    for (let i = 0; i < keys.length; i += 60) {
-      const chunk = keys.slice(i, i + 60);
-      try {
-        const res = await rpc('', ['getstring', chunk.join(',')]);
-        if (chunk.length === 1 && typeof res._string === 'string' && res._string.length && res._string !== chunk[0]) {
-          I18N[chunk[0].slice(I18N_PREFIX.length)] = res._string;
-        } else {
-          for (const fk of chunk) {
-            if (typeof res[fk] === 'string' && res[fk].length && res[fk] !== fk) {
-              I18N[fk.slice(I18N_PREFIX.length)] = res[fk];
-            }
-          }
-        }
-      } catch (e) { break; }
-    }
+  if (!DEMO && !I18N_FROM_URL) {
+    try {
+      const lang = (await rpc('', ['pref', 'language', '?']))._p2;
+      if (lang) I18N_LANG = /^(no|nb|nn)$/i.test(lang) ? 'no' : 'en';
+    } catch (e) { /* keep the browser language */ }
   }
   applyStaticI18n();
 }
@@ -909,7 +898,7 @@ function tegnKopi() {
   if (KOPI.steg === 'bekreft') {
     const liste = maal.filter(p => KOPI.valgt.has(p.mac));
     const unsavedNote = KOPI.kilde === MAC && JSON.stringify(BRETT) !== LAGRET ? tr('COPY_UNSAVED_NOTE') : '';
-    const leadHtml = esc(tr('COPY_CONFIRM_LEAD', '__NAME__', unsavedNote, liste.length)).replace('__NAME__', `<b>${esc(navnPaa(KOPI.kilde))}</b>`);
+    const leadHtml = esc(tr('COPY_CONFIRM_LEAD', '__NAME__', unsavedNote, liste.length)).replace('__NAME__', () => `<b>${esc(navnPaa(KOPI.kilde))}</b>`);
     el.innerHTML = `<h2>${esc(tr('COPY_CONFIRM_TITLE'))}</h2>
       <div>${leadHtml}</div>
       <ul>${liste.map(p => `<li>${esc(p.name)}</li>`).join('')}</ul>
@@ -995,7 +984,7 @@ async function naaSpilles() {
 
 // ---------- tastatur
 document.addEventListener('keydown', e => {
-  if (e.target.matches('input, select, textarea') || document.getElementById('skuff').open) return;
+  if (e.target.matches('input, select, textarea') || document.getElementById('skuff').open || document.getElementById('kopiDlg').open) return;
   const harFlis = VALGT !== null && BRETT.tiles[VALGT];
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? gjorOm() : angre(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); gjorOm(); }

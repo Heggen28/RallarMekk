@@ -338,8 +338,7 @@
 (function () {
   'use strict';
 
-  const I18N_PREFIX = 'PLUGIN_TRMTOUCHBOARD_FJERN_';
-  const I18N_FALLBACK = {
+  const I18N = {
     no: {
       PAGE_TITLE: 'RallarMekk Mobil – Touch-speiling',
       HEADER_TITLE: 'RallarMekk Mobil',
@@ -625,42 +624,32 @@
       BTN_OPEN_MATERIAL: 'Open Material Skin for this player →'
     }
   };
-  const I18N_LANG = (() => {
+  const I18N_FROM_URL = (() => {
     const q = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
-    if (q === 'en' || q === 'no' || q === 'nb' || q === 'nn') return q === 'en' ? 'en' : 'no';
-    return /^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en';
+    return q === 'en' ? 'en' : /^(no|nb|nn)$/.test(q) ? 'no' : '';
   })();
-  let I18N = Object.assign({}, I18N_FALLBACK[I18N_LANG]);
+  let I18N_LANG = I18N_FROM_URL || (/^(no|nb|nn)\b/i.test(navigator.language || '') ? 'no' : 'en');
   function tr(k, ...args) {
-    const s = I18N[k] ?? I18N_FALLBACK[I18N_LANG][k] ?? I18N_FALLBACK.en[k] ?? k;
+    const s = I18N[I18N_LANG][k] ?? I18N.en[k] ?? k;
     let i = 0;
     return args.length ? String(s).replace(/%s/g, () => (i < args.length ? String(args[i++]) : '%s')) : String(s);
   }
   function applyStaticI18n() {
-    document.documentElement.lang = (I18N.PAGE_TITLE === I18N_FALLBACK.no.PAGE_TITLE) ? 'no' : 'en';
+    document.documentElement.lang = I18N_LANG;
     document.title = tr('PAGE_TITLE');
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
     document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = tr(el.dataset.i18nTitle); });
     document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', tr(el.dataset.i18nAria)); });
   }
+  // Follows the language Lyrion is set to, like the settings pages do. The getstring query is
+  // not used: it follows the browser's Accept-Language instead, does not know "nb", and strips
+  // the %s placeholders from the texts.
   async function loadI18n() {
-    if (!DEMO) {
-      const keys = Object.keys(I18N_FALLBACK.en).map(k => I18N_PREFIX + k);
-      for (let i = 0; i < keys.length; i += 60) {
-        const chunk = keys.slice(i, i + 60);
-        try {
-          const res = await rpc('', ['getstring', chunk.join(',')]);
-          if (chunk.length === 1 && typeof res._string === 'string' && res._string.length && res._string !== chunk[0]) {
-            I18N[chunk[0].slice(I18N_PREFIX.length)] = res._string;
-          } else {
-            for (const fk of chunk) {
-              if (typeof res[fk] === 'string' && res[fk].length && res[fk] !== fk) {
-                I18N[fk.slice(I18N_PREFIX.length)] = res[fk];
-              }
-            }
-          }
-        } catch (e) { break; }
-      }
+    if (!DEMO && !I18N_FROM_URL) {
+      try {
+        const lang = (await rpc('', ['pref', 'language', '?']))._p2;
+        if (lang) I18N_LANG = /^(no|nb|nn)$/i.test(lang) ? 'no' : 'en';
+      } catch (e) { /* keep the browser language */ }
     }
     applyStaticI18n();
   }
@@ -1306,11 +1295,12 @@
   }
 
   // ---------- Bunnskuff-system ----------
-  function showSheet(title, html, onClose) {
+  function showSheet(title, html, nowPlaying) {
+    // Status refreshes redraw Now Playing, so tell them when another sheet has taken over
+    if (!nowPlaying) NP_OPEN = false;
     const dlg = document.getElementById('skuffDlg');
     document.getElementById('skuffTittel').textContent = title;
     document.getElementById('skuffBody').innerHTML = html;
-    dlg._onClose = onClose || null;
     if (!dlg.open) dlg.showModal();
   }
   function closeSheet() {
@@ -1409,7 +1399,7 @@
       progHtml +
       '<div class="np-knapper">' + btnHtml + '</div>';
 
-    showSheet(tr('TITLE_NOW_PLAYING'), html, () => { NP_OPEN = false; SEEK_OPEN = false; });
+    showSheet(tr('TITLE_NOW_PLAYING'), html, true);
     bindNowPlayingActions();
   }
 
@@ -1518,7 +1508,7 @@
         '<button type="button" class="knapp gronn" id="skHoppBtn">' + esc(tr('BTN_JUMP_HERE')) + '</button>' +
       '</div>';
 
-    showSheet(tr('TITLE_SEEK'), html, () => { SEEK_OPEN = false; });
+    showSheet(tr('TITLE_SEEK'), html, true);
 
     const refreshPreview = () => {
       const target = seekTarget();
