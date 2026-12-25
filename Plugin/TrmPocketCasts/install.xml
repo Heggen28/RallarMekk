@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_TRMPOCKETCASTS</name>
 	<module>Plugins::TrmPocketCasts::Plugin</module>
-	<version>2.2.4</version>
+	<version>2.2.5</version>
 	<description>PLUGIN_TRMPOCKETCASTS_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>
