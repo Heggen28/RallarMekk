@@ -32,8 +32,12 @@ my $MAX_CACHE_AGE             = 86_400; # 24 hours
 my $LIST_CACHE_MAX            = 24;
 my $LIST_CACHE_TTL            = 45;
 my $POD_CACHE_MAX             = 20;
+my $POD_CACHE_MAX_EPISODES    = 7_500;
 my $POD_CACHE_TTL             = 300;
+my $POD_NOT_FOUND_MAX         = 64;
 my $MAX_FILTER_COLD_FETCHES   = 24;
+my $MAX_SMART_FILTER_EPISODES = 500;
+my $SWR_FETCH_TIMEOUT         = 15;
 my $DISCOVER_TTL              = 600;
 my $DISCOVER_STATIC_CACHE_MAX = 16;
 my $DISCOVER_INDEX_CACHE_MAX  = 16;
@@ -52,6 +56,7 @@ my $FOLDER_CACHE_TTL          = 120;
 my $PLAYLIST_CACHE_MAX        = 16;
 my $PLAYLIST_CACHE_TTL        = 120;
 my $PLAYLIST_EVAL_CACHE_MAX   = 16;
+my $PLAYLIST_EVAL_MAX_EPISODES = 2_500;
 my $PLAYLIST_EVAL_TTL         = 60;
 my $MUTATION_GEN_MAX          = 64;
 my $INFLIGHT_MAX              = 128;
@@ -67,6 +72,7 @@ my $cacheSeq = 0;
 
 my %listCache;             # "$aid:$tab" => { time => epoch, accessed => seq, value => [...] }
 my %podCache;              # "$aid:$podUuid" => { time => epoch, accessed => seq, value => { meta => {...}, episodes => [...] } }
+my %podNotFoundCache;      # "$aid:$podUuid" => { time => epoch, accessed => seq }
 my %showNotesCache;        # $podUuid => { time => epoch, accessed => seq, episodes => { $epUuid => {...} } }
 my %chaptersCache;         # "$podUuid:$epUuid" => { time => epoch, accessed => seq, chapters => [...] }
 
@@ -80,9 +86,17 @@ my %folderCache;           # $aid => { time => epoch, accessed => seq, value => 
 my %playlistCache;         # $aid => { time => epoch, accessed => seq, value => [...] }
 my %playlistEvalCache;     # "$aid:$plUuid" => { time => epoch, accessed => seq, value => { episodes => [...], ... } }
 
+my $globalMutationSeq = 0;
+my $mutationGenFloor  = 0;
 my %mutationGen;           # $aid => int
 my %mutationGenSeq;        # $aid => accessed seq
 my %inflight;              # $inflightKey => { aid => $aid, gen => $gen, accessed => seq, waiters => [...] }
+
+sub _current_mutation_gen {
+	my ($aid) = @_;
+	my $v = (defined $aid && length $aid && defined $mutationGen{$aid}) ? $mutationGen{$aid} : 0;
+	return $v > $mutationGenFloor ? $v : $mutationGenFloor;
+}
 
 sub _lru_get {
 	my ($cacheRef, $key) = @_;
@@ -108,18 +122,46 @@ sub _lru_put {
 			delete $cacheRef->{$oldestKey};
 		}
 	}
+	my $maxEpisodes;
+	if ($cacheRef == \%podCache) {
+		$maxEpisodes = $POD_CACHE_MAX_EPISODES;
+	} elsif ($cacheRef == \%playlistEvalCache) {
+		$maxEpisodes = $PLAYLIST_EVAL_MAX_EPISODES;
+	}
+	if (defined $maxEpisodes && $maxEpisodes > 0 && scalar(keys %$cacheRef) > 1) {
+		my $totalEps = 0;
+		for my $k (keys %$cacheRef) {
+			my $e = $cacheRef->{$k};
+			if (ref($e) eq 'HASH' && ref($e->{value}) eq 'HASH' && ref($e->{value}{episodes}) eq 'ARRAY') {
+				$totalEps += scalar(@{ $e->{value}{episodes} });
+			}
+		}
+		while (scalar(keys %$cacheRef) > 1 && $totalEps > $maxEpisodes) {
+			my ($oldestKey) = sort {
+				(ref($cacheRef->{$a}) eq 'HASH' ? ($cacheRef->{$a}{accessed} || 0) : 0)
+				<=>
+				(ref($cacheRef->{$b}) eq 'HASH' ? ($cacheRef->{$b}{accessed} || 0) : 0)
+			} keys %$cacheRef;
+			last unless defined $oldestKey;
+			my $ev = delete $cacheRef->{$oldestKey};
+			if (ref($ev) eq 'HASH' && ref($ev->{value}) eq 'HASH' && ref($ev->{value}{episodes}) eq 'ARRAY') {
+				$totalEps -= scalar(@{ $ev->{value}{episodes} });
+			}
+		}
+	}
 	return $entry;
 }
 
 sub _bump_mutation_gen {
 	my ($aid) = @_;
 	return unless defined $aid && length $aid;
-	$mutationGen{$aid}    = ($mutationGen{$aid} || 0) + 1;
+	$mutationGen{$aid}    = ++$globalMutationSeq;
 	$mutationGenSeq{$aid} = ++$cacheSeq;
 	while (scalar(keys %mutationGen) > $MUTATION_GEN_MAX) {
 		my ($oldest) = sort { ($mutationGenSeq{$a} || 0) <=> ($mutationGenSeq{$b} || 0) } keys %mutationGen;
 		last unless defined $oldest;
-		delete $mutationGen{$oldest};
+		my $evicted = delete $mutationGen{$oldest};
+		$mutationGenFloor = $evicted if defined $evicted && $evicted > $mutationGenFloor;
 		delete $mutationGenSeq{$oldest};
 	}
 	for my $k (keys %inflight) {
@@ -133,7 +175,7 @@ sub _swr_fetch {
 	my $now   = _now();
 	my $entry = _lru_get($cacheRef, $cacheKey);
 	my $age   = ($entry && defined $entry->{time}) ? ($now - $entry->{time}) : undef;
-	my $gen   = $mutationGen{$aid} || 0;
+	my $gen   = _current_mutation_gen($aid);
 
 	# 1. Fresh cache hit: serve immediately with 0 HTTP calls.
 	if (!$force && $entry && defined($age) && $age < $softTtl) {
@@ -155,14 +197,19 @@ sub _swr_fetch {
 		$inflight{$inflightKey} = $flight;
 
 		my $done = 0;
+		my $flightTimer;
 		my $onFetchOk = sub {
 			my ($val, $noCache) = @_;
 			return if $done++;
+			if ($flightTimer) {
+				Slim::Utils::Timers::killSpecific($flightTimer) if Slim::Utils::Timers->can('killSpecific');
+				$flightTimer = undef;
+			}
 			my $cur = $inflight{$inflightKey};
 			delete $inflight{$inflightKey} if $cur && $cur == $flight;
 
 			my $accStillExists = ($aid eq '_anon' || defined get_account($aid)) ? 1 : 0;
-			my $genMatches     = (($mutationGen{$aid} || 0) == $gen) ? 1 : 0;
+			my $genMatches     = (_current_mutation_gen($aid) == $gen) ? 1 : 0;
 			if (!$noCache && $accStillExists && $genMatches) {
 				_lru_put($cacheRef, $cacheKey, { time => _now(), value => $val }, $maxEntries);
 			}
@@ -176,6 +223,10 @@ sub _swr_fetch {
 		my $onFetchFail = sub {
 			my ($err) = @_;
 			return if $done++;
+			if ($flightTimer) {
+				Slim::Utils::Timers::killSpecific($flightTimer) if Slim::Utils::Timers->can('killSpecific');
+				$flightTimer = undef;
+			}
 			my $cur = $inflight{$inflightKey};
 			delete $inflight{$inflightKey} if $cur && $cur == $flight;
 
@@ -186,13 +237,35 @@ sub _swr_fetch {
 			}
 		};
 
+		# Overall wall-clock timeout so a slow-drip server cannot pin $inflight indefinitely.
+		$flightTimer = Slim::Utils::Timers::setTimer(
+			undef,
+			Time::HiRes::time() + $SWR_FETCH_TIMEOUT,
+			sub {
+				return if $done++;
+				$flightTimer = undef;
+				my $cur = $inflight{$inflightKey};
+				delete $inflight{$inflightKey} if $cur && $cur == $flight;
+
+				my @w = @{ $flight->{waiters} || [] };
+				$flight->{waiters} = [];
+				for my $pair (@w) {
+					if (!$force && $entry && defined($age) && $age < $MAX_CACHE_AGE) {
+						$pair->[0]->($entry->{value}) if ref($pair->[0]) eq 'CODE';
+					} else {
+						$pair->[1]->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if ref($pair->[1]) eq 'CODE';
+					}
+				}
+			},
+		);
+
 		$startFetchSub->($onFetchOk, $onFetchFail, $isBg);
 	};
 
 	# 2. Stale within 24h: serve immediately, then revalidate in background (single-flight).
 	if (!$force && $entry && defined($age) && $age >= $softTtl && $age < $MAX_CACHE_AGE) {
 		$ok->($entry->{value});
-		if (($mutationGen{$aid} || 0) == $gen) {
+		if (_current_mutation_gen($aid) == $gen) {
 			my $existing = $inflight{$inflightKey};
 			if (!$existing || ($existing->{gen} // -1) != $gen) {
 				$startFlight->([], 1);
@@ -236,12 +309,9 @@ sub clear_account_cache {
 	my ($accId) = @_;
 	return unless defined $accId && length $accId;
 	_bump_mutation_gen($accId);
-	if (!get_account($accId)) {
-		delete $mutationGen{$accId};
-		delete $mutationGenSeq{$accId};
-	}
 	delete $listCache{$_}             for grep { /^\Q$accId\E:/ } keys %listCache;
 	delete $podCache{$_}              for grep { /^\Q$accId\E:/ } keys %podCache;
+	delete $podNotFoundCache{$_}      for grep { /^\Q$accId\E:/ } keys %podNotFoundCache;
 	delete $discoverStaticCache{$_}   for grep { /^\Q$accId\E:/ } keys %discoverStaticCache;
 	delete $discoverIndexCache{$_}    for grep { /^\Q$accId\E:/ } keys %discoverIndexCache;
 	delete $discoverSources{$_}       for grep { /^\Q$accId\E:/ } keys %discoverSources;
@@ -956,15 +1026,15 @@ sub _unplayed { return [ grep { int($_->{status} || 0) != 3 } @{ $_[0] || [] } ]
 
 sub resume_episode {
 	my ($accId, $ok, $fail) = @_;
-	fetch_tab($accId, 'up_next', 0, sub {
+	fetch_tab($accId, 'up_next', 1, sub {
 		my ($un, $acc) = @_;
 		$un = _unplayed($un);
 		return $ok->($un->[0], $acc) if @$un;
-		fetch_tab($accId, 'in_progress', 0, sub {
+		fetch_tab($accId, 'in_progress', 1, sub {
 			my ($ip) = @_;
 			$ip = _unplayed($ip);
 			return $ok->($ip->[0], $acc) if @$ip;
-			fetch_tab($accId, 'new_releases', 0, sub {
+			fetch_tab($accId, 'new_releases', 1, sub {
 				my ($nr) = @_;
 				$nr = _unplayed($nr);
 				return @$nr ? $ok->($nr->[0], $acc) : $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_EPISODES_FOUND'));
@@ -1038,6 +1108,16 @@ sub _pod_cache_get {
 		return undef;
 	}
 	return $entry->{value};
+}
+
+sub _pod_not_found_is_fresh {
+	my ($key) = @_;
+	my $entry = _lru_get(\%podNotFoundCache, $key) or return 0;
+	if ((_now() - ($entry->{time} || 0)) >= $POD_CACHE_TTL) {
+		delete $podNotFoundCache{$key};
+		return 0;
+	}
+	return 1;
 }
 
 # Fetch per-podcast user sync state (playedUpTo, playingStatus, starred, isDeleted).
@@ -1208,59 +1288,92 @@ sub podcast_episodes {
 				my $rawImg      = _pod_jpg($podUuid);
 				my $proxiedImg  = $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef;
 
-				my @eps;
-				for my $e (@{ $p->{episodes} }) {
-					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'corrupt episode item'))
-						unless ref($e) eq 'HASH' && _is_valid_uuid($e->{uuid});
-					my $ep = _parse_episode($e, $ptitle, $podUuid, $rawImg, $proxiedImg);
-					push @eps, $ep if $ep && $ep->{uuid};
-				}
+				my $afterParse = sub {
+					my ($epsRef) = @_;
+					my $meta = {
+						uuid              => $podUuid,
+						title             => $ptitle,
+						author            => $p->{author} || '',
+						description       => $desc || '',
+						category          => $p->{category} || '',
+						episode_frequency => $p->{episode_frequency} || '',
+						show_type         => $showType,
+						raw_cover         => $rawImg,
+						image             => $proxiedImg,
+						subscribed        => 0,
+						default_sort      => $defaultSort,
+					};
 
-				my $meta = {
-					uuid              => $podUuid,
-					title             => $ptitle,
-					author            => $p->{author} || '',
-					description       => $desc || '',
-					category          => $p->{category} || '',
-					episode_frequency => $p->{episode_frequency} || '',
-					show_type         => $showType,
-					raw_cover         => $rawImg,
-					image             => $proxiedImg,
-					subscribed        => 0,
-					default_sort      => $defaultSort,
-				};
-
-				_fetch_user_podcast_sync($accId, $podUuid, sub {
-					my ($syncMap, $syncOk) = @_;
-					if ($aid ne '_anon' && get_account($accId) && !$syncOk) {
-						my $prior = $podCache{$ckey};
-						my $priorKnown = (
-							$prior
-							&& ref($prior->{value}) eq 'HASH'
-							&& ref($prior->{value}{episodes}) eq 'ARRAY'
-							&& @{ $prior->{value}{episodes} }
-							&& !grep { !$_->{state_known} } @{ $prior->{value}{episodes} }
-						) ? 1 : 0;
-						if ($isBg || $priorKnown) {
-							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'sync failed'));
-						}
-					}
-					if (ref($syncMap) eq 'HASH' && %$syncMap) {
-						for my $ep (@eps) {
-							if (my $sy = $syncMap->{ $ep->{uuid} }) {
-								_apply_episode_sync($ep, $sy);
+					_fetch_user_podcast_sync($accId, $podUuid, sub {
+						my ($syncMap, $syncOk) = @_;
+						if ($aid ne '_anon' && get_account($accId) && !$syncOk) {
+							my $prior = $podCache{$ckey};
+							my $priorKnown = (
+								$prior
+								&& ref($prior->{value}) eq 'HASH'
+								&& ref($prior->{value}{episodes}) eq 'ARRAY'
+								&& @{ $prior->{value}{episodes} }
+								&& !grep { !$_->{state_known} } @{ $prior->{value}{episodes} }
+							) ? 1 : 0;
+							if ($isBg || $priorKnown) {
+								return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'sync failed'));
 							}
 						}
-					}
-					if ($syncOk) {
-						$_->{state_known} = 1 for @eps;
-					}
-					_get_subs_set($accId, sub {
-						my ($subsSet) = @_;
-						$meta->{subscribed} = ($subsSet && $subsSet->{$podUuid}) ? 1 : 0;
-						$fOk->({ meta => $meta, episodes => \@eps });
+						if (ref($syncMap) eq 'HASH' && %$syncMap) {
+							for my $ep (@$epsRef) {
+								if (my $sy = $syncMap->{ $ep->{uuid} }) {
+									_apply_episode_sync($ep, $sy);
+								}
+							}
+						}
+						if ($syncOk) {
+							$_->{state_known} = 1 for @$epsRef;
+						}
+						_get_subs_set($accId, sub {
+							my ($subsSet) = @_;
+							$meta->{subscribed} = ($subsSet && $subsSet->{$podUuid}) ? 1 : 0;
+							$fOk->({ meta => $meta, episodes => $epsRef });
+						});
 					});
-				});
+				};
+
+				my $rawEps   = $p->{episodes};
+				my $totalRaw = scalar(@$rawEps);
+				my @eps;
+				if ($totalRaw <= 600) {
+					for my $e (@$rawEps) {
+						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'corrupt episode item'))
+							unless ref($e) eq 'HASH' && _is_valid_uuid($e->{uuid});
+						my $ep = _parse_episode($e, $ptitle, $podUuid, $rawImg, $proxiedImg);
+						push @eps, $ep if $ep && $ep->{uuid};
+					}
+					return $afterParse->(\@eps);
+				}
+
+				# Parse large feeds in chunks of 600 per tick to keep event-loop stalls small.
+				my $chunkSize = 600;
+				my $idx       = 0;
+				my $parseStep;
+				$parseStep = sub {
+					my $end = $idx + $chunkSize - 1;
+					$end = $totalRaw - 1 if $end >= $totalRaw;
+					for (my $i = $idx; $i <= $end; $i++) {
+						my $e = $rawEps->[$i];
+						if (ref($e) ne 'HASH' || !_is_valid_uuid($e->{uuid})) {
+							undef $parseStep;
+							return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'corrupt episode item'));
+						}
+						my $ep = _parse_episode($e, $ptitle, $podUuid, $rawImg, $proxiedImg);
+						push @eps, $ep if $ep && $ep->{uuid};
+					}
+					$idx = $end + 1;
+					if ($idx >= $totalRaw) {
+						undef $parseStep;
+						return $afterParse->(\@eps);
+					}
+					Slim::Utils::Timers::setTimer(undef, Time::HiRes::time(), $parseStep);
+				};
+				$parseStep->();
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', $_[1])) },
 			{ timeout => 20 },
@@ -1295,13 +1408,24 @@ sub resolve_episode {
 		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL'))
 			unless ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url});
 
+		# Explicit chapter or start position override always wins over account sync.
+		if ($hint && $hint->{has_explicit_start}) {
+			$ep->{pos} = int($hint->{explicit_pos} || 0);
+			return $ok->($ep);
+		}
+
 		# Always ask for the saved position: a listed one may be old, and playing from it
 		# would overwrite newer progress from the phone.
 		if (defined $accId && length $accId && get_account($accId)) {
 			return _fetch_user_podcast_sync($accId, $podUuid, sub {
-				my ($syncMap) = @_;
-				if (ref($syncMap) eq 'HASH' && $syncMap->{$epUuid}) {
-					_apply_episode_sync($ep, $syncMap->{$epUuid});
+				my ($syncMap, $syncOk) = @_;
+				if ($syncOk) {
+					if (ref($syncMap) eq 'HASH' && $syncMap->{$epUuid}) {
+						_apply_episode_sync($ep, $syncMap->{$epUuid});
+						$ep->{pos} = 0 if int($ep->{status} || 0) == 3;
+					} else {
+						$ep->{pos} = 0;
+					}
 				}
 				$ok->($ep);
 			});
@@ -1316,6 +1440,11 @@ sub resolve_episode {
 				return $finalize->({ %$e });
 			}
 		}
+	}
+
+	# 2. If caller already supplied a valid audio URL, skip findbyepisode / episode/url lookups.
+	if ($hint && _is_valid_audio_url($hint->{url})) {
+		return $finalize->({ %$hint });
 	}
 
 	my $fallback_url_lookup = sub {
@@ -2737,27 +2866,20 @@ sub up_next_mutate {
 				my $title     = defined $params->{title}     ? $params->{title}     : '';
 				my $url       = _is_valid_audio_url($params->{url}) ? $params->{url} : '';
 				my $published = defined $params->{published} ? $params->{published} : '';
-				my $knownStatus   = (defined $params->{status} && $params->{status} =~ /^\d+$/) ? int($params->{status}) : undef;
-				my $knownArchived = defined $params->{archived} ? ($params->{archived} ? 1 : 0) : undef;
 
-				# Fill missing metadata and authoritative state from cached podcast episodes.
+				# Fill only missing static metadata from caches; never trust cached account state.
 				if (my $cached = _pod_cache_get("$aid:$podUuid")) {
 					for my $ce (@{ $cached->{episodes} || [] }) {
 						if ($ce->{uuid} eq $epUuid) {
-							$title         = $ce->{title}     if !length($title)     && defined $ce->{title};
-							$url           = $ce->{url}       if !length($url)       && defined $ce->{url};
-							$published     = $ce->{published} if !length($published) && defined $ce->{published};
-							if ($ce->{state_known}) {
-								$knownStatus   = int($ce->{status})     if !defined $knownStatus;
-								$knownArchived = ($ce->{archived} ? 1 : 0) if !defined $knownArchived;
-							}
+							$title     = $ce->{title}     if !length($title)     && defined $ce->{title};
+							$url       = $ce->{url}       if !length($url)       && defined $ce->{url};
+							$published = $ce->{published} if !length($published) && defined $ce->{published};
 							last;
 						}
 					}
 				}
 
-				# Also check state_known cached lists if still missing metadata or state.
-				if (!defined($knownStatus) || !defined($knownArchived) || !length($url) || !length($title) || !length($published)) {
+				if (!length($url) || !length($title) || !length($published)) {
 					for my $t ('in_progress', 'new_releases', 'starred', 'history', 'up_next') {
 						my $lc = $listCache{"$aid:$t"} or next;
 						for my $ce (@{ $lc->{value} || [] }) {
@@ -2765,10 +2887,6 @@ sub up_next_mutate {
 							$title     = $ce->{title}     if !length($title)     && defined $ce->{title};
 							$url       = $ce->{url}       if !length($url)       && defined $ce->{url};
 							$published = $ce->{published} if !length($published) && defined $ce->{published};
-							if ($ce->{state_known}) {
-								$knownStatus   = int($ce->{status})        if !defined $knownStatus;
-								$knownArchived = ($ce->{archived} ? 1 : 0) if !defined $knownArchived;
-							}
 							last;
 						}
 					}
@@ -2779,7 +2897,7 @@ sub up_next_mutate {
 				my $action    = ($op eq 'play_next') ? 2 : 3;
 
 				my $sendAdd = sub {
-					my ($t, $u, $pub, $st, $arch) = @_;
+					my ($t, $u, $pub, $liveOk, $liveSt, $liveArch) = @_;
 					my $change = _up_next_fields({
 						uuid      => $epUuid,
 						podcast   => $podUuid,
@@ -2791,27 +2909,22 @@ sub up_next_mutate {
 					$change->{modified} = $nowMs;
 					$postSync->($serverMod, $change, $newCount, sub {
 						my $noReset = sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 }) };
-						return $noReset->() unless (defined $st && $st == 3) || $arch;
-
-						# The known state may be old. Resetting drops the saved position, so ask the account first.
-						_fetch_episodes_by_uuids($accId, [ { uuid => $epUuid, podcast_uuid => $podUuid } ], sub {
-							my $now = $_[0]->{$epUuid} or return $noReset->();
-							my $needUnplay = int($now->{status} || 0) == 3 ? 1 : 0;
-							my %stChanges;
-							$stChanges{played}   = 0 if $needUnplay;
-							$stChanges{archived} = 0 if $now->{archived};
-							return $noReset->() unless %stChanges;
-							set_episode_state(
-								$accId, $podUuid, $epUuid, \%stChanges,
-								sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => $needUnplay }) },
-								$noReset,
-							);
-						}, $noReset);
+						return $noReset->() unless $liveOk;
+						my $needUnplay = (defined $liveSt && int($liveSt) == 3) ? 1 : 0;
+						my %stChanges;
+						$stChanges{played}   = 0 if $needUnplay;
+						$stChanges{archived} = 0 if $liveArch;
+						return $noReset->() unless %stChanges;
+						set_episode_state(
+							$accId, $podUuid, $epUuid, \%stChanges,
+							sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => $needUnplay }) },
+							$noReset,
+						);
 					});
 				};
 
 				my $maybeResolveAndSend = sub {
-					my ($t, $u, $pub, $st, $arch) = @_;
+					my ($t, $u, $pub, $liveOk, $liveSt, $liveArch) = @_;
 					if (!length($u) || !length($t)) {
 						return resolve_episode(
 							$accId, $podUuid, $epUuid,
@@ -2821,38 +2934,33 @@ sub up_next_mutate {
 								$t   = $ep->{title}     if !length($t)   && $ep && defined $ep->{title};
 								$u   = $ep->{url}       if !length($u)   && $ep && defined $ep->{url};
 								$pub = $ep->{published} if !length($pub) && $ep && defined $ep->{published};
-								if ($ep && $ep->{state_known}) {
-									$st   = int($ep->{status})        if !defined $st;
-									$arch = ($ep->{archived} ? 1 : 0) if !defined $arch;
-								}
-								$sendAdd->($t, $u, $pub, $st, $arch);
+								$sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch);
 							},
-							sub { $sendAdd->($t, $u, $pub, $st, $arch) },
+							sub { $sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch) },
 						);
 					}
-					return $sendAdd->($t, $u, $pub, $st, $arch);
+					return $sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch);
 				};
 
-				if (!defined($knownStatus) || !defined($knownArchived) || !length($url) || !length($title) || !length($published)) {
-					return _fetch_episodes_by_uuids(
-						$accId,
-						[ { uuid => $epUuid, podcast_uuid => $podUuid } ],
-						sub {
-							my ($map) = @_;
-							if (my $he = $map->{$epUuid}) {
-								$title         = $he->{title}     if !length($title)     && defined $he->{title};
-								$url           = $he->{url}       if !length($url)       && defined $he->{url};
-								$published     = $he->{published} if !length($published) && defined $he->{published};
-								$knownStatus   = int($he->{status})        if !defined $knownStatus;
-								$knownArchived = ($he->{archived} ? 1 : 0) if !defined $knownArchived;
-							}
-							$maybeResolveAndSend->($title, $url, $published, $knownStatus, $knownArchived);
-						},
-						sub { $maybeResolveAndSend->($title, $url, $published, $knownStatus, $knownArchived) },
-					);
-				}
-
-				return $maybeResolveAndSend->($title, $url, $published, $knownStatus, $knownArchived);
+				# Always fetch authoritative live status and archived state once before deciding whether to reset.
+				return _fetch_episodes_by_uuids(
+					$accId,
+					[ { uuid => $epUuid, podcast_uuid => $podUuid } ],
+					sub {
+						my ($map) = @_;
+						my ($liveOk, $liveSt, $liveArch) = (0, undef, 0);
+						if (ref($map) eq 'HASH' && (my $he = $map->{$epUuid})) {
+							$title     = $he->{title}     if !length($title)     && defined $he->{title};
+							$url       = $he->{url}       if !length($url)       && defined $he->{url};
+							$published = $he->{published} if !length($published) && defined $he->{published};
+							$liveOk    = 1;
+							$liveSt    = int($he->{status} || 0);
+							$liveArch  = $he->{archived} ? 1 : 0;
+						}
+						$maybeResolveAndSend->($title, $url, $published, $liveOk, $liveSt, $liveArch);
+					},
+					sub { $maybeResolveAndSend->($title, $url, $published, 0, undef, 0) },
+				);
 			}
 
 			if ($op eq 'remove') {
@@ -4261,10 +4369,8 @@ sub _decode_playlist_sync_response {
 	return \@playlists;
 }
 
-sub _evaluate_smart_playlist_rules {
-	my ($pl, $candidates, $subsSet) = @_;
-	return [] unless ref($pl) eq 'HASH' && ref($candidates) eq 'ARRAY';
-
+sub _build_smart_rule_ctx {
+	my ($pl, $subsSet) = @_;
 	my $hasSubsFilter = (ref($subsSet) eq 'HASH' && %$subsSet) ? 1 : 0;
 	my %selectedPods  = map { lc($_) => 1 } @{ $pl->{podcast_uuids} || [] };
 	my $usePodFilter  = (!$pl->{all_podcasts} && %selectedPods) ? 1 : 0;
@@ -4281,63 +4387,99 @@ sub _evaluate_smart_playlist_rules {
 	my $minSec     = int($pl->{longer_than}  || 0) * 60;
 	my $maxSec     = int($pl->{shorter_than} || 0) * 60 + 59;
 
+	return {
+		subs_set       => $subsSet,
+		has_subs       => $hasSubsFilter,
+		selected_pods  => \%selectedPods,
+		use_pod_filter => $usePodFilter,
+		show_archived  => $pl->{show_archived} ? 1 : 0,
+		starred        => $pl->{starred} ? 1 : 0,
+		want_unplayed  => $wantUnplayed,
+		want_partial   => $wantPartial,
+		want_finished  => $wantFinished,
+		use_status     => $useStatusRule,
+		av             => $av,
+		cutoff_sec     => $cutoffSec,
+		use_dur        => $useDurRule,
+		min_sec        => $minSec,
+		max_sec        => $maxSec,
+	};
+}
+
+sub _episode_matches_smart_rules {
+	my ($pl, $ep, $subsSet, $ctx) = @_;
+	return 0 unless ref($pl) eq 'HASH' && ref($ep) eq 'HASH' && $ep->{uuid};
+	$ctx ||= _build_smart_rule_ctx($pl, $subsSet);
+
+	my $pu = $ep->{podcast_uuid} // '';
+
+	# 1. FollowedPodcastRule
+	if ($ctx->{has_subs}) {
+		return 0 unless length($pu) && $ctx->{subs_set}{$pu};
+	}
+
+	# 2. NonArchivedRule
+	return 0 if !$ctx->{show_archived} && $ep->{archived};
+
+	# 3. PodcastsRule
+	if ($ctx->{use_pod_filter}) {
+		return 0 unless length($pu) && $ctx->{selected_pods}{ lc($pu) };
+	}
+
+	# 4. StarredRule
+	if ($ctx->{starred}) {
+		return 0 unless $ep->{starred};
+	}
+
+	# 5. EpisodeStatusRule (0/1 = unplayed, 2 = partially_played, 3 = finished)
+	if ($ctx->{use_status}) {
+		my $st   = int($ep->{status} // 0);
+		my $okSt = 0;
+		$okSt = 1 if $ctx->{want_unplayed} && ($st == 0 || $st == 1);
+		$okSt = 1 if $ctx->{want_partial}  && $st == 2;
+		$okSt = 1 if $ctx->{want_finished} && $st == 3;
+		return 0 unless $okSt;
+	}
+
+	# 6. MediaTypeRule (1 = audio, 2 = video)
+	if ($ctx->{av} == 1 || $ctx->{av} == 2) {
+		my $isVideo = (($ep->{file_type} // '') =~ m{^video/}i) ? 1 : 0;
+		return 0 if $ctx->{av} == 1 && $isVideo;
+		return 0 if $ctx->{av} == 2 && !$isVideo;
+	}
+
+	# 7. ReleaseDateRule (filter_hours * 3600)
+	if ($ctx->{cutoff_sec} > 0) {
+		my $pubMs  = _parse_sync_timestamp_ms($ep->{published}, 0);
+		my $pubSec = $pubMs > 0 ? ($pubMs / 1000) : 0;
+		return 0 unless $pubSec >= $ctx->{cutoff_sec};
+	}
+
+	# 8. EpisodeDurationRule (minutes: longer_than*60 .. shorter_than*60 + 59)
+	if ($ctx->{use_dur}) {
+		my $dur = int($ep->{duration} || 0);
+		return 0 if $dur < $ctx->{min_sec} || $dur > $ctx->{max_sec};
+	}
+
+	return 1;
+}
+
+sub _evaluate_smart_playlist_rules {
+	my ($pl, $candidates, $subsSet) = @_;
+	return [] unless ref($pl) eq 'HASH' && ref($candidates) eq 'ARRAY';
+
+	my $ctx = _build_smart_rule_ctx($pl, $subsSet);
 	my @matched;
 	for my $ep (@$candidates) {
-		next unless ref($ep) eq 'HASH' && $ep->{uuid};
-		my $pu = $ep->{podcast_uuid} // '';
-
-		# 1. FollowedPodcastRule
-		if ($hasSubsFilter) {
-			next unless length($pu) && $subsSet->{$pu};
-		}
-
-		# 2. NonArchivedRule
-		next if !$pl->{show_archived} && $ep->{archived};
-
-		# 3. PodcastsRule
-		if ($usePodFilter) {
-			next unless length($pu) && $selectedPods{ lc($pu) };
-		}
-
-		# 4. StarredRule
-		if ($pl->{starred}) {
-			next unless $ep->{starred};
-		}
-
-		# 5. EpisodeStatusRule (0/1 = unplayed, 2 = partially_played, 3 = finished)
-		if ($useStatusRule) {
-			my $st = int($ep->{status} // 0);
-			my $okSt = 0;
-			$okSt = 1 if $wantUnplayed && ($st == 0 || $st == 1);
-			$okSt = 1 if $wantPartial  && $st == 2;
-			$okSt = 1 if $wantFinished && $st == 3;
-			next unless $okSt;
-		}
-
-		# 6. MediaTypeRule (1 = audio, 2 = video)
-		if ($av == 1 || $av == 2) {
-			my $isVideo = (($ep->{file_type} // '') =~ m{^video/}i) ? 1 : 0;
-			next if $av == 1 && $isVideo;
-			next if $av == 2 && !$isVideo;
-		}
-
-		# 7. ReleaseDateRule (filter_hours * 3600)
-		if ($cutoffSec > 0) {
-			my $pubMs  = _parse_sync_timestamp_ms($ep->{published}, 0);
-			my $pubSec = $pubMs > 0 ? ($pubMs / 1000) : 0;
-			next unless $pubSec >= $cutoffSec;
-		}
-
-		# 8. EpisodeDurationRule (minutes: longer_than*60 .. shorter_than*60 + 59)
-		if ($useDurRule) {
-			my $dur = int($ep->{duration} || 0);
-			next if $dur < $minSec || $dur > $maxSec;
-		}
-
+		next unless _episode_matches_smart_rules($pl, $ep, $subsSet, $ctx);
 		push @matched, $ep;
 	}
 
-	return _sort_playlist_episodes(\@matched, $pl->{sort_type});
+	my $sorted = _sort_playlist_episodes(\@matched, $pl->{sort_type});
+	if (scalar(@$sorted) > $MAX_SMART_FILTER_EPISODES) {
+		$sorted = [ @$sorted[0 .. $MAX_SMART_FILTER_EPISODES - 1] ];
+	}
+	return $sorted;
 }
 
 # 0 = newest, 1 = oldest, 2 = shortest, 3 = longest; 4 (drag and drop) falls back to newest.
@@ -4521,15 +4663,29 @@ sub playlist_episodes {
 			}
 
 			my %candByUuid;
+			my $baseRuleCtx = _build_smart_rule_ctx($pl, undef);
+			my $pruneCandidates = sub {
+				return unless scalar(keys %candByUuid) > 1_000;
+				my $sorted = _sort_playlist_episodes([ values %candByUuid ], $pl->{sort_type});
+				my $keep   = scalar(@$sorted) > $MAX_SMART_FILTER_EPISODES ? $MAX_SMART_FILTER_EPISODES : scalar(@$sorted);
+				%candByUuid = ();
+				for (my $i = 0; $i < $keep; $i++) {
+					my $ep = $sorted->[$i];
+					$candByUuid{ $ep->{uuid} } = $ep;
+				}
+			};
 			my $addCandidates = sub {
-				my ($list) = @_;
+				my ($list, $ruleCtx) = @_;
+				my $ctx = $ruleCtx || $baseRuleCtx;
 				for my $ep (@{ $list || [] }) {
 					next unless ref($ep) eq 'HASH' && $ep->{uuid};
+					next unless _episode_matches_smart_rules($pl, $ep, $ctx->{subs_set}, $ctx);
 					my $cur = $candByUuid{ $ep->{uuid} };
 					if (!$cur || (!$cur->{state_known} && $ep->{state_known})) {
 						$candByUuid{ $ep->{uuid} } = $ep;
 					}
 				}
+				$pruneCandidates->() if scalar(keys %candByUuid) > 1_000;
 			};
 
 			# Smart filter with starred rule: starred tab already contains all starred episodes.
@@ -4597,6 +4753,7 @@ sub playlist_episodes {
 
 				my $totalTargetPods = scalar(@targetPods);
 				my $warmCount       = 0;
+				my $phase2Ctx       = _build_smart_rule_ctx($pl, \%subsSet);
 				# Unknown account state looks like "unplayed": never match rules against such episodes.
 				my $stateKnown = sub {
 					my ($eps) = @_;
@@ -4604,9 +4761,13 @@ sub playlist_episodes {
 				};
 				my @coldPods;
 				for my $pu (@targetPods) {
+					if (_pod_not_found_is_fresh("$aid:$pu")) {
+						$warmCount++;
+						next;
+					}
 					my $cached = _pod_cache_get("$aid:$pu");
 					if ($cached && $stateKnown->($cached->{episodes})) {
-						$addCandidates->($cached->{episodes});
+						$addCandidates->($cached->{episodes}, $phase2Ctx);
 						$warmCount++;
 					} else {
 						push @coldPods, $pu;
@@ -4619,10 +4780,13 @@ sub playlist_episodes {
 				my $finished = 0;
 				my $runBatch;
 				my $hangTimer;
+				my $yieldTimer;
 				my $finishSmart = sub {
 					return if $finished++;
-					Slim::Utils::Timers::killSpecific($hangTimer) if $hangTimer && Slim::Utils::Timers->can('killSpecific');
+					Slim::Utils::Timers::killSpecific($hangTimer)  if $hangTimer  && Slim::Utils::Timers->can('killSpecific');
+					Slim::Utils::Timers::killSpecific($yieldTimer) if $yieldTimer && Slim::Utils::Timers->can('killSpecific');
 					undef $hangTimer;
+					undef $yieldTimer;
 					undef $runBatch;    # break the closure cycle, or every scan leaks its episodes
 					my @cands = values %candByUuid;
 					if ($isBg && (defined($failed) || $anyPodFetchFailed)) {
@@ -4672,7 +4836,12 @@ sub playlist_episodes {
 					my $onPodDone = sub {
 						$batchRem--;
 						return if $batchRem > 0 || $finished;
-						$runBatch->();
+						Slim::Utils::Timers::killSpecific($yieldTimer) if $yieldTimer && Slim::Utils::Timers->can('killSpecific');
+						$yieldTimer = Slim::Utils::Timers::setTimer(undef, Time::HiRes::time(), sub {
+							$yieldTimer = undef;
+							return if $finished || !$runBatch;
+							$runBatch->();
+						});
 					};
 
 					for my $pu (@batch) {
@@ -4680,14 +4849,22 @@ sub playlist_episodes {
 							my ($res) = @_;
 							return if $finished;
 							if (ref($res) eq 'HASH' && $stateKnown->($res->{episodes})) {
-								$addCandidates->($res->{episodes});
+								$addCandidates->($res->{episodes}, $phase2Ctx);
 								$fetchedOkCount++;
 							} else {
 								$anyPodFetchFailed = 1;
 							}
 							$onPodDone->();
 						}, sub {
-							$anyPodFetchFailed = 1;
+							my ($err) = @_;
+							$err = '' unless defined $err;
+							if ($err =~ /\b404\b/) {
+								_lru_put(\%podNotFoundCache, "$aid:$pu", { time => _now() }, $POD_NOT_FOUND_MAX);
+								$fetchedOkCount++ unless $finished;
+							} else {
+								$anyPodFetchFailed = 1 unless $finished;
+							}
+							return if $finished;
 							$onPodDone->();
 						}, { force => 1, offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
 					}

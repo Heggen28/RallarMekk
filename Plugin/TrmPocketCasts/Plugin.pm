@@ -1036,25 +1036,42 @@ sub pcPlayCmd {
 		}, sub { _fail($request, $_[0]) });
 	}
 
-	my $epUuid  = _trim($request->getParam('uuid')    // '');
-	my $podUuid = _trim($request->getParam('podcast') // '');
-	my $epUrl   = _trim($request->getParam('url')     // '');
+	my $epUuid     = _trim($request->getParam('uuid')        // '');
+	my $podUuid    = _trim($request->getParam('podcast')     // '');
+	my $epUrl      = _trim($request->getParam('url')         // '');
+	my $startPos   = _trim($request->getParam('start_pos')   // '');
+	my $chapterPos = _trim($request->getParam('chapter_pos') // '');
+	my $fromStart  = $request->getParam('from_start') ? 1 : 0;
+	my $hasExplicitStart = 0;
+	my $explicitPos      = 0;
+	if (length($startPos) && $startPos =~ /^\d+(?:\.\d+)?$/) {
+		$hasExplicitStart = 1;
+		$explicitPos      = int($startPos);
+	} elsif (length($chapterPos) && $chapterPos =~ /^\d+(?:\.\d+)?$/) {
+		$hasExplicitStart = 1;
+		$explicitPos      = int($chapterPos);
+	} elsif ($fromStart) {
+		$hasExplicitStart = 1;
+		$explicitPos      = 0;
+	}
 	my $raw_cov = $podUuid
 		? "https://static.pocketcasts.com/discover/images/200/$podUuid.jpg"
 		: undef;
 	my $hint = {
-		uuid          => $epUuid,
-		podcast_uuid  => $podUuid,
-		podcast_title => $request->getParam('pod_title') || 'Pocket Casts',
-		title         => $request->getParam('title')     || 'Episode',
-		url           => $epUrl,
-		pos           => $request->getParam('pos')       || 0,
-		duration      => $request->getParam('duration')  || 0,
-		raw_cover     => $raw_cov,
-		image         => $raw_cov ? Slim::Web::ImageProxy::proxiedImage($raw_cov) : undef,
+		uuid               => $epUuid,
+		podcast_uuid       => $podUuid,
+		podcast_title      => $request->getParam('pod_title') || 'Pocket Casts',
+		title              => $request->getParam('title')     || 'Episode',
+		url                => $epUrl,
+		pos                => ($hasExplicitStart ? $explicitPos : ($request->getParam('pos') || 0)),
+		has_explicit_start => $hasExplicitStart,
+		explicit_pos       => $explicitPos,
+		duration           => $request->getParam('duration')  || 0,
+		raw_cover          => $raw_cov,
+		image              => $raw_cov ? Slim::Web::ImageProxy::proxiedImage($raw_cov) : undef,
 	};
 
-	if (!length($epUrl) && length($epUuid) && length($podUuid)) {
+	if (Plugins::TrmPocketCasts::Api::_is_valid_uuid($epUuid) && Plugins::TrmPocketCasts::Api::_is_valid_uuid($podUuid)) {
 		$request->setStatusProcessing();
 		return Plugins::TrmPocketCasts::Api::resolve_episode($acc, $podUuid, $epUuid, $hint, sub {
 			$play_ep->($_[0]);

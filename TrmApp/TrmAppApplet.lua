@@ -1651,6 +1651,7 @@ function _playPocketEp(self, ep, acc, startPos)
 		"title:" .. _s(ep.title or "Episode"), "pod_title:" .. _s(ep.podcast_title or "Pocket Casts"),
 		"pos:" .. _s((startPos ~= nil) and startPos or (ep.pos or 0)), "duration:" .. _s(ep.duration or 0),
 	}, acc)
+	if startPos ~= nil then _ins(cmd, "start_pos:" .. _s(startPos)) end
 	if ep.url and ep.url ~= "" then _ins(cmd, "url:" .. _s(ep.url)) end
 	self:_rpc(cmd, function(_, err)
 		if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", _s(err)))
