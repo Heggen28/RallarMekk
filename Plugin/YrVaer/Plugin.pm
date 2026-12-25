@@ -22,6 +22,7 @@ use Slim::Control::Request;
 use Slim::Networking::SimpleAsyncHTTP;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 use URI::Escape qw(uri_escape_utf8);
 
@@ -65,6 +66,12 @@ sub shutdownPlugin {
 
 sub getDisplayName { 'PLUGIN_YRVAER' }
 
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
+
 sub _refresh {
 	Slim::Utils::Timers::killTimers(undef, \&_refresh);
 	Slim::Utils::Timers::setTimer(undef, time() + 60 * ($prefs->get('minutes') || 60), \&_refresh);
@@ -88,8 +95,8 @@ sub _where {
 
 # $ok->($cache) eller $fail->($melding)
 sub _fetch {
-	my ($n, $ok, $fail) = @_;
-	my ($lat, $lon) = _where($n) or return $fail->('ugyldig sted');
+	my ($n, $ok, $fail, $client) = @_;
+	my ($lat, $lon) = _where($n) or return $fail->(_tr($client, 'PLUGIN_YRVAER_ERR_INVALID_PLACE'));
 	my $key = "$lat,$lon";
 	my $c   = $cache{$key};
 	return $ok->($c) if $c && time() < $c->{expires};
@@ -98,7 +105,7 @@ sub _fetch {
 		sub {
 			my $http = shift;
 			my $rows = eval { _rows(from_json($http->content)) };
-			return $fail->('kunne ikke lese varselet') unless $rows && @$rows;
+			return $fail->(_tr($client, 'PLUGIN_YRVAER_ERR_READ_FORECAST')) unless $rows && @$rows;
 			my $exp = HTTP::Date::str2time($http->headers->header('Expires') || '') || 0;
 			my $min = time() + 600;
 			$exp = $min if $exp < $min;
@@ -117,6 +124,7 @@ sub _fetch {
 
 sub weatherQuery {
 	my $request = shift;
+	my $client  = $request->client();
 	my $n = $request->getParam('sted') || 1;
 	$n = 1 unless $n =~ /^[123]$/;
 	$request->setStatusProcessing();
@@ -139,6 +147,7 @@ sub weatherQuery {
 			$request->addResult('error', $_[0]);
 			$request->setStatusDone();
 		},
+		$client,
 	);
 }
 
@@ -152,6 +161,7 @@ sub _stedsnavn {
 # Nominatim ber om høyst ett søk i sekundet, og at svar huskes
 sub searchQuery {
 	my $request = shift;
+	my $client  = $request->client();
 	my $q = $request->getParam('q') // '';
 	utf8::decode($q) unless utf8::is_utf8($q);
 	$q =~ s/^\s+|\s+$//g;
@@ -169,16 +179,16 @@ sub searchQuery {
 		$request->addResult('error', $_[0]);
 		$request->setStatusDone();
 	};
-	return $feil->('Skriv minst to tegn') if length $q < 2 || length $q > 100;
+	return $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_MIN_CHARS')) if length $q < 2 || length $q > 100;
 	return $svar->($funnet{lc $q}) if $funnet{lc $q};
-	return $feil->('Vent et sekund og søk igjen') if time() - $sisteSok < 2;
+	return $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_RATE_LIMIT')) if time() - $sisteSok < 2;
 	$sisteSok = time();
 
 	$request->setStatusProcessing();
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
 			my $d = eval { from_json($_[0]->content) };
-			return $feil->('Uleselig svar fra stedssøket') unless ref $d eq 'ARRAY';
+			return $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_BAD_RESPONSE')) unless ref $d eq 'ARRAY';
 			# byer og postnummer før hele kommuner og land
 			my @t = sort { (($a->{type} // '') eq 'administrative') <=> (($b->{type} // '') eq 'administrative') }
 				grep { ref($_) eq 'HASH' && $_->{lat} && $_->{lon} && $_->{display_name} } @$d;
@@ -192,18 +202,19 @@ sub searchQuery {
 			$funnet{lc $q} = \@ut;
 			$svar->(\@ut);
 		},
-		sub { $feil->("Stedssøket svarte ikke: $_[1]") },
+		sub { $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_NO_ANSWER', $_[1])) },
 		{ timeout => 15 },
 	)->get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=nb&q=' . uri_escape_utf8($q), @UA);
 }
 
 sub placesQuery {
 	my $request = shift;
+	my $client  = $request->client();
 	my $i = 0;
 	for my $n (1 .. 3) {
 		next unless _where($n);
 		$request->addResultLoop('places_loop', $i, 'sted', $n);
-		$request->addResultLoop('places_loop', $i, 'name', _p('place', $n) || "Sted $n");
+		$request->addResultLoop('places_loop', $i, 'name', _p('place', $n) || _tr($client, 'PLUGIN_YRVAER_PLACE_N', $n));
 		$i++;
 	}
 	$request->addResult('count', $i);

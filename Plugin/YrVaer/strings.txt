@@ -49,3 +49,31 @@ PLUGIN_YRVAER_MINUTES
 PLUGIN_YRVAER_MINUTES_DESC
 	EN	From 15 to 360 minutes.
 	NO	Fra 15 til 360 minutter.
+
+PLUGIN_YRVAER_ERR_INVALID_PLACE
+	EN	invalid place
+	NO	ugyldig sted
+
+PLUGIN_YRVAER_ERR_READ_FORECAST
+	EN	could not read the forecast
+	NO	kunne ikke lese varselet
+
+PLUGIN_YRVAER_ERR_MIN_CHARS
+	EN	Enter at least two characters
+	NO	Skriv minst to tegn
+
+PLUGIN_YRVAER_ERR_RATE_LIMIT
+	EN	Wait a second and search again
+	NO	Vent et sekund og søk igjen
+
+PLUGIN_YRVAER_ERR_BAD_RESPONSE
+	EN	Unreadable response from place search
+	NO	Uleselig svar fra stedssøket
+
+PLUGIN_YRVAER_ERR_NO_ANSWER
+	EN	Place search did not answer: %s
+	NO	Stedssøket svarte ikke: %s
+
+PLUGIN_YRVAER_PLACE_N
+	EN	Place %s
+	NO	Sted %s
