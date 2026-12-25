@@ -1517,7 +1517,13 @@ function openRoonMode(self, roonIpArg)
 			-- Roon tar ikke imot «mixer volume»-kommandoer: endre Touch-ens eget volum (som Roon også ser)
 			local steg = _inside(bVolP, x, y) and 5 or -5
 			pcall(function()
-				local naa = tonumber(lp:getVolume()) or 50
+				local naa = tonumber(lp:getVolume())
+				if not naa then
+					-- Ukjent volum: ikke gjett, det kan bli mye høyere enn det var
+					statusMsg = tostring(self:string("TRMAPP_VOLUME_WAIT"))
+					w:reDraw()
+					return
+				end
 				local v = math.max(0, math.min(100, math.abs(naa) + steg))
 				if naa < 0 and steg < 0 and lp.volumeLocal then
 					-- Dempet (negativt volum): volum ned senker nivået, men skal ikke slå på lyden

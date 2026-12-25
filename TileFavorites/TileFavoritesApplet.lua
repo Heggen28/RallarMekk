@@ -1233,7 +1233,13 @@ function _volume(self, delta)
 	if not self.player then return end
 	local maxV = self:_effectiveMaxVol()
 	if delta > 0 and maxV < 100 then
-		local naa = tonumber(self.status.volume) or 0
+		local naa = tonumber(self.status.volume)
+		if not naa then
+			-- Ukjent volum: hent det først, ellers kan trykket gå over volumsperren
+			self:_setStatusText(tostring(self:string("TILEFAV_VOLUME_WAIT")))
+			self:_refreshAfter(100)
+			return
+		end
 		if naa >= maxV then
 			self:_setStatusText("Volumsperre: maks " .. maxV .. " %")
 			return

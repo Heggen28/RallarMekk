@@ -1,3 +1,7 @@
 TRMAPP_TITLE
 	EN	RallarMekk Apps
 	NO	RallarMekk Apper
+
+TRMAPP_VOLUME_WAIT
+	EN	Reading the volume ...
+	NO	Henter volum ...

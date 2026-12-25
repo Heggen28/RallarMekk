@@ -18,3 +18,7 @@ TILEFAV_FASTE
 TILEFAV_BARN
 	EN	Child mode (hold the house for five seconds)
 	NO	Barnemodus (hold huset i fem sekunder)
+
+TILEFAV_VOLUME_WAIT
+	EN	Reading the volume ...
+	NO	Henter volum ...
