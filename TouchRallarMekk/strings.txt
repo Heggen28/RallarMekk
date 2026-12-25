@@ -9,3 +9,7 @@ TRM_OPPSETT
 TRM_FEIL
 	EN	RallarMekk setup failed. Try installing it again.
 	NO	Oppsettet av RallarMekk feilet. Prøv å installere på nytt.
+
+TRM_FEIL_PLASS
+	EN	Not enough free space on the Touch.
+	NO	For lite ledig plass på Touch-en.
