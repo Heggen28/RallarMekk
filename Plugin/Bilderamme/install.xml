@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_BILDERAMME</name>
 	<module>Plugins::Bilderamme::Plugin</module>
-	<version>0.5.3</version>
+	<version>0.5.4</version>
 	<description>PLUGIN_BILDERAMME_DESC</description>
 	<creator>RallarMekk</creator>
 	<icon>plugins/Bilderamme/html/images/plugin-ikon.png</icon>

@@ -45,3 +45,83 @@ PLUGIN_BILDERAMME_BAD
 PLUGIN_BILDERAMME_STATUS
 	EN	Last update
 	NO	Siste henting
+
+PLUGIN_BILDERAMME_UNIT_SECONDS
+	EN	seconds
+	NO	sekunder
+
+PLUGIN_BILDERAMME_UNIT_MINUTE
+	EN	minute
+	NO	minutt
+
+PLUGIN_BILDERAMME_UNIT_MINUTES
+	EN	minutes
+	NO	minutter
+
+PLUGIN_BILDERAMME_UNIT_HOUR
+	EN	hour
+	NO	time
+
+PLUGIN_BILDERAMME_UNIT_HOURS
+	EN	hours
+	NO	timer
+
+PLUGIN_BILDERAMME_DECIMAL
+	EN	.
+	NO	,
+
+PLUGIN_BILDERAMME_NOT_FOUND
+	EN	Not found
+	NO	finnes ikke
+
+PLUGIN_BILDERAMME_STATUS_NO_ALBUMS
+	EN	no albums
+	NO	ingen album
+
+PLUGIN_BILDERAMME_STATUS_NO_VALID_LINK
+	EN	no valid album link; showing saved photos
+	NO	ingen gyldig albumlenke; viser lagrede bilder
+
+PLUGIN_BILDERAMME_STATUS_FETCHING
+	EN	loading ...
+	NO	henter ...
+
+PLUGIN_BILDERAMME_STATUS_READ_FAILED
+	EN	could not read the albums; showing saved photos
+	NO	kunne ikke lese albumene; viser lagrede bilder
+
+PLUGIN_BILDERAMME_STATUS_NO_PHOTOS
+	EN	found no photos in the albums; showing saved photos
+	NO	fant ingen bilder i albumene; viser lagrede bilder
+
+PLUGIN_BILDERAMME_ERR_NO_ALBUM_KEY
+	EN	could not find the album key
+	NO	fant ikke albumnøkkelen
+
+PLUGIN_BILDERAMME_ERR_PARSE
+	EN	could not read response: %s
+	NO	svaret kunne ikke leses: %s
+
+PLUGIN_BILDERAMME_STATUS_PROGRESS
+	EN	loading %d of %d
+	NO	henter %d av %d
+
+PLUGIN_BILDERAMME_STATUS_SAVE_NONE
+	EN	could not save any photos; showing the previous ones
+	NO	fikk ikke lagret noen bilder; viser de gamle
+
+PLUGIN_BILDERAMME_STATUS_COUNT
+	EN	%d photos
+	NO	%d bilder
+
+PLUGIN_BILDERAMME_STATUS_ERR_COUNT
+	EN	%d failed
+	NO	%d feilet
+
+PLUGIN_BILDERAMME_STATUS_FAIL_ALBUMS
+	EN	%d album(s) could not be read
+	NO	%d album kunne ikke leses
+
+PLUGIN_BILDERAMME_STATUS_SAVE_LIST_FAILED
+	EN	could not save the photo list
+	NO	kunne ikke lagre bildelista

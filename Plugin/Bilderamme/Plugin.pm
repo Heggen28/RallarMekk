@@ -25,6 +25,7 @@ use Slim::Control::Request;
 use Slim::Networking::SimpleAsyncHTTP;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 use Slim::Web::HTTP;
 use Slim::Web::Pages;
@@ -165,7 +166,7 @@ sub imageHandler {
 		Slim::Web::HTTP::sendStreamingFile($httpClient, $response, 'image/jpeg', $path);
 		return;
 	}
-	my $body = 'finnes ikke';
+	my $body = string('PLUGIN_BILDERAMME_NOT_FOUND');
 	$response->code(404);
 	$response->content_type('text/plain');
 	$response->content_length(length $body);
@@ -185,11 +186,11 @@ sub refresh {
 	unless (@urls) {
 		# tøm bare når feltet er tomt, ikke ved en skrivefeil i lenken
 		my $tomt = ($prefs->get('albums') || '') !~ /\S/;
-		$status = $tomt ? 'ingen album' : 'ingen gyldig albumlenke; viser lagrede bilder';
+		$status = $tomt ? string('PLUGIN_BILDERAMME_STATUS_NO_ALBUMS') : string('PLUGIN_BILDERAMME_STATUS_NO_VALID_LINK');
 		_save([]) if $tomt;
 		return;
 	}
-	$status = 'henter ...';
+	$status = string('PLUGIN_BILDERAMME_STATUS_FETCHING');
 	_albums($r, \@urls, [], 0);
 }
 
@@ -200,7 +201,7 @@ sub _albums {
 	if (!@$urls) {
 		# kan ikke noe leses, beholdes det som alt er lagret
 		if (!@$items) {
-			$status = $fail ? 'kunne ikke lese albumene; viser lagrede bilder' : 'fant ingen bilder i albumene; viser lagrede bilder';
+			$status = $fail ? string('PLUGIN_BILDERAMME_STATUS_READ_FAILED') : string('PLUGIN_BILDERAMME_STATUS_NO_PHOTOS');
 			$log->error($status);
 			if ($fail && !$startupRetryDone) {
 				$startupRetryDone = 1;
@@ -222,7 +223,7 @@ sub _albums {
 			my $http = shift;
 			my $finalUrl = eval { $http->url } || $url;
 			my ($album, $auth) = Plugins::Bilderamme::Album::albumKeys($http->content, $finalUrl);
-			return $bad->('fant ikke albumnøkkelen') unless $album;
+			return $bad->(string('PLUGIN_BILDERAMME_ERR_NO_ALBUM_KEY')) unless $album;
 			my $nr = scalar @$urls;
 			_page($r, $album, $auth, undef, [], 1, sub { $_->{album} = $nr for @{ $_[0] }; _albums($r, $urls, [@$items, @{ $_[0] }], $fail) }, $bad);
 		},
@@ -238,7 +239,7 @@ sub _page {
 	Slim::Networking::SimpleAsyncHTTP->new(
 		sub {
 			my ($items, $next) = eval { Plugins::Bilderamme::Album::parsePage(shift->content) };
-			return $bad->("svaret kunne ikke leses: $@") if $@;
+			return $bad->(sprintf(string('PLUGIN_BILDERAMME_ERR_PARSE'), $@)) if $@;
 			my @all = (@$got, @$items);
 			return $done->(\@all) if !$next || $n >= 70;
 			_page($r, $album, $auth, $next, \@all, $n + 1, $done, $bad);
@@ -276,7 +277,7 @@ sub _fetch {
 	my ($r, $names, $todo, $err, $fail) = @_;
 	return if $r != $run;
 	$ferdig = @$names - @$todo;
-	$status = "henter $ferdig av $totalt" if @$todo;
+	$status = sprintf(string('PLUGIN_BILDERAMME_STATUS_PROGRESS'), $ferdig, $totalt) if @$todo;
 	my $i = shift @$todo;
 	if (!$i) {
 		$totalt = 0;
@@ -301,7 +302,7 @@ sub _finish {
 	my ($names, $err, $fail) = @_;
 	my @have = grep { -s catfile(dir(), $_->{file}) } @$names;
 	if (!@have) {
-		$status = 'fikk ikke lagret noen bilder; viser de gamle';
+		$status = string('PLUGIN_BILDERAMME_STATUS_SAVE_NONE');
 		$log->error($status);
 		return;
 	}
@@ -311,7 +312,9 @@ sub _finish {
 		push @have, grep { !$new{ $_->{file} } } _list();
 	}
 	_save(\@have) or return;
-	$status = scalar(@have) . ' bilder' . ($err ? ", $err feilet" : '') . ($fail ? ", $fail album kunne ikke leses" : '');
+	$status = sprintf(string('PLUGIN_BILDERAMME_STATUS_COUNT'), scalar(@have))
+		. ($err ? ', ' . sprintf(string('PLUGIN_BILDERAMME_STATUS_ERR_COUNT'), $err) : '')
+		. ($fail ? ', ' . sprintf(string('PLUGIN_BILDERAMME_STATUS_FAIL_ALBUMS'), $fail) : '');
 	$log->error($status) if $err || $fail;
 }
 
@@ -333,7 +336,7 @@ sub _write {
 sub _save {
 	my $names = shift;
 	unless (_write('liste.txt', join '', map { "$_->{file} $_->{type} $_->{album}\n" } @$names)) {
-		$status = 'kunne ikke lagre bildelista';
+		$status = string('PLUGIN_BILDERAMME_STATUS_SAVE_LIST_FAILED');
 		$log->error("$status: $!");
 		return 0;
 	}

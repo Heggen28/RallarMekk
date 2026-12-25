@@ -9,14 +9,22 @@
 <input type="hidden" name="pref_seconds" id="pref_seconds" value="[% prefs.pref_seconds | html %]">
 <input type="range" id="bilderamme_tid" min="0" max="16" step="1" style="width:360px;max-width:90%">
 <strong id="bilderamme_tidtekst"></strong>
+<div id="bilderamme-i18n" hidden
+	data-seconds="[% "PLUGIN_BILDERAMME_UNIT_SECONDS" | string | html %]"
+	data-minute="[% "PLUGIN_BILDERAMME_UNIT_MINUTE" | string | html %]"
+	data-minutes="[% "PLUGIN_BILDERAMME_UNIT_MINUTES" | string | html %]"
+	data-hour="[% "PLUGIN_BILDERAMME_UNIT_HOUR" | string | html %]"
+	data-hours="[% "PLUGIN_BILDERAMME_UNIT_HOURS" | string | html %]"
+	data-decimal="[% "PLUGIN_BILDERAMME_DECIMAL" | string | html %]"></div>
 <script>
 (function () {
 	var trinn = [5, 10, 15, 20, 30, 45, 60, 120, 180, 300, 600, 900, 1800, 2700, 3600, 5400, 7200];
 	var felt = document.getElementById('pref_seconds'), tid = document.getElementById('bilderamme_tid'), tekst = document.getElementById('bilderamme_tidtekst');
+	var i18n = document.getElementById('bilderamme-i18n').dataset;
 	function navn(s) {
-		if (s < 60) return s + ' sekunder';
-		if (s < 3600) return s / 60 === 1 ? '1 minutt' : s / 60 + ' minutter';
-		return s === 3600 ? '1 time' : String(s / 3600).replace('.', ',') + ' timer';
+		if (s < 60) return s + ' ' + i18n.seconds;
+		if (s < 3600) return s / 60 === 1 ? '1 ' + i18n.minute : s / 60 + ' ' + i18n.minutes;
+		return s === 3600 ? '1 ' + i18n.hour : String(s / 3600).replace('.', i18n.decimal) + ' ' + i18n.hours;
 	}
 	var naa = parseInt(felt.value, 10) || 10, best = 0;
 	trinn.forEach(function (s, i) { if (Math.abs(s - naa) < Math.abs(trinn[best] - naa)) best = i; });
