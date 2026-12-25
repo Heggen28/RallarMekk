@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # Checks that the plugin loads, that it installs the lock on Lyrion's side, and that the daemon is not
-# started without the lock. Lyrion is made up. Run: perl TrmCast/test/plugin.pl
+# started without the lock, and that a new room does not play when it is turned on. Lyrion is made up. Run: perl TrmCast/test/plugin.pl
 use strict;
 use warnings;
 use FindBin;
