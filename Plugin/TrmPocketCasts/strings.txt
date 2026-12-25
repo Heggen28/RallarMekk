@@ -367,8 +367,8 @@ PLUGIN_TRMPOCKETCASTS_CLEAR_UP_NEXT
 	NO	Tøm Up Next...
 
 PLUGIN_TRMPOCKETCASTS_CONFIRM_CLEAR_UP_NEXT
-	EN	Confirm clear Up Next
-	NO	Bekreft tømming av Up Next
+	EN	Clear Up Next (the first episode stays)
+	NO	Tøm Up Next (den første episoden blir stående)
 
 PLUGIN_TRMPOCKETCASTS_UP_NEXT_CLEARED
 	EN	Up Next cleared

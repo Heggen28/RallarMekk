@@ -8,13 +8,17 @@ use warnings;
 use utf8;
 
 use File::Temp qw(tempfile);
+use HTTP::Request;
 use JSON::XS::VersionOneAndTwo;
 use Time::HiRes ();
 use Time::Local qw(timegm);
+use URI;
+use Slim::Networking::Async::HTTP;
 use Slim::Networking::SimpleAsyncHTTP;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
 use Slim::Utils::Strings qw(string);
+use Slim::Utils::Timers;
 use Slim::Web::ImageProxy;
 
 my $log   = logger('plugin.trmpocketcasts');
@@ -28,6 +32,7 @@ my $SHOW_NOTES_CACHE_MAX = 4;
 my $SHOW_NOTES_CACHE_TTL = 600;
 my $CHAPTERS_CACHE_MAX   = 80;
 my $CHAPTERS_CACHE_TTL   = 600;
+my $CHAPTERS_MAX_BYTES   = 1_048_576;
 my $DEFAULT_FOLDER_UUID  = '973df93c-e4dc-41fb-879e-0c7b532ebb70';
 
 sub _tr {
@@ -1120,13 +1125,8 @@ sub _tr_lang {
 	my ($lang, $tok, $fallbackNo, @args) = @_;
 	my $l = uc($lang // 'EN');
 	$l = ($l =~ /^N[OB]/) ? 'NO' : 'EN';
-	my $s;
-	if (Slim::Utils::Strings->can('getString')) {
-		$s = eval { Slim::Utils::Strings::getString($tok, $l) };
-	}
-	if (!defined($s) || !length($s) || $s eq $tok) {
-		$s = ($l eq 'NO' && defined $fallbackNo) ? $fallbackNo : string($tok);
-	}
+	# Lyrion's string functions follow the server language and take sprintf arguments, not a language.
+	my $s = ($l eq 'NO' && defined $fallbackNo) ? $fallbackNo : string($tok);
 	return @args ? sprintf($s, @args) : $s;
 }
 
@@ -1686,6 +1686,14 @@ sub set_podcast_subscription {
 	);
 }
 
+# Up Next episode fields. Empty values are left out, since the service parses "published" as a date.
+sub _up_next_fields {
+	my ($e) = @_;
+	my %f = map { $_ => $e->{$_} } grep { defined $e->{$_} && length $e->{$_} } qw(uuid title url podcast published);
+	delete $f{published} unless ($f{published} // '') =~ /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/;
+	return \%f;
+}
+
 # Mutate Up Next queue (play_next, play_last, remove, move, reorder, clear).
 sub up_next_mutate {
 	my ($accId, $op, $params, $ok, $fail) = @_;
@@ -1754,27 +1762,35 @@ sub up_next_mutate {
 		14,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
-			$d = {} unless ref($d) eq 'HASH';
+			# Without a readable queue a "replace" change could wipe it, so stop here.
+			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'up_next/list'))
+				unless ref($d) eq 'HASH' && (ref($d->{episodes}) eq 'ARRAY' || defined $d->{serverModified});
 			my $rawSm     = $d->{serverModified};
 			my $serverMod = (defined $rawSm && $rawSm =~ /^\d+$/) ? (0 + $rawSm) : 0;
 
 			my @curEps;
 			for my $e (@{ $d->{episodes} || [] }) {
 				next unless ref($e) eq 'HASH' && defined $e->{uuid} && length $e->{uuid};
-				push @curEps, {
+				push @curEps, _up_next_fields({
 					uuid      => $e->{uuid},
-					title     => defined $e->{title} ? $e->{title} : '',
-					url       => defined $e->{url} ? $e->{url} : '',
-					podcast   => $e->{podcast} // $e->{podcastUuid} // $e->{podcast_uuid} // '',
-					published => $e->{published} // $e->{published_date} // '',
-				};
+					title     => $e->{title},
+					url       => $e->{url},
+					podcast   => $e->{podcast} // $e->{podcastUuid} // $e->{podcast_uuid},
+					published => $e->{published} // $e->{published_date},
+				});
 			}
+
+			# Nothing to rearrange, clear, or remove: do not touch the account.
+			return $ok->({ ok => 1, op => $op, count => 0 })
+				if !@curEps && $op =~ /^(?:reorder|clear|remove)$/;
+			return $ok->({ ok => 1, op => $op, count => scalar(@curEps) })
+				if $params->{only_if_present} && !grep { $_->{uuid} eq $epUuid } @curEps;
 
 			my $nowMs = _now_ms();
 
 			if ($op eq 'play_next' || $op eq 'play_last') {
 				my $title     = defined $params->{title}     ? $params->{title}     : '';
-				my $url       = defined $params->{url}       ? $params->{url}       : '';
+				my $url       = _is_valid_audio_url($params->{url}) ? $params->{url} : '';
 				my $published = defined $params->{published} ? $params->{published} : '';
 
 				# Fill missing metadata from cached podcast episodes if available.
@@ -1797,15 +1813,15 @@ sub up_next_mutate {
 
 				my $sendAdd = sub {
 					my ($t, $u, $pub) = @_;
-					my $change = {
-						action    => $action,
-						modified  => $nowMs,
+					my $change = _up_next_fields({
 						uuid      => $epUuid,
 						podcast   => $podUuid,
-						title     => defined $t   ? $t   : '',
-						url       => defined $u   ? $u   : '',
-						published => defined $pub ? $pub : '',
-					};
+						title     => $t,
+						url       => $u,
+						published => $pub,
+					});
+					$change->{action}   = $action;
+					$change->{modified} = $nowMs;
 					$postSync->($serverMod, $change, $newCount);
 				};
 
@@ -1908,13 +1924,13 @@ sub up_next_mutate {
 				return $postSync->($serverMod, $change, scalar(@reordered));
 			}
 
-			# clear
+			# clear: like the official app, keep the first episode (the one that is loaded in the player).
 			my $change = {
 				action   => 5,
 				modified => $nowMs,
-				episodes => [],
+				episodes => [ $curEps[0] ],
 			};
-			return $postSync->($serverMod, $change, 0);
+			return $postSync->($serverMod, $change, 1);
 		},
 		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
 	);
@@ -1991,15 +2007,21 @@ sub set_episode_state {
 
 				delete $listCache{"$aid:$_"} for ('in_progress', 'new_releases', 'up_next');
 
-				$ok->({
-					ok           => 1,
-					uuid         => $epUuid,
-					podcast_uuid => $podUuid,
-					status       => $resStatus,
-					pos          => $resPos,
-					starred      => $resStarred,
-					archived     => $resArchived,
-				});
+				my $done = sub {
+					$ok->({
+						ok           => 1,
+						uuid         => $epUuid,
+						podcast_uuid => $podUuid,
+						status       => $resStatus,
+						pos          => $resPos,
+						starred      => $resStarred,
+						archived     => $resArchived,
+					});
+				};
+				# Like the official app, a played or archived episode also leaves Up Next.
+				return up_next_mutate($accId, 'remove', { uuid => $epUuid, only_if_present => 1 }, $done, $done)
+					if $changes->{played} || $changes->{archived};
+				$done->();
 			},
 			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
 		);
@@ -2022,6 +2044,13 @@ sub set_episode_state {
 	);
 }
 
+# Character for a numeric entity; control characters, surrogates, and values outside Unicode are dropped.
+sub _safe_chr {
+	my ($n) = @_;
+	return '' if $n > 0x10FFFF || ($n >= 0xD800 && $n <= 0xDFFF) || ($n < 32 && $n != 9 && $n != 10);
+	return chr($n);
+}
+
 # Convert episode show_notes HTML into clean readable plain text.
 sub _html_to_readable_text {
 	my ($html) = @_;
@@ -2039,8 +2068,8 @@ sub _html_to_readable_text {
 	$s =~ s/(?:&#39;|&apos;)/'/gi;
 	$s =~ s/&lt;/</gi;
 	$s =~ s/&gt;/>/gi;
-	$s =~ s/&#(\d+);/($1 <= 0x10FFFF ? chr($1) : '')/ge;
-	$s =~ s/&#x([0-9a-fA-F]+);/(hex($1) <= 0x10FFFF ? chr(hex($1)) : '')/ge;
+	$s =~ s/&#(\d+);/_safe_chr($1)/ge;
+	$s =~ s/&#x([0-9a-fA-F]{1,8});/_safe_chr(hex($1))/ge;
 	$s =~ s/&amp;/&/gi;
 	$s =~ s/\r\n?/\n/g;
 	$s =~ s/[ \t]+/ /g;
@@ -2096,6 +2125,43 @@ sub _is_safe_public_https_url {
 	# Require a valid public FQDN with at least one dot.
 	return 0 unless $host =~ /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 	return 1;
+}
+
+# GET a public HTTPS address from a podcast feed: every redirect is checked, max 1 MB and 12 seconds in total.
+sub _get_public_https {
+	my ($url, $hops, $ok, $fail, $deadline) = @_;
+	return $fail->('address not allowed') unless _is_safe_public_https_url($url);
+	$deadline ||= Time::HiRes::time() + 12;
+	my $left = $deadline - Time::HiRes::time();
+	return $fail->('timeout') if $left <= 0;
+
+	my $http = Slim::Networking::Async::HTTP->new;
+	my $finished = 0;
+	my $end = sub {
+		my ($cb, @args) = @_;
+		return if $finished++;
+		$cb->(@args);
+	};
+	Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+		return if $finished;
+		$http->disconnect;
+		$end->($fail, 'timeout');
+	});
+	$http->send_request({
+		request     => HTTP::Request->new(GET => $url, [ 'Accept-Encoding' => 'identity', 'User-Agent' => $UA ]),
+		maxRedirect => 0,
+		Timeout     => $left > 8 ? 8 : $left,
+		readLimit   => $CHAPTERS_MAX_BYTES,
+		onBody      => sub { $end->($ok, $_[0]->response->content) },
+		onError     => sub {
+			my ($h, $err) = @_;
+			my $res = $h->response;
+			my $loc = ($res && ($res->code || 0) =~ /^30[1237]$/) ? $res->header('Location') : undef;
+			return $end->($fail, $err) unless defined $loc && length $loc && $hops > 0;
+			my $next = URI->new_abs($loc, $url)->as_string;
+			$end->(sub { _get_public_https($next, $hops - 1, $ok, $fail, $deadline) });
+		},
+	});
 }
 
 sub _show_notes_cache_get {
@@ -2260,9 +2326,9 @@ sub episode_details {
 		# 3. Fetch external chapters_url if present and safe public HTTPS.
 		my $chUrl = $snEntry->{chapters_url} || '';
 		if (length($chUrl) && _is_safe_public_https_url($chUrl)) {
-			return Slim::Networking::SimpleAsyncHTTP->new(
+			return _get_public_https($chUrl, 3,
 				sub {
-					my $d = _decode_json_response($_[0]->content);
+					my $d = _decode_json_response($_[0]);
 					my $raw = (ref($d) eq 'HASH' && ref($d->{chapters}) eq 'ARRAY') ? $d->{chapters}
 						: (ref($d) eq 'ARRAY' ? $d : []);
 					my $parsed = _parse_chapters($raw);
@@ -2270,11 +2336,6 @@ sub episode_details {
 					$emit->($snEntry, $parsed);
 				},
 				sub { $emit->($snEntry, []) },
-				{ timeout => 8 },
-			)->get(
-				$chUrl,
-				'Accept-Encoding' => 'identity',
-				'User-Agent'      => $UA,
 			);
 		}
 

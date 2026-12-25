@@ -567,8 +567,8 @@ TRMAPP_PC_CLEAR_QUEUE_TITLE
 	NO	Tømme køen?
 
 TRMAPP_PC_CLEAR_QUEUE_MSG
-	EN	Remove all episodes from Up Next?
-	NO	Fjerne alle episoder fra Up Next?
+	EN	Remove all episodes except the first one from Up Next?
+	NO	Fjerne alle episoder unntatt den første fra Up Next?
 
 TRMAPP_PC_CLEAR_QUEUE_CONFIRM
 	EN	Clear queue
