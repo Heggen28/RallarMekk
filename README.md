@@ -1,8 +1,8 @@
 # RallarMekk
 
-> **Beta (v0.9.0-beta.6).** This is an early public test version. Expect rough edges, and take a backup before you install.
+> **Beta (v0.9.0-beta.7).** This is an early public test version. Expect rough edges, and take a backup before you install.
 
-RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of ten server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, Pocket Casts, weather, photo frame, a large alarm screen, rules per player, a Chromecast bridge, and a secure connection home when you travel.
+RallarMekk adds new features to Logitech Squeezebox players that run with [Lyrion Music Server](https://lyrion.org/). It consists of ten server plugins and a set of applets for Squeezebox Touch and Squeezebox Duet: tile boards, NRK Radio, full Pocket Casts integration, weather, photo frame, a large alarm screen, rules per player, a Chromecast bridge, and a secure connection home when you travel.
 
 The companion Android app, [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil), has its own repository.
 
@@ -39,13 +39,13 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | :--- | :--- |
 | NRK Radio: go back up to 3 hours, or start a programme from the beginning | The **PlayHLS** plugin for Lyrion. Ordinary live radio works without it |
 | NRK Radio | Some content may only be available in Norway |
-| Pocket Casts, TIDAL, Spotify | Your own account. TIDAL and Spotify also need their own Lyrion plugins |
+| Pocket Casts, TIDAL, Spotify | Your own account. TIDAL and Spotify also need their own Lyrion plugins. Pocket Casts folders require a Pocket Casts Plus subscription |
 | Photo frame | A Google Photos album shared with a link |
 | Alarm sounds in `TrmRettigheter` | piCorePlayer, with your own sound files in `/mnt/mmcblk0p2/Vekkerklokkelyder/` |
 | Chromecast bridge (`TrmCast`) | Any other Chromecast bridge in Lyrion, such as CastBridge, switched off. MP3 output needs LAME on the server, FLAC does not. Tested on piCorePlayer (Raspberry Pi 5) and 64-bit Linux, and partly on Windows. **Not tested** on a real Mac, FreeBSD or 32-bit system. Google Nest Hub screens can stop responding to Cast until they are restarted. The cause is not known, and TrmCast cannot wake them |
 | Applets on the Touch | Lyrion **without** an HTTP password, because the Touch fetches the package from Lyrion |
 | Pairing a phone | The tunnel on piCorePlayer, and a home network of the ordinary type (one private IPv4 network, such as `10.0.0.x`) |
-| Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta.** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
+| Android app [RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil) | **Yes, as a beta (`v0.9.0-beta.7`).** It needs Android 8.0 or newer on a 64-bit ARM phone (`arm64-v8a`) |
 
 **Language:** menus and settings are in English and Norwegian. The server pages follow the language set in Lyrion, and the applets follow the language set on the Touch or Duet.
 
@@ -55,7 +55,8 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 - **Annen Linux, Docker, NAS, Windows og macOS:** utvidelsene kan virke, men er ikke prøvd. SSH-tunnelen virker ikke der. Bruk VPN.
 - **Fliser, vekkerskjerm og skjermsparere** virker bare på Squeezebox Touch, ikke på Radio eller Jivelite.
 - **Spole bakover i NRK direkte** krever utvidelsen PlayHLS.
-- **Mobilappen** finnes som beta i sitt eget repo, [RallarMekk-Mobil](https://github.com/Heggen28/RallarMekk-Mobil).
+- **Pocket Casts (`2.2.8`):** full støtte for søk, Oppdag (med norske overskrifter), podkastsider, alle episoder med sortering og søk, Up Next-kø, spilt/uspilt, stjerne, arkiv, episodetekst, kapitler, Plus-mapper, smarte filtre, stjernemerkede og lyttehistorikk.
+- **Mobilappen** finnes som beta (`v0.9.0-beta.7`) i sitt eget repo, [RallarMekk-Mobil](https://github.com/Heggen28/RallarMekk-Mobil).
 
 ### Before you report a problem
 
@@ -72,7 +73,7 @@ Remove addresses, user names and passwords from the log first. Reports about unt
 
 ## Read this before you install
 
-- **The Touch applets change the system on your Squeezebox Touch.** The installer replaces applets, can change the screensaver settings and restarts the player. It saves a backup on the Touch first.
+- **The Touch applets change the system on your Squeezebox Touch.** The installer replaces applets, can change the screensaver settings and restarts the player. It checks available free space and saves a backup on the Touch first.
 - **The tunnel setup changes the system on piCorePlayer.** It adds system users, SSH keys, a root-owned helper script and settings for a separate `sshd`. Use it only if you understand and want this. The other plugins do not need it.
 - **Anyone who can reach Lyrion on port 9000 has full control of Lyrion.** Lyrion treats your home network as trusted, and so does RallarMekk. Never forward port 9000 or 3483 in your router, and keep guests and untrusted devices on a separate network.
 - **Keep a backup** of your Lyrion settings and, on piCorePlayer, of the SD card.
@@ -96,9 +97,9 @@ Each plugin works on its own. If you switch one off, the others keep working, an
 
 | Plugin | Name in Lyrion | What it does |
 | :--- | :--- | :--- |
-| `TrmTouchBoard` | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets for the Applet Installer |
+| `TrmTouchBoard` (`2.2.6`) | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets (`0.9.0-beta.7`) for the Applet Installer |
 | `TrmNrkRadio` | RallarMekk NRK Radio | Live channels, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
-| `TrmPocketCasts` | RallarMekk Pocket Casts | Up Next, episodes in progress, subscriptions, and two-way sync per account |
+| `TrmPocketCasts` (`2.2.8`) | RallarMekk Pocket Casts | Full Pocket Casts client per account: search, Discover, podcast pages & subscribe/unsubscribe, full episode archives, Up Next queue, episode status, show notes, chapters, Plus folders, smart filters, starred & history, and two-way sync |
 | `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
 | `TrmVekker` | RallarMekk Alarm Restore | Puts back the music that was playing before the alarm |
 | `YrVaer` | RallarMekk Weather | Weather forecast for the Touch screensaver, stored on the server |
@@ -111,13 +112,31 @@ Folder names and internal names start with `Trm`. They are kept as they are so t
 
 ---
 
+## Pocket Casts in RallarMekk (`TrmPocketCasts 2.2.8`)
+
+Pocket Casts works consistently across **Lyrion OPML menus**, **Squeezebox Touch (`TrmApp`)**, and **[RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil)** (`v0.9.0-beta.7`):
+
+- **Search & Discover:** Global search for both podcasts and episodes, plus Discover sections (popular, trending, featured, curated lists, personal recommendations, and categories) with region selection and localized English/Norwegian headings.
+- **Podcast pages & full episode archives:** Descriptions, author, artwork, subscription status, and subscribe/unsubscribe (with confirmation). Browse all episodes in pages without the old 40/80 item caps, sort (newest, oldest, shortest, longest, title), search within a podcast, and play older archive episodes directly.
+- **Up Next & episode actions:** Play next, play last, remove, reorder, and clear Up Next (with confirmation). Mark any episode played or unplayed, star/unstar, and archive/unarchive (with a show/hide archived toggle).
+- **Show notes & chapters:** Cleaned show notes (with clickable timestamps and links in RallarMekk Mobil, and concise summaries on Touch) plus chapter lists with direct jump-to-chapter via seek.
+- **Library (Folders, Filters, Starred & History):**
+  - **Plus-gated folders:** Automatically checks account subscription status and displays podcast folders (browse, create, rename, move podcasts, delete) only when Pocket Casts Plus is active.
+  - **Smart filters & manual playlists:** Evaluates smart filters with non-blocking batched podcast scanning and shows a clear *"Limited list (X of Y podcasts checked)"* notice when a large subscription list hits the scan budget. Filters that require the phone-only *"Downloaded"* rule display a clear notice explaining that offline downloads are not available in Lyrion.
+  - **Starred episodes & listening history:** Dedicated lists with direct playback and podcast lookup.
+- **Not included in `v0.9.0-beta.7`:** Bookmarks, Cloud Files (Files), and `scope=mobile` login are deferred. Offline downloads, playback speed, trim silence, volume boost, ratings, account edits, and AI features are intentionally excluded.
+
+---
+
 ## Install on a Squeezebox Touch
 
-You need **RallarMekk Touch Board** on the server. SSH is not needed.
+You need **RallarMekk Touch Board** (`2.2.6`) on the server. SSH is not needed.
 
 1. On the Touch, open **Settings → Advanced → Applet Installer**.
-2. Choose **RallarMekk**, then **Install**. The Touch restarts.
+2. Choose **RallarMekk** (`0.9.0-beta.7`), then **Install**. The Touch restarts.
 3. The package then sets itself up, and the Touch restarts once more.
+
+**Free-space check (`oppsett.sh` / `verktoy/inst.sh`):** Before writing backups or unpacking applets, the Touch installer verifies available free flash space using BusyBox/POSIX-safe parsing so installation aborts cleanly instead of leaving a half-written setup if storage is low.
 
 **Roon on the same network:** the Applet Installer can fail to open the first time, because it also asks the Roon server. For the first install:
 
@@ -140,7 +159,7 @@ The Touch downloads the package from your own Lyrion server over HTTP, because i
 | Applet | What it does |
 | :--- | :--- |
 | `TileFavorites` | Tile boards in 4×2, 3×2 or 2×2, with cover art for what you are listening to |
-| `TrmApp` | Player screen with a two-step scrubber and undo, source menus, and switching to Roon |
+| `TrmApp` | Player screen with a two-step scrubber and undo, full NRK Radio and Pocket Casts menus, and switching to Roon |
 | `Vekkerskjerm` | Alarm screen with large Snooze and Off buttons |
 | `Nattsenking` | Lower brightness at night, with normal brightness when you touch the screen |
 | `YrWeather` | Screensaver with clock and weather forecast |

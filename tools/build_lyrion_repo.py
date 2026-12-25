@@ -12,7 +12,7 @@ Installer and serves the zip over plain HTTP from Lyrion, because SqueezePlay ca
 from GitHub (no HTTPS). It is therefore not listed as an <applet> in repo.xml.
 
 Usage:
-  python tools/build_lyrion_repo.py [--repo-slug owner/rallarmekk] [--tag v0.9.0-beta.2]
+  python tools/build_lyrion_repo.py [--repo-slug owner/rallarmekk] [--tag v0.9.0-beta.7]
 """
 import argparse
 import gzip
@@ -247,7 +247,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--tag",
-        default=os.environ.get("GITHUB_REF_NAME", "v0.9.0-beta.2"),
+        default=os.environ.get("GITHUB_REF_NAME", "v0.9.0-beta.7"),
         help="Release tag used in release download URLs",
     )
     args = parser.parse_args()
