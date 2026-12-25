@@ -1,7 +1,127 @@
 PLUGIN_TRMHJEMMEFORBINDELSE
-	NO	RallarMekk Hjemmeforbindelse
 	EN	RallarMekk Home Connection
+	NO	RallarMekk Hjemmeforbindelse
 
 PLUGIN_TRMHJEMMEFORBINDELSE_DESC
-	NO	Hjemmeforbindelse per Squeezebox Touch: av/på, status og nøkkelsperre for tunnelen hjem.
 	EN	Home connection per Squeezebox Touch: on/off, status and key block for the tunnel home.
+	NO	Hjemmeforbindelse per Squeezebox Touch: av/på, status og nøkkelsperre for tunnelen hjem.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_TITLE
+	EN	Home Connection per Touch
+	NO	Hjemmeforbindelse per Touch
+
+PLUGIN_TRMHJEMMEFORBINDELSE_HELP
+	EN	Home Connection lets the Touch find the music server both at home and away (Wi-Fi or mobile hotspot), through a secure tunnel. On/off here reaches the Touch within half a minute, as long as it has contact. If you turn it off while the Touch is away, it loses contact until you turn it back on from the Touch itself (Settings &gt; My Features). Block key shuts the Touch out from the tunnel completely.
+	NO	Hjemmeforbindelsen lar Touch-en finne musikkserveren både hjemme og borte (wifi eller delt internett fra mobilen), gjennom en sikker tunnel. Av/på her når Touch-en innen et halvt minutt, så lenge den har kontakt. Slår du den av mens Touch-en er borte, mister den kontakten til du slår den på igjen på selve Touch-en (Innstillinger &gt; Mine funksjoner). Sperr nøkkel stenger Touch-en ute fra tunnelen helt.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_READONLY_TITLE
+	EN	Read-only mode:
+	NO	Skrivebeskyttet modus:
+
+PLUGIN_TRMHJEMMEFORBINDELSE_READONLY_DESC
+	EN	Changing home connection and key status is blocked because the page was opened via a tunnel or <code>localhost</code> with an active SSH tunnel. If you are local, open Lyrion via the server's LAN IP (<code>http://&lt;LAN-IP&gt;:9000</code>) instead of <code>localhost</code>.
+	NO	Endring av hjemmeforbindelse og nøkkelstatus er sperret fordi siden er åpnet via tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, åpne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ADMIN_PIN_LABEL
+	EN	Admin PIN:
+	NO	Admin-PIN:
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ADMIN_PIN_PLACEHOLDER
+	EN	Required when saving or changing keys (from RallarMekk Mobile Server)
+	NO	Påkrevd ved lagring eller nøkkelendring (fra RallarMekk Mobilserver)
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ON_LABEL
+	EN	Home connection on
+	NO	Hjemmeforbindelse på
+
+PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_LABEL
+	EN	Status:
+	NO	Status:
+
+PLUGIN_TRMHJEMMEFORBINDELSE_KEY_LABEL
+	EN	Key:
+	NO	Nøkkel:
+
+PLUGIN_TRMHJEMMEFORBINDELSE_KEY_ALLOWED
+	EN	allowed
+	NO	tillatt
+
+PLUGIN_TRMHJEMMEFORBINDELSE_KEY_BLOCKED
+	EN	blocked
+	NO	sperret
+
+PLUGIN_TRMHJEMMEFORBINDELSE_BLOCK_KEY
+	EN	Block key
+	NO	Sperr nøkkel
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ALLOW_KEY
+	EN	Allow key
+	NO	Tillat nøkkel
+
+PLUGIN_TRMHJEMMEFORBINDELSE_NO_KEY
+	EN	No key on the server (Home Connection is not set up on this Touch)
+	NO	Ingen nøkkel på serveren (Hjemmeforbindelse er ikke lagt inn på denne Touch-en)
+
+PLUGIN_TRMHJEMMEFORBINDELSE_CONFIRM_BLOCK
+	EN	Block the key for %s? The Touch will not be able to connect via the tunnel until you allow it again.
+	NO	Sperre nøkkelen til %s? Touch-en kommer ikke inn via tunnelen før du tillater den igjen.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_CONFIRM_DEFAULT
+	EN	Confirm action
+	NO	Bekreft handling
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_ADMIN_PIN_REQUIRED
+	EN	Enable Lyrion password (Authorize) or RallarMekk Mobile Server Admin PIN before changing keys.
+	NO	Aktiver Lyrion-passord (Authorize) eller RallarMekk Mobilserver Admin-PIN før nøkkelendring.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_MAC
+	EN	Invalid MAC
+	NO	Ugyldig MAC
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_NO_KEY
+	EN	The Touch has no key on the server
+	NO	Touch-en har ingen nøkkel på serveren
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_SUDO_FAILED
+	EN	Could not update the key file via locked root script (sudo)
+	NO	Kunne ikke oppdatere nøkkelfilen via låst rotskript (sudo)
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_HOST
+	EN	Rejected invalid Host/Origin header (DNS rebinding protection). Open Lyrion via the server's LAN IP.
+	NO	Avvist ugyldig Host/Origin-header (DNS-rebinding-vern). Åpne Lyrion via serverens LAN-IP.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_POST_REQUIRED
+	EN	Action requires HTTP POST.
+	NO	Handling krever HTTP POST.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_LAN_ONLY
+	EN	Security lock: changing home connection and keys is only allowed directly from the home LAN (not via tunnel).
+	NO	Sikkerhetssperre: endring av hjemmeforbindelse og nøkler tillates kun direkte fra hjemme-LAN (ikke via tunnel).
+
+PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_CSRF
+	EN	Invalid or expired CSRF token. Reload the page.
+	NO	Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_SAVED
+	EN	Home connection settings have been saved.
+	NO	Innstillinger for hjemmeforbindelse er lagret.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_KEY_BLOCKED_MSG
+	EN	%s: key is blocked.
+	NO	%s: nøkkelen er sperret.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_KEY_ALLOWED_MSG
+	EN	%s: key is allowed again.
+	NO	%s: nøkkelen er tillatt igjen.
+
+PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_NO_CONTACT
+	EN	No contact
+	NO	Ingen kontakt
+
+PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_VIA_TUNNEL
+	EN	Via tunnel
+	NO	Via tunnelen
+
+PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_DIRECT_UNREPORTED
+	EN	Direct (not reported)
+	NO	Direkte (ikke meldt)

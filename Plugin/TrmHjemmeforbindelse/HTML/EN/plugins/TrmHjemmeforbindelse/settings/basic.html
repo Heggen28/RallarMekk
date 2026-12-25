@@ -6,18 +6,19 @@
 .trm-row label{white-space:nowrap}
 .trm-gra{color:#777;font-size:12px}
 </style>
-[% WRAPPER setting title="Hjemmeforbindelse per Touch" desc="Hjemmeforbindelsen lar Touch-en finne musikkserveren b&#229;de hjemme og borte (wifi eller delt internett fra mobilen), gjennom en sikker tunnel. Av/p&#229; her n&#229;r Touch-en innen et halvt minutt, s&#229; lenge den har kontakt. Sl&#229;r du den av mens Touch-en er borte, mister den kontakten til du sl&#229;r den p&#229; igjen p&#229; selve Touch-en (Innstillinger &gt; Mine funksjoner). Sperr n&#248;kkel stenger Touch-en ute fra tunnelen helt." %]
+[% WRAPPER setting title="PLUGIN_TRMHJEMMEFORBINDELSE_TITLE" desc="PLUGIN_TRMHJEMMEFORBINDELSE_HELP" %]
 	<input type="hidden" name="h_form_seen" value="1">
 	<input type="hidden" name="trm_csrf" value="[% trm_csrf | html %]">
+	<div id="trm-i18n" hidden data-confirm-block="[% "PLUGIN_TRMHJEMMEFORBINDELSE_CONFIRM_BLOCK" | string | html %]" data-confirm-default="[% "PLUGIN_TRMHJEMMEFORBINDELSE_CONFIRM_DEFAULT" | string | html %]"></div>
 	[% IF feil %]<div style="margin:0 0 10px 0;color:#991b1b"><b>[% feil | html %]</b></div>[% END %]
 	[% IF melding %]<div style="margin:0 0 10px 0;color:#0f5132"><b>[% melding | html %]</b></div>[% END %]
 	[% IF !er_lan_klient %]
-	<div class="trm-card" style="color:#991b1b"><b>Skrivebeskyttet modus:</b> Endring av hjemmeforbindelse og n&#248;kkelstatus er sperret fordi siden er &#229;pnet via tunnel eller <code>localhost</code> med aktiv SSH-tunnel. Sitter du lokalt, &#229;pne Lyrion via serverens LAN-IP (<code>http://&lt;LAN-IP&gt;:9000</code>) i stedet for <code>localhost</code>.</div>
+	<div class="trm-card" style="color:#991b1b"><b>[% "PLUGIN_TRMHJEMMEFORBINDELSE_READONLY_TITLE" | string %]</b> [% "PLUGIN_TRMHJEMMEFORBINDELSE_READONLY_DESC" | string %]</div>
 	[% ELSIF krever_admin_pin %]
 	<div class="trm-card">
 		<div class="trm-row">
-			<label for="trm_admin_pin"><b>Admin-PIN:</b></label>
-			<input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="P&#229;krevd ved lagring eller n&#248;kkelendring (fra RallarMekk Mobilserver)">
+			<label for="trm_admin_pin"><b>[% "PLUGIN_TRMHJEMMEFORBINDELSE_ADMIN_PIN_LABEL" | string %]</b></label>
+			<input type="password" id="trm_admin_pin" name="trm_admin_pin" autocomplete="current-password" placeholder="[% "PLUGIN_TRMHJEMMEFORBINDELSE_ADMIN_PIN_PLACEHOLDER" | string | html %]">
 		</div>
 	</div>
 	[% END %]
@@ -26,18 +27,18 @@
 		<h3>[% p.name | html %] <span class="trm-gra">[% p.mac %][% IF p.ip %] &#183; [% p.ip %][% END %]</span></h3>
 		<input type="hidden" name="h_[% p.key %]_seen" value="1">
 		<div class="trm-row">
-			<label><input type="checkbox" name="h_[% p.key %]_aktiv" value="1" [% IF p.aktiv %]checked[% END %]> Hjemmeforbindelse p&#229;</label>
-			<span>Status: <b>[% p.status | html %]</b></span>
+			<label><input type="checkbox" name="h_[% p.key %]_aktiv" value="1" [% IF p.aktiv %]checked[% END %]> [% "PLUGIN_TRMHJEMMEFORBINDELSE_ON_LABEL" | string %]</label>
+			<span>[% "PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_LABEL" | string %] <b>[% p.status | html %]</b></span>
 		</div>
 		<div class="trm-row">
 			[% IF p.nokkel == 'aktiv' %]
-			<span>N&#248;kkel: tillatt</span>
-			<input type="submit" name="h_[% p.key %]_sperr" value="Sperr n&#248;kkel" class="trm-confirm-btn" data-confirm="Sperre n&#248;kkelen til [% p.name | html %]? Touch-en kommer ikke inn via tunnelen f&#248;r du tillater den igjen.">
+			<span>[% "PLUGIN_TRMHJEMMEFORBINDELSE_KEY_LABEL" | string %] [% "PLUGIN_TRMHJEMMEFORBINDELSE_KEY_ALLOWED" | string %]</span>
+			<input type="submit" name="h_[% p.key %]_sperr" value="[% "PLUGIN_TRMHJEMMEFORBINDELSE_BLOCK_KEY" | string | html %]" class="trm-confirm-btn" data-player="[% p.name | html %]">
 			[% ELSIF p.nokkel == 'sperret' %]
-			<span>N&#248;kkel: <b>sperret</b></span>
-			<input type="submit" name="h_[% p.key %]_tillat" value="Tillat n&#248;kkel">
+			<span>[% "PLUGIN_TRMHJEMMEFORBINDELSE_KEY_LABEL" | string %] <b>[% "PLUGIN_TRMHJEMMEFORBINDELSE_KEY_BLOCKED" | string %]</b></span>
+			<input type="submit" name="h_[% p.key %]_tillat" value="[% "PLUGIN_TRMHJEMMEFORBINDELSE_ALLOW_KEY" | string | html %]">
 			[% ELSE %]
-			<span class="trm-gra">Ingen n&#248;kkel p&#229; serveren (Hjemmeforbindelse er ikke lagt inn p&#229; denne Touch-en)</span>
+			<span class="trm-gra">[% "PLUGIN_TRMHJEMMEFORBINDELSE_NO_KEY" | string %]</span>
 			[% END %]
 		</div>
 	</div>
@@ -46,7 +47,11 @@
 	document.addEventListener('click', function (ev) {
 		var el = ev.target;
 		if (el && el.classList && el.classList.contains('trm-confirm-btn')) {
-			var msg = el.getAttribute('data-confirm') || 'Bekreft handling';
+			var i18n = document.getElementById('trm-i18n');
+			var tpl = i18n ? i18n.getAttribute('data-confirm-block') : '';
+			var player = el.getAttribute('data-player') || '';
+			var fallback = (i18n && i18n.getAttribute('data-confirm-default')) || 'Confirm action';
+			var msg = el.getAttribute('data-confirm') || (tpl ? tpl.split('%s').join(player) : fallback);
 			if (!window.confirm(msg)) {
 				ev.preventDefault();
 			}

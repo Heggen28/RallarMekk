@@ -2,7 +2,7 @@
 <extension>
 	<name>PLUGIN_TRMHJEMMEFORBINDELSE</name>
 	<module>Plugins::TrmHjemmeforbindelse::Plugin</module>
-	<version>1.0.4</version>
+	<version>1.0.5</version>
 	<description>PLUGIN_TRMHJEMMEFORBINDELSE_DESC</description>
 	<creator>RallarMekk</creator>
 	<defaultState>enabled</defaultState>

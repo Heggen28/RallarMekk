@@ -21,6 +21,7 @@ use Slim::Player::Client;
 use Slim::Utils::Log;
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string);
 use Slim::Web::HTTP;
 
 my $log = Slim::Utils::Log->addLogCategory({
@@ -322,7 +323,7 @@ sub verifiserAdminPin {
 		return $fn->($peer, $pin);
 	}
 	return (1, undef) if preferences('server')->get('authorize');
-	return (0, 'Aktiver Lyrion-passord (Authorize) eller RallarMekk Mobilserver Admin-PIN før nøkkelendring.');
+	return (0, string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_ADMIN_PIN_REQUIRED'));
 }
 
 sub _canSetAktiv {
@@ -377,12 +378,12 @@ sub nokkelStatus {
 # Sperr eller tillat nøkkelen til én Touch via låst rotskript. Returnerer feiltekst eller undef.
 sub settNokkel {
 	my ($mac, $sperr) = @_;
-	$mac = _mac($mac) or return 'Ugyldig MAC';
+	$mac = _mac($mac) or return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_MAC');
 	my $st = nokkelStatus();
-	return 'Touch-en har ingen nøkkel på serveren' unless exists $st->{$mac};
+	return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_NO_KEY') unless exists $st->{$mac};
 	my $subcmd = $sperr ? 'touch-sperr' : 'touch-tillat';
 	my $feil = system('sudo', ROTSKRIPT, $subcmd, $mac);
-	return 'Kunne ikke oppdatere nøkkelfilen via låst rotskript (sudo)' if $feil != 0;
+	return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_SUDO_FAILED') if $feil != 0;
 	settAktiv($mac, 0) if $sperr;
 	$log->warn("Hjemmeforbindelse: nøkkel for $mac " . ($sperr ? 'sperret' : 'tillatt'));
 	return undef;

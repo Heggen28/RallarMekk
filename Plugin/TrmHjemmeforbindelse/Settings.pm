@@ -6,6 +6,13 @@ use utf8;
 use base qw(Slim::Web::Settings);
 use Slim::Player::Client;
 use Slim::Utils::Prefs;
+use Slim::Utils::Strings qw(string cstring);
+
+sub _tr {
+	my ($client, $tok, @args) = @_;
+	my $s = $client ? cstring($client, $tok) : string($tok);
+	return @args ? sprintf($s, @args) : $s;
+}
 
 sub name { 'PLUGIN_TRMHJEMMEFORBINDELSE' }
 sub page { 'plugins/TrmHjemmeforbindelse/settings/basic.html' }
@@ -17,7 +24,7 @@ sub handler {
 
 	my $req = defined $response ? eval { $response->request } : undef;
 	if (defined $req && !$P->can('_isValidLocalHostHeader')->($req)) {
-		$params->{feil} = 'Avvist ugyldig Host/Origin-header (DNS-rebinding-vern). Åpne Lyrion via serverens LAN-IP.';
+		$params->{feil} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_HOST');
 		$params->{er_lan_klient} = 0;
 		$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
 		$params->{rows} = [];
@@ -54,13 +61,13 @@ sub handler {
 	my $mutationAllowed = 1;
 	if ($wantsMutation) {
 		if (!$erPost) {
-			$params->{feil} = 'Handling krever HTTP POST.';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_ERR_POST_REQUIRED');
 			$mutationAllowed = 0;
 		} elsif (!$erLan) {
-			$params->{feil} = 'Sikkerhetssperre: endring av hjemmeforbindelse og nøkler tillates kun direkte fra hjemme-LAN (ikke via tunnel).';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_ERR_LAN_ONLY');
 			$mutationAllowed = 0;
 		} elsif (!$P->can('verifiserCsrfToken')->($params->{trm_csrf})) {
-			$params->{feil} = 'Ugyldig eller utløpt CSRF-token. Last inn siden på nytt.';
+			$params->{feil} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_CSRF');
 			$mutationAllowed = 0;
 		} elsif ($P->can('kreverAdminPin')->()) {
 			my ($pinOk, $pinFeil) = $P->can('verifiserAdminPin')->($peer, $params->{trm_admin_pin});
@@ -78,7 +85,7 @@ sub handler {
 				next unless defined $params->{"h_${k}_seen"};
 				$P->can('settAktiv')->(lc($c->id), $params->{"h_${k}_aktiv"} ? 1 : 0);
 			}
-			$params->{melding} = 'Innstillinger for hjemmeforbindelse er lagret.' unless defined $keyAction;
+			$params->{melding} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_SAVED') unless defined $keyAction;
 		}
 		if ($keyAction) {
 			my ($c, $hva) = @$keyAction;
@@ -86,7 +93,11 @@ sub handler {
 			if ($feil) {
 				$params->{feil} = $feil;
 			} else {
-				$params->{melding} = $c->name . ': nøkkelen er ' . ($hva eq 'sperr' ? 'sperret.' : 'tillatt igjen.');
+				$params->{melding} = _tr(
+					$client,
+					$hva eq 'sperr' ? 'PLUGIN_TRMHJEMMEFORBINDELSE_KEY_BLOCKED_MSG' : 'PLUGIN_TRMHJEMMEFORBINDELSE_KEY_ALLOWED_MSG',
+					$c->name
+				);
 			}
 		}
 	}
@@ -101,9 +112,9 @@ sub handler {
 		my $ip = ($c->ip // '');
 		my $status;
 		if ($m && time() - $m->{tid} < 120) { $status = $m->{status} }
-		elsif (!$c->connected)             { $status = 'Ingen kontakt' }
-		elsif ($ip eq '127.0.0.1')          { $status = 'Via tunnelen' }
-		else                                { $status = 'Direkte (ikke meldt)' }
+		elsif (!$c->connected)             { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_NO_CONTACT') }
+		elsif ($ip eq '127.0.0.1')          { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_VIA_TUNNEL') }
+		else                                { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_DIRECT_UNREPORTED') }
 		push @rows, { key => $k, mac => $mac, name => $c->name,
 		              aktiv => $P->can('aktiv')->($mac), status => $status,
 		              ip => $ip, nokkel => $nokler->{$mac} // 'mangler' };
