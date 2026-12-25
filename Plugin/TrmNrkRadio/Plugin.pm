@@ -40,6 +40,8 @@ sub getDisplayName { 'PLUGIN_TRMNRKRADIO' }
 my %sessions;   # client_id (MAC) => aktiv økt for denne tjenesten
 my %urlMeta;    # strøm-URL => metadata for Lyrions «spilles nå»
 my %playSeq;    # client_id => løpenummer mot dobbeltklikk
+my %begun;      # client_id => siste løpenummer som er meldt med «trm playbegin»
+my %stopped;    # client_id => løpenumre til og med dette er avbrutt av stopp, pause eller av
 my %lastBegin;  # client_id => hvilken TRM-plugin som sist startet avspilling (fra «trm playbegin»)
 my $ME = 'TrmNrkRadio';
 
@@ -103,14 +105,16 @@ sub _beginPlay {
 	_syncClientSession($client, 1) if $sessions{$cid};
 	$lastBegin{$cid} = $ME;
 	# Si fra til de andre TRM-pluginene (de lytter på «trm playbegin»)
-	Slim::Control::Request::executeRequest($client, ['trm', 'playbegin', "src:$ME"]);
-	return { seq => ++$playSeq{$cid} };
+	my $seq = ++$playSeq{$cid};
+	Slim::Control::Request::executeRequest($client, ['trm', 'playbegin', "src:$ME", "seq:$seq"]);
+	return { seq => $seq };
 }
 
 sub _isCurrentPlay {
 	my ($client, $t) = @_;
 	my $cid = $client->id;
 	return 0 unless ($playSeq{$cid} || 0) == $t->{seq};
+	return 0 if ($stopped{$cid} || 0) >= $t->{seq};
 	return (($lastBegin{$cid} || $ME) eq $ME) ? 1 : 0;
 }
 
@@ -120,8 +124,31 @@ sub _onPlayBegin {
 	my $request = shift;
 	my $client  = $request->client or return;
 	my $src     = $request->getParam('src') || '';
-	return if !$src || $src eq $ME;
+	if ($src eq $ME) {
+		$begun{ $client->id } = $request->getParam('seq') || 0;
+		return;
+	}
+	return if !$src;
 	$lastBegin{ $client->id } = $src;
+}
+
+# Stopp, pause eller av mens adressen fortsatt hentes: avspillingen skal ikke starte etterpå.
+# Lyrion sender varslene i samme rekkefølge som kommandoene kom. Derfor avbrytes bare det som
+# var meldt med «trm playbegin» før stoppet, ikke et nytt trykk rett etter.
+sub _onStopCommand {
+	my $request = shift;
+	my $client  = $request->client or return;
+	my $cmd     = $request->getRequest(0) || '';
+	my $sub     = $request->getRequest(1) || '';
+	my @clients = ($client, $client->syncedWith);
+	if ($cmd eq 'power') {
+		@clients = grep { !$_->power } @clients;
+	} elsif ($cmd eq 'pause' || ($cmd eq 'mode' && $sub eq 'pause')) {
+		return if $client->isPlaying;   # «pause» uten verdi kan også starte musikken
+	} elsif (!($cmd eq 'stop' || ($cmd eq 'mode' && $sub eq 'stop') || ($cmd eq 'playlist' && $sub eq 'clear'))) {
+		return;   # bl.a. «playlist stop», som også kommer når en spilleliste er ferdig
+	}
+	$stopped{ $_->id } = $begun{ $_->id } || 0 for @clients;
 }
 
 sub _superseded {
@@ -195,6 +222,7 @@ sub initPlugin {
 	# Felles signal mellom TRM-pluginene: hvem startet sist noe på en spiller
 	Slim::Control::Request::addDispatch(['trm', 'playbegin'], [1, 0, 1, \&_noop]);
 	Slim::Control::Request::subscribe(\&_onPlayBegin, [['trm'], ['playbegin']]);
+	Slim::Control::Request::subscribe(\&_onStopCommand, [['stop', 'pause', 'mode', 'power', 'clear']]);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
 	eval { require Plugins::TrmNrkRadio::App; Plugins::TrmNrkRadio::App->init; 1 }
@@ -205,6 +233,7 @@ sub initPlugin {
 
 sub shutdownPlugin {
 	Slim::Control::Request::unsubscribe(\&_onPlayBegin);
+	Slim::Control::Request::unsubscribe(\&_onStopCommand);
 }
 
 # trm nrk_session: brukes av TrmTouchBoard (trm session) for å vise «spilles nå»

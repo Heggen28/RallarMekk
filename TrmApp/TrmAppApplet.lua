@@ -522,7 +522,8 @@ function _onNowPlayingTap(self, x, y, bBack, bSleep, bUndo, bBar)
 	for _, b in ipairs(self:_npButtons()) do
 		if _inside(b, x, y) then
 			if b.id == "play_pause" and p then
-				p:send({ "pause" })
+				-- Send det knappen viser. «pause» uten verdi veksler, og kan starte musikk som alt er stoppet
+				p:send({ "pause", (s.mode == "play") and 1 or 0 })
 				s.mode = (s.mode == "play") and "pause" or "play"
 				if s.mode == "pause" then self:_rpc({ "trm", "sync_now" }, nil, true) end
 				if self.npWindow then self.npWindow:reDraw() end
@@ -1516,10 +1517,16 @@ function openRoonMode(self, roonIpArg)
 			-- Roon tar ikke imot «mixer volume»-kommandoer: endre Touch-ens eget volum (som Roon også ser)
 			local steg = _inside(bVolP, x, y) and 5 or -5
 			pcall(function()
-				local v = math.abs(tonumber(lp:getVolume()) or 50)
-				v = math.max(0, math.min(100, v + steg))
-				lp:volume(v, true)
-				statusMsg = "Volum " .. v
+				local naa = tonumber(lp:getVolume()) or 50
+				local v = math.max(0, math.min(100, math.abs(naa) + steg))
+				if naa < 0 and steg < 0 and lp.volumeLocal then
+					-- Dempet (negativt volum): volum ned senker nivået, men skal ikke slå på lyden
+					lp:volumeLocal(-v, true)
+					statusMsg = "Volum " .. v .. " (dempet)"
+				else
+					lp:volume(v, true)
+					statusMsg = "Volum " .. v
+				end
 				w:reDraw()
 			end)
 		end
