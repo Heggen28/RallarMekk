@@ -378,10 +378,6 @@ PLUGIN_TRMPOCKETCASTS_UP_NEXT_UPDATED
 	EN	Up Next updated
 	NO	Up Next er oppdatert
 
-PLUGIN_TRMPOCKETCASTS_BACK_TO_UP_NEXT
-	EN	Back to Up Next
-	NO	Tilbake til Up Next
-
 PLUGIN_TRMPOCKETCASTS_MOVE_UP
 	EN	Move up
 	NO	Flytt opp

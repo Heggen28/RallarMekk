@@ -1404,7 +1404,7 @@ function _openPocketFolder(self, fid, fname, acc, onParent)
 				end)
 				_pa(oi, _T(self, "TRMAPP_PC_ADD_POD_TO_FOLDER"), function()
 					local pw, pm = _pw(self, "text_list", _T(self, "TRMAPP_PC_ADD_POD_TO_FOLDER"), { { text = _T(self, "TRMAPP_PC_LOADING") } })
-					_pfetch(self, pm, { "trm", "pc_list", "tab:subs", "offset:0", "limit:100" }, acc, function(d, pi)
+					_pfetch(self, pm, { "trm", "pc_list", "tab:subs", "offset:0", "limit:500" }, acc, function(d, pi)
 						for _, p in ipairs(d.items_loop or {}) do
 							_pa(pi, _s(p.title or _T(self, "TRMAPP_PODCAST")), function()
 								_pfld(self, "move", { "podcast:" .. _s(p.uuid), fkv }, acc, "TRMAPP_PC_UPDATED", function() ow:hide(); reload(); notify() end, pw)

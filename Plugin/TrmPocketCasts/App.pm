@@ -170,11 +170,19 @@ sub _errItems {
 	return { items => [ { name => 'Pocket Casts: ' . ($err || _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_UNKNOWN')), type => 'text' } ] };
 }
 
+# Lyrion walks a menu path from the top for every level opened, so opening a "back" link below
+# an action would run the action again. Levels that are only passed through ask for one item.
+sub _runOnce {
+	my ($args, $action, $ok, $fail) = @_;
+	return $ok->({}) if ref($args) eq 'HASH' && defined $args->{quantity} && $args->{quantity} == 1;
+	$action->($ok, $fail);
+}
+
 sub _upNextActionFeed {
 	my ($acc, $op, $params, $okTok, $backUrl, $backTok) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::up_next_mutate($acc, $op, $params || {}, sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::up_next_mutate($acc, $op, $params || {}, @_) }, sub {
 			my @items = (
 				{ name => _tr($client, $okTok), type => 'text' },
 			);
@@ -197,8 +205,6 @@ sub _upNextClearConfirmFeed {
 				url  => _upNextActionFeed(
 					$acc, 'clear', {},
 					'PLUGIN_TRMPOCKETCASTS_UP_NEXT_CLEARED',
-					_tabFeed($acc, 'up_next'),
-					'PLUGIN_TRMPOCKETCASTS_BACK_TO_UP_NEXT',
 				),
 			},
 			{
@@ -253,7 +259,6 @@ sub _upNextEpManageFeed {
 			url  => _upNextActionFeed(
 				$acc, 'remove', { uuid => $ep->{uuid} },
 				'PLUGIN_TRMPOCKETCASTS_UP_NEXT_UPDATED',
-				$manageUrl, 'PLUGIN_TRMPOCKETCASTS_MANAGE_UP_NEXT',
 			),
 		};
 		if ($ep->{podcast_uuid} && $ep->{uuid}) {
@@ -349,8 +354,8 @@ sub _epChaptersFeed {
 sub _epStateActionFeed {
 	my ($acc, $ep, $changes, $okTok) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::set_episode_state($acc, $ep->{podcast_uuid}, $ep->{uuid}, $changes, sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::set_episode_state($acc, $ep->{podcast_uuid}, $ep->{uuid}, $changes, @_) }, sub {
 			my $res = shift || {};
 			my %updated = %$ep;
 			$updated{status}   = $res->{status}   if defined $res->{status};
@@ -588,8 +593,8 @@ sub _podItem {
 sub _podMoveToFolderActionFeed {
 	my ($acc, $podUuid, $folderUuid) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $folderUuid, [ $podUuid ], sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $folderUuid, [ $podUuid ], @_) }, sub {
 			my $tok = length($folderUuid // '')
 				? 'PLUGIN_TRMPOCKETCASTS_FOLDER_MOVED_OK'
 				: 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVED_OK';
@@ -679,8 +684,8 @@ sub _podAboutFeed {
 sub _subscribeActionFeed {
 	my ($acc, $uuid, $subscribe, $sort) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::set_podcast_subscription($acc, $uuid, $subscribe ? 1 : 0, sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::set_podcast_subscription($acc, $uuid, $subscribe ? 1 : 0, @_) }, sub {
 			my $msg = $subscribe
 				? _tr($client, 'PLUGIN_TRMPOCKETCASTS_SUBSCRIBED_OK')
 				: _tr($client, 'PLUGIN_TRMPOCKETCASTS_UNSUBSCRIBED_OK');
@@ -1070,7 +1075,7 @@ sub _folderCreateFeed {
 		$name =~ s/^\s+|\s+$//g;
 		return $cb->(_errItems($client, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')))
 			unless length $name;
-		Plugins::TrmPocketCasts::Api::folder_create($acc, $name, {}, sub {
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::folder_create($acc, $name, {}, @_) }, sub {
 			$cb->({ items => [
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_CREATED', $name), type => 'text' },
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDERS'), type => 'link', url => _foldersFeed($acc) },
@@ -1087,7 +1092,7 @@ sub _folderRenameFeed {
 		$name =~ s/^\s+|\s+$//g;
 		return $cb->(_errItems($client, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')))
 			unless length $name;
-		Plugins::TrmPocketCasts::Api::folder_rename($acc, $folderUuid, $name, {}, sub {
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::folder_rename($acc, $folderUuid, $name, {}, @_) }, sub {
 			$cb->({ items => [
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_RENAMED', $name), type => 'text' },
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDER'), type => 'link', url => _folderDetailFeed($acc, $folderUuid) },
@@ -1103,7 +1108,6 @@ sub _folderDeleteActionFeed {
 		Plugins::TrmPocketCasts::Api::folder_delete($acc, $folderUuid, sub {
 			$cb->({ items => [
 				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_FOLDER_DELETED'), type => 'text' },
-				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDERS'), type => 'link', url => _foldersFeed($acc) },
 			] });
 		}, sub { $cb->(_errItems($client, $_[0])) });
 	};
@@ -1129,16 +1133,15 @@ sub _folderDeleteConfirmFeed {
 }
 
 sub _folderMovePodActionFeed {
-	my ($acc, $targetFolderUuid, $podUuid, $backFolderUuid) = @_;
+	my ($acc, $targetFolderUuid, $podUuid) = @_;
 	return sub {
-		my ($client, $cb) = @_;
-		Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $targetFolderUuid, [ $podUuid ], sub {
+		my ($client, $cb, $args) = @_;
+		_runOnce($args, sub { Plugins::TrmPocketCasts::Api::folder_move_podcasts($acc, $targetFolderUuid, [ $podUuid ], @_) }, sub {
 			my $tok = length($targetFolderUuid // '')
 				? 'PLUGIN_TRMPOCKETCASTS_FOLDER_MOVED_OK'
 				: 'PLUGIN_TRMPOCKETCASTS_FOLDER_REMOVED_OK';
 			$cb->({ items => [
 				{ name => _tr($client, $tok), type => 'text' },
-				{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_BACK_TO_FOLDER'), type => 'link', url => _folderDetailFeed($acc, $backFolderUuid) },
 			] });
 		}, sub { $cb->(_errItems($client, $_[0])) });
 	};
@@ -1163,7 +1166,7 @@ sub _folderAddPodcastsFeed {
 					line2 => $p->{author} || '',
 					type  => 'link',
 					image => $p->{image},
-					url   => _folderMovePodActionFeed($acc, $folderUuid, $p->{uuid}, $folderUuid),
+					url   => _folderMovePodActionFeed($acc, $folderUuid, $p->{uuid}),
 				}
 			} @other;
 			$cb->({ items => \@items });
@@ -1193,7 +1196,7 @@ sub _folderRemovePodcastsFeed {
 					line2 => $p->{author} || '',
 					type  => 'link',
 					image => $p->{image},
-					url   => _folderMovePodActionFeed($acc, '', $p->{uuid}, $folderUuid),
+					url   => _folderMovePodActionFeed($acc, '', $p->{uuid}),
 				}
 			} @pods;
 			$cb->({ items => \@items });

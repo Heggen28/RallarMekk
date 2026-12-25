@@ -341,33 +341,35 @@ sub _get_subs_set {
 	});
 }
 
+# EpisodesResponse: total = 1, episodes = 2 (EpisodeResponse).
 sub _decode_episodes_response_pb {
 	my ($bytes) = @_;
 	my $f = _pb_decode_fields($bytes);
 	return undef unless defined $f;
 	my @eps;
-	for my $rawEp (@{ $f->{1} || [] }) {
+	for my $rawEp (@{ $f->{2} || [] }) {
 		my $ef = _pb_decode_fields($rawEp);
 		return undef unless defined $ef;
-		my $uuid  = ($ef->{1} && @{$ef->{1}}) ? _pb_utf8($ef->{1}[-1]) : '';
+		my $str = sub { ($ef->{$_[0]} && @{ $ef->{$_[0]} }) ? _pb_utf8($ef->{$_[0]}[-1]) : '' };
+		my $int = sub { ($ef->{$_[0]} && @{ $ef->{$_[0]} }) ? int($ef->{$_[0]}[-1])     : 0 };
+		my $uuid = $str->(1);
 		next unless _is_valid_uuid($uuid);
-		my $puuid = ($ef->{12} && @{$ef->{12}}) ? _pb_utf8($ef->{12}[-1]) : '';
 		my $ep = _parse_episode({
 			uuid           => $uuid,
-			url            => ($ef->{2}  && @{$ef->{2}})  ? _pb_utf8($ef->{2}[-1])  : '',
-			published      => ($ef->{3}  && @{$ef->{3}})  ? _pb_utf8($ef->{3}[-1])  : '',
-			duration       => ($ef->{4}  && @{$ef->{4}})  ? int($ef->{4}[-1])       : 0,
-			file_type      => ($ef->{5}  && @{$ef->{5}})  ? _pb_utf8($ef->{5}[-1])  : '',
-			title          => ($ef->{6}  && @{$ef->{6}})  ? _pb_utf8($ef->{6}[-1])  : '',
-			playing_status => ($ef->{8}  && @{$ef->{8}})  ? int($ef->{8}[-1])       : 0,
-			played_up_to   => ($ef->{9}  && @{$ef->{9}})  ? int($ef->{9}[-1])       : 0,
-			is_deleted     => ($ef->{10} && @{$ef->{10}}) ? ($ef->{10}[-1] ? 1 : 0) : 0,
-			starred        => ($ef->{11} && @{$ef->{11}}) ? ($ef->{11}[-1] ? 1 : 0) : 0,
-			podcast_uuid   => $puuid,
-			episode_type   => ($ef->{13} && @{$ef->{13}}) ? _pb_utf8($ef->{13}[-1]) : 'full',
-			episode_season => ($ef->{14} && @{$ef->{14}}) ? int($ef->{14}[-1])      : 0,
-			episode_number => ($ef->{15} && @{$ef->{15}}) ? int($ef->{15}[-1])      : 0,
-			podcast_title  => ($ef->{16} && @{$ef->{16}}) ? _pb_utf8($ef->{16}[-1]) : '',
+			url            => $str->(2),
+			published      => ($ef->{3} && @{ $ef->{3} }) ? (_pb_dec_timestamp_iso($ef->{3}[-1]) // '') : '',
+			duration       => $int->(4),
+			file_type      => $str->(5),
+			title          => $str->(6),
+			playing_status => $int->(8),
+			played_up_to   => $int->(9),
+			starred        => $int->(10) ? 1 : 0,
+			podcast_uuid   => $str->(11),
+			podcast_title  => $str->(12),
+			episode_type   => $str->(13) || 'full',
+			episode_season => $int->(14),
+			episode_number => $int->(15),
+			is_deleted     => $int->(16) ? 1 : 0,
 		});
 		if ($ep) {
 			$ep->{state_known} = 1;
@@ -507,12 +509,7 @@ sub fetch_tab {
 						my $eu = ($ef->{1} && @{$ef->{1}}) ? _pb_utf8($ef->{1}[-1]) : '';
 						my $pu = ($ef->{2} && @{$ef->{2}}) ? _pb_utf8($ef->{2}[-1]) : '';
 						next unless _is_valid_uuid($eu) && _is_valid_uuid($pu);
-						my $smod = 0;
-						if ($ef->{3} && @{$ef->{3}} && $ef->{3}[-1] =~ /^\d+$/) {
-							$smod = 0 + $ef->{3}[-1];
-						} elsif ($ef->{12} && @{$ef->{12}}) {
-							$smod = _pb_dec_int($ef->{12}[-1]) || 0;
-						}
+						my $smod = ($ef->{7} && @{$ef->{7}} && $ef->{7}[-1] =~ /^\d+$/) ? 0 + $ef->{7}[-1] : 0;
 						push @entries, { uuid => $eu, podcast_uuid => $pu, starred_modified => $smod };
 					}
 				}
@@ -2493,19 +2490,23 @@ sub up_next_mutate {
 					$change->{action}   = $action;
 					$change->{modified} = $nowMs;
 					$postSync->($serverMod, $change, $newCount, sub {
-						my $needUnplay  = (defined $st && $st == 3) ? 1 : 0;
-						my $needUnarch  = $arch ? 1 : 0;
-						if ($needUnplay || $needUnarch) {
+						my $noReset = sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 }) };
+						return $noReset->() unless (defined $st && $st == 3) || $arch;
+
+						# The known state may be old. Resetting drops the saved position, so ask the account first.
+						_fetch_episodes_by_uuids($accId, [ { uuid => $epUuid, podcast_uuid => $podUuid } ], sub {
+							my $now = $_[0]->{$epUuid} or return $noReset->();
+							my $needUnplay = int($now->{status} || 0) == 3 ? 1 : 0;
 							my %stChanges;
 							$stChanges{played}   = 0 if $needUnplay;
-							$stChanges{archived} = 0 if $needUnarch;
-							return set_episode_state(
+							$stChanges{archived} = 0 if $now->{archived};
+							return $noReset->() unless %stChanges;
+							set_episode_state(
 								$accId, $podUuid, $epUuid, \%stChanges,
 								sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => $needUnplay }) },
-								sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 }) },
+								$noReset,
 							);
-						}
-						$ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 });
+						}, $noReset);
 					});
 				};
 
@@ -3345,21 +3346,21 @@ sub _normalize_folder_uuid {
 	return _is_valid_uuid($u) ? $u : '';
 }
 
+# Server sort types: 0 = date added (newest first), 1 = name, 2 = release date, 3 = drag and drop, 4 = recently played.
 sub _sort_folder_podcasts {
 	my ($list, $sortType) = @_;
 	my @arr = @{ $list || [] };
 	my $st  = int($sortType || 0);
-	if ($st == 0) {
-		@arr = sort { ($a->{date_added} || '') cmp ($b->{date_added} || '') || lc($a->{title} || '') cmp lc($b->{title} || '') } @arr;
-	} elsif ($st == 1) {
-		@arr = sort { ($b->{date_added} || '') cmp ($a->{date_added} || '') || lc($a->{title} || '') cmp lc($b->{title} || '') } @arr;
+	my $name = sub { my $t = lc($_[0]{title} || ''); $t =~ s/^the //; $t };
+	if ($st == 1 || $st == 4) {
+		# 4 = recently played: the list has no play dates, so sort by name.
+		@arr = sort { $name->($a) cmp $name->($b) } @arr;
 	} elsif ($st == 2) {
-		@arr = sort { lc($a->{title} || '') cmp lc($b->{title} || '') } @arr;
+		@arr = sort { ($b->{last_published} || '') cmp ($a->{last_published} || '') || $name->($a) cmp $name->($b) } @arr;
 	} elsif ($st == 3) {
-		@arr = sort { ($a->{sort_position} || 0) <=> ($b->{sort_position} || 0) || lc($a->{title} || '') cmp lc($b->{title} || '') } @arr;
+		@arr = sort { ($a->{sort_position} || 0) <=> ($b->{sort_position} || 0) || $name->($a) cmp $name->($b) } @arr;
 	} else {
-		# 4 = recently played / newest fallback
-		@arr = sort { ($b->{date_added} || '') cmp ($a->{date_added} || '') || lc($a->{title} || '') cmp lc($b->{title} || '') } @arr;
+		@arr = sort { ($b->{date_added} || '') cmp ($a->{date_added} || '') || $name->($a) cmp $name->($b) } @arr;
 	}
 	return \@arr;
 }
@@ -3367,7 +3368,8 @@ sub _sort_folder_podcasts {
 sub _parse_podcast_list_response {
 	my ($raw) = @_;
 	my $plain = _gunzip_payload($raw);
-	return undef unless defined $plain;
+	# An empty or partial reply must not look like an account without podcasts.
+	return undef unless defined $plain && length $plain;
 
 	my (@folders, @podcasts);
 	my $trim = $plain;
@@ -3375,7 +3377,7 @@ sub _parse_podcast_list_response {
 
 	if ($trim =~ /^[\{\[]/) {
 		my $d = eval { from_json($plain) };
-		return undef unless ref($d) eq 'HASH' && (ref($d->{podcasts}) eq 'ARRAY' || ref($d->{folders}) eq 'ARRAY');
+		return undef unless ref($d) eq 'HASH' && ref($d->{podcasts}) eq 'ARRAY';
 
 		for my $fl (@{ $d->{folders} || [] }) {
 			next unless ref($fl) eq 'HASH';
@@ -3402,11 +3404,13 @@ sub _parse_podcast_list_response {
 				raw_cover           => $rawImg,
 				image               => $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef,
 				folder_uuid         => _normalize_folder_uuid($p->{folderUuid} // $p->{folder_uuid} // ''),
-				auto_start_from     => int($p->{autoStartFrom}     // $p->{auto_start_from}     // 0),
-				auto_skip_last      => int($p->{autoSkipLast}      // $p->{auto_skip_last}      // 0),
-				episodes_sort_order => int($p->{episodesSortOrder} // $p->{episodes_sort_order} // 3),
-				sort_position       => int($p->{sortPosition}      // $p->{sort_position}       // 0),
-				date_added          => $p->{dateAdded}             // $p->{date_added}          // '',
+				# Left undefined when missing, so that a move never overwrites them.
+				auto_start_from     => $p->{autoStartFrom}     // $p->{auto_start_from},
+				auto_skip_last      => $p->{autoSkipLast}      // $p->{auto_skip_last},
+				episodes_sort_order => $p->{episodesSortOrder} // $p->{episodes_sort_order},
+				sort_position       => $p->{sortPosition}      // $p->{sort_position},
+				date_added          => $p->{dateAdded}         // $p->{date_added} // '',
+				last_published      => $p->{lastEpisodePublished} // $p->{last_episode_published} // '',
 			};
 		}
 	} else {
@@ -3418,20 +3422,21 @@ sub _parse_podcast_list_response {
 			my $pu = ($pf->{1} && @{$pf->{1}}) ? _pb_utf8($pf->{1}[-1]) : '';
 			next unless _is_valid_uuid($pu);
 			my $rawImg = _pod_jpg($pu);
-			my $fUuid  = ($pf->{4} && @{$pf->{4}}) ? _normalize_folder_uuid(_pb_utf8($pf->{4}[-1])) : '';
-			my $dAdd   = ($pf->{6} && @{$pf->{6}}) ? (_pb_dec_timestamp_iso($pf->{6}[-1]) // '') : '';
+			my $fUuid  = ($pf->{14} && @{$pf->{14}}) ? _normalize_folder_uuid(_pb_dec_str($pf->{14}[-1])) : '';
+			my $dAdd   = ($pf->{16} && @{$pf->{16}}) ? (_pb_dec_timestamp_iso($pf->{16}[-1]) // '') : '';
 			push @podcasts, {
 				uuid                => $pu,
-				title               => _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
-				author              => '',
+				title               => (($pf->{4} && @{$pf->{4}}) ? _pb_utf8($pf->{4}[-1]) : '') || _tr('PLUGIN_TRMPOCKETCASTS_PODCAST'),
+				author              => ($pf->{5} && @{$pf->{5}}) ? _pb_utf8($pf->{5}[-1]) : '',
 				raw_cover           => $rawImg,
 				image               => $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef,
 				folder_uuid         => $fUuid,
-				episodes_sort_order => ($pf->{2} && @{$pf->{2}}) ? int($pf->{2}[-1]) : 3,
+				episodes_sort_order => ($pf->{2} && @{$pf->{2}}) ? int($pf->{2}[-1]) : 0,
 				auto_start_from     => ($pf->{3} && @{$pf->{3}}) ? int($pf->{3}[-1]) : 0,
-				sort_position       => ($pf->{5} && @{$pf->{5}}) ? int($pf->{5}[-1]) : 0,
+				sort_position       => ($pf->{15} && @{$pf->{15}}) ? _pb_dec_int($pf->{15}[-1]) : undef,
 				date_added          => $dAdd,
-				auto_skip_last      => ($pf->{7} && @{$pf->{7}}) ? int($pf->{7}[-1]) : 0,
+				last_published      => ($pf->{8} && @{$pf->{8}}) ? (_pb_dec_timestamp_iso($pf->{8}[-1]) // '') : '',
+				auto_skip_last      => ($pf->{13} && @{$pf->{13}}) ? int($pf->{13}[-1]) : 0,
 			};
 		}
 		for my $rawFl (@{ $f->{2} || [] }) {
@@ -3471,7 +3476,7 @@ sub _parse_podcast_list_response {
 		$fl->{podcasts}      = $sorted;
 		$fl->{podcast_count} = scalar(@$sorted);
 	}
-	my $sortedUnfiled = _sort_folder_podcasts(\@unfiled, 2);
+	my $sortedUnfiled = _sort_folder_podcasts(\@unfiled, 1);
 
 	return {
 		folders          => \@folders,
@@ -3523,11 +3528,11 @@ sub _encode_sync_podcast_record {
 	$msg .= _pb_field_bytes(1, $p->{uuid});
 	$msg .= _pb_field_bytes(2, _pb_bool_value(0));
 	$msg .= _pb_field_bytes(3, _pb_bool_value(1));
-	$msg .= _pb_field_bytes(4, _pb_int_value(int($p->{auto_start_from} // 0)));
-	$msg .= _pb_field_bytes(5, _pb_int_value(int($p->{episodes_sort_order} // 3)));
-	$msg .= _pb_field_bytes(6, _pb_int_value(int($p->{auto_skip_last} // 0)));
+	$msg .= _pb_field_bytes(4, _pb_int_value(int($p->{auto_start_from})))     if defined $p->{auto_start_from};
+	$msg .= _pb_field_bytes(5, _pb_int_value(int($p->{episodes_sort_order}))) if defined $p->{episodes_sort_order};
+	$msg .= _pb_field_bytes(6, _pb_int_value(int($p->{auto_skip_last})))      if defined $p->{auto_skip_last};
 	$msg .= _pb_field_bytes(7, _pb_string_value($targetFolder));
-	$msg .= _pb_field_bytes(8, _pb_int_value(int($p->{sort_position} // 0)));
+	$msg .= _pb_field_bytes(8, _pb_int_value(int($p->{sort_position})))       if defined $p->{sort_position};
 	my $ts = _pb_enc_timestamp($p->{date_added});
 	$msg .= _pb_field_bytes(9, $ts) if length $ts;
 	return _pb_field_bytes(1, $msg);
@@ -3786,6 +3791,8 @@ sub folder_move_podcasts {
 # Filters / Playlists
 # =============================================================================
 
+# PlaylistSyncResponse: uuid, title, and podcast_uuids are plain strings, the numbers and
+# booleans are google.protobuf wrappers. A missing wrapper means the default of the official app.
 sub _decode_sync_user_playlist {
 	my ($bytes) = @_;
 	my $f = _pb_decode_fields($bytes);
@@ -3793,7 +3800,8 @@ sub _decode_sync_user_playlist {
 
 	my $varint = sub {
 		my ($num, $def) = @_;
-		return ($f->{$num} && @{$f->{$num}}) ? int($f->{$num}[-1]) : ($def // 0);
+		my $val = ($f->{$num} && @{$f->{$num}}) ? _pb_dec_int($f->{$num}[-1]) : undef;
+		return int($val // $def // 0);
 	};
 	my $str = sub {
 		my ($num) = @_;
@@ -3834,23 +3842,23 @@ sub _decode_sync_user_playlist {
 		is_deleted       => $varint->(2) ? 1 : 0,
 		title            => $str->(3),
 		audio_video      => $varint->(4),
-		not_downloaded   => $varint->(5) ? 1 : 0,
-		downloaded       => $varint->(6) ? 1 : 0,
-		finished         => $varint->(8) ? 1 : 0,
-		partially_played => $varint->(9) ? 1 : 0,
-		unplayed         => $varint->(10) ? 1 : 0,
+		not_downloaded   => $varint->(5, 1) ? 1 : 0,
+		downloaded       => $varint->(6, 1) ? 1 : 0,
+		finished         => $varint->(8, 1) ? 1 : 0,
+		partially_played => $varint->(9, 1) ? 1 : 0,
+		unplayed         => $varint->(10, 1) ? 1 : 0,
 		starred          => $varint->(11) ? 1 : 0,
 		manual           => $varint->(12) ? 1 : 0,
 		sort_position    => $varint->(13),
 		sort_type        => $varint->(14),
 		icon_id          => $varint->(15),
-		all_podcasts     => $varint->(16) ? 1 : 0,
+		all_podcasts     => $varint->(16, 1) ? 1 : 0,
 		filter_hours     => $varint->(17),
 		podcast_uuids    => \@podUuids,
 		original_uuid    => $str->(20),
 		filter_duration  => $varint->(21) ? 1 : 0,
-		longer_than      => $varint->(22),
-		shorter_than     => $varint->(23),
+		longer_than      => $varint->(22, 20),
+		shorter_than     => $varint->(23, 40),
 		episode_order    => \@epOrder,
 		episodes         => \@episodes,
 		show_archived    => $varint->(26) ? 1 : 0,
@@ -3862,8 +3870,6 @@ sub _decode_playlist_sync_response {
 	return undef unless defined $bytes;
 	my $plain = _gunzip_payload($bytes);
 	return undef unless defined $plain;
-	return [] if length($plain) == 0;
-
 	my $f = _pb_decode_fields($plain);
 	return undef unless defined $f;
 
@@ -3902,8 +3908,7 @@ sub _evaluate_smart_playlist_rules {
 	my $cutoffSec  = $fh > 0 ? (time() - ($fh * 3600)) : 0;
 	my $useDurRule = $pl->{filter_duration} ? 1 : 0;
 	my $minSec     = int($pl->{longer_than}  || 0) * 60;
-	my $maxMin     = int($pl->{shorter_than} || 0);
-	my $maxSec     = $maxMin > 0 ? ($maxMin * 60 + 59) : 0;
+	my $maxSec     = int($pl->{shorter_than} || 0) * 60 + 59;
 
 	my @matched;
 	for my $ep (@$candidates) {
@@ -3955,26 +3960,30 @@ sub _evaluate_smart_playlist_rules {
 		# 8. EpisodeDurationRule (minutes: longer_than*60 .. shorter_than*60 + 59)
 		if ($useDurRule) {
 			my $dur = int($ep->{duration} || 0);
-			next if $minSec > 0 && $dur < $minSec;
-			next if $maxSec > 0 && $dur > $maxSec;
+			next if $dur < $minSec || $dur > $maxSec;
 		}
 
 		push @matched, $ep;
 	}
 
-	my $sortType = int($pl->{sort_type} || 0);
-	if ($sortType == 1) {
-		@matched = sort { ($a->{published} || '') cmp ($b->{published} || '') } @matched;
-	} elsif ($sortType == 2) {
-		@matched = sort { ($a->{duration} || 0) <=> ($b->{duration} || 0) } @matched;
-	} elsif ($sortType == 3) {
-		@matched = sort { ($b->{duration} || 0) <=> ($a->{duration} || 0) } @matched;
-	} else {
-		# 0 or 4 = newest first
-		@matched = sort { ($b->{published} || '') cmp ($a->{published} || '') } @matched;
-	}
+	return _sort_playlist_episodes(\@matched, $pl->{sort_type});
+}
 
-	return \@matched;
+# 0 = newest, 1 = oldest, 2 = shortest, 3 = longest; 4 (drag and drop) falls back to newest.
+sub _sort_playlist_episodes {
+	my ($list, $sortType) = @_;
+	my $st  = int($sortType || 0);
+	my @eps = @{ $list || [] };
+	if ($st == 1) {
+		@eps = sort { ($a->{published} || '') cmp ($b->{published} || '') } @eps;
+	} elsif ($st == 2) {
+		@eps = sort { ($a->{duration} || 0) <=> ($b->{duration} || 0) } @eps;
+	} elsif ($st == 3) {
+		@eps = sort { ($b->{duration} || 0) <=> ($a->{duration} || 0) } @eps;
+	} else {
+		@eps = sort { ($b->{published} || '') cmp ($a->{published} || '') } @eps;
+	}
+	return \@eps;
 }
 
 sub fetch_playlists {
@@ -4075,8 +4084,9 @@ sub playlist_episodes {
 					next if !$pl->{show_archived} && $ep->{archived};
 					push @ordered, $ep;
 				}
-				$playlistEvalCache{$evalKey} = { time => time(), episodes => \@ordered };
-				$sliceAndEmit->(\@ordered);
+				my $list = $pl->{sort_type} == 4 ? \@ordered : _sort_playlist_episodes(\@ordered, $pl->{sort_type});
+				$playlistEvalCache{$evalKey} = { time => time(), episodes => $list };
+				$sliceAndEmit->($list);
 			}, $fail);
 		}
 
@@ -4096,19 +4106,22 @@ sub playlist_episodes {
 		my $subsSet = {};
 		my @tabs = ('new_releases', 'in_progress');
 		push @tabs, 'starred' if $pl->{starred};
+		push @tabs, 'history' if $pl->{finished};
 
 		my @extraPods;
 		if (!$pl->{all_podcasts} && @{ $pl->{podcast_uuids} || [] } && @{ $pl->{podcast_uuids} } <= 15) {
 			@extraPods = @{ $pl->{podcast_uuids} };
 		}
 
+		my $failed;
 		my $remaining = 1 + scalar(@tabs) + scalar(@extraPods);
 		my $doneStep = sub {
 			$remaining--;
 			return if $remaining > 0;
 			my @cands   = values %candByUuid;
+			return $fail->($failed) if defined $failed && !@cands;
 			my $matched = _evaluate_smart_playlist_rules($pl, \@cands, $subsSet);
-			$playlistEvalCache{$evalKey} = { time => time(), episodes => $matched };
+			$playlistEvalCache{$evalKey} = { time => time(), episodes => $matched } unless defined $failed;
 			$sliceAndEmit->($matched);
 		};
 
@@ -4122,6 +4135,7 @@ sub playlist_episodes {
 				$addCandidates->($_[0]);
 				$doneStep->();
 			}, sub {
+				$failed = $_[0] // '';
 				$doneStep->();
 			});
 		}
@@ -4132,6 +4146,7 @@ sub playlist_episodes {
 				$addCandidates->($res->{episodes}) if ref($res) eq 'HASH';
 				$doneStep->();
 			}, sub {
+				$failed = $_[0] // '';
 				$doneStep->();
 			}, { include_archived => ($pl->{show_archived} ? 1 : 0), limit => 200 });
 		}
