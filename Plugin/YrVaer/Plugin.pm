@@ -183,6 +183,8 @@ sub searchQuery {
 	return $svar->($funnet{lc $q}) if $funnet{lc $q};
 	return $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_RATE_LIMIT')) if time() - $sisteSok < 2;
 	$sisteSok = time();
+	(my $lang = lc Slim::Utils::Strings::getLanguage()) =~ s/_.*//;
+	$lang = 'nb' if $lang eq 'no';
 
 	$request->setStatusProcessing();
 	Slim::Networking::SimpleAsyncHTTP->new(
@@ -204,7 +206,7 @@ sub searchQuery {
 		},
 		sub { $feil->(_tr($client, 'PLUGIN_YRVAER_ERR_NO_ANSWER', $_[1])) },
 		{ timeout => 15 },
-	)->get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=nb&q=' . uri_escape_utf8($q), @UA);
+	)->get('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&accept-language=' . $lang . '&q=' . uri_escape_utf8($q), @UA);
 }
 
 sub placesQuery {

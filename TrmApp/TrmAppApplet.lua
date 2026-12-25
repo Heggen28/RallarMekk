@@ -225,7 +225,7 @@ end
 -- Service-innganger fra andre applets
 function trmOpenApp(self, appName, arg)
 	if appName == "nrk" then return self:openNrkApp() end
-	if appName == "horespill" then return self:openNrkCategory("drama", _T(self, "TRMAPP_NRK_DRAMA_TITLE")) end
+	if appName == "horespill" then return self:openNrkCategory("drama", _T(self, "TRMAPP_NRK_DRAMA_TITLE"), "NRK Hørespill & Drama") end
 	if appName == "storytel" then return self:openStorytelApp(arg) end
 	if appName == "pocket" then return self:openPocketApp(arg) end
 	if appName == "roon" then return self:openRoonMode(arg) end
@@ -1161,7 +1161,8 @@ function _openNrkPagesRoot(self)
 	end, false)
 end
 
-function openNrkCategory(self, pageId, title)
+-- searchWord: NRK only has Norwegian content, so the fallback search must not use the translated title
+function openNrkCategory(self, pageId, title, searchWord)
 	local w = Window("play_list", tostring(title or "NRK"))
 	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_LOADING_PROGS") .. "\n" .. tostring(title or "") } })
 	w:addWidget(menu)
@@ -1170,7 +1171,7 @@ function openNrkCategory(self, pageId, title)
 	self:_rpc({ "trm", "nrk_pages", "page:" .. tostring(pageId) }, function(d, err)
 		if err or not d or #(d.items_loop or {}) == 0 then
 			-- Fallback: søk på kategorinavnet hvis side-ID-en ikke fantes
-			self:_runNrkSearchResults(title or pageId, menu)
+			self:_runNrkSearchResults(searchWord or title or pageId, menu)
 			return
 		end
 		local items = {}

@@ -110,6 +110,22 @@ local function _poll(onsket)
 	end)
 end
 
+-- Når spilleren står der den skal: sørg for at begge innstillingsfilene (Playback.lua og
+-- SlimDiscovery.lua) har samme serveradresse, så neste oppstart går rett dit.
+local function _lagreServer(ip)
+	for _, navn in pairs({ "Playback", "SlimDiscovery" }) do
+		pcall(function()
+			local a = appletManager:loadApplet(navn)
+			local s = a and a:getSettings()
+			if s and s.serverInit and s.serverInit.ip ~= ip then
+				s.serverInit.ip = ip
+				a:storeSettings()
+				log:info("Hjemmeforbindelse: ", navn, " serverInit = ", ip)
+			end
+		end)
+	end
+end
+
 function _bytt(self, ip)
 	local naa = os.time()
 	if self.sistBytte and naa - self.sistBytte < 20 then return end
@@ -137,23 +153,7 @@ function _bytt(self, ip)
 			end
 			if lp and srv and lp.connectToServer then
 				lp:connectToServer(srv)
-			end
-			_lagreServer(ip)
-		end)
-	end
-end
-
--- Når spilleren står der den skal: sørg for at begge innstillingsfilene (Playback.lua og
--- SlimDiscovery.lua) har samme serveradresse, så neste oppstart går rett dit.
-local function _lagreServer(ip)
-	for _, navn in pairs({ "Playback", "SlimDiscovery" }) do
-		pcall(function()
-			local a = appletManager:loadApplet(navn)
-			local s = a and a:getSettings()
-			if s and s.serverInit and s.serverInit.ip ~= ip then
-				s.serverInit.ip = ip
-				a:storeSettings()
-				log:info("Hjemmeforbindelse: ", navn, " serverInit = ", ip)
+				_lagreServer(ip)
 			end
 		end)
 	end

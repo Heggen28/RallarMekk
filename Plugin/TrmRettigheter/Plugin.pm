@@ -458,7 +458,7 @@ sub _jiveFav {
 	my $client  = $request->client;
 	my $cmd     = $request->getParam('_cmd') || '';
 	if (($cmd eq 'add' || $cmd eq 'delete') && _favBlocked($client)) {
-		$log->warn('TRM: ' . $client->name . ': jivefavorites add avvist (sperret)');
+		$log->warn('TRM: ' . $client->name . ': jivefavorites ' . $cmd . ' avvist (sperret)');
 		$request->addResult('offset', 0);
 		$request->addResult('count', 1);
 		$request->addResult('item_loop', [{ text => _tr($client, 'PLUGIN_TRMRETTIGHETER_FAV_BLOCKED'), style => 'itemNoAction', action => 'none' }]);
