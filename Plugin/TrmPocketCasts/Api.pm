@@ -4261,10 +4261,13 @@ sub playlist_episodes {
 		push @tabs, 'history' if $pl->{finished};
 
 		my $failed;
+		my $subsFailed;
 		my $phase1Remaining = 1 + scalar(@tabs);
 		my $onPhase1Done = sub {
 			$phase1Remaining--;
 			return if $phase1Remaining > 0;
+			# Without the subscriptions the list would look complete while most podcasts are missing.
+			return $fail->($subsFailed) if defined $subsFailed;
 
 			my %allowPods = map { lc($_) => 1 } grep { _is_valid_uuid($_) } @{ $pl->{podcast_uuids} || [] };
 			my @targetPods;
@@ -4280,9 +4283,15 @@ sub playlist_episodes {
 
 			my $totalTargetPods = scalar(@targetPods);
 			my $warmCount       = 0;
+			# Unknown account state looks like "unplayed": never match rules against such episodes.
+			my $stateKnown = sub {
+				my ($eps) = @_;
+				return !grep { !$_->{state_known} } @{ $eps || [] };
+			};
 			my @coldPods;
 			for my $pu (@targetPods) {
-				if (my $cached = _pod_cache_get("$aid:$pu")) {
+				my $cached = _pod_cache_get("$aid:$pu");
+				if ($cached && $stateKnown->($cached->{episodes})) {
 					$addCandidates->($cached->{episodes});
 					$warmCount++;
 				} else {
@@ -4293,11 +4302,18 @@ sub playlist_episodes {
 			my $fetchedOkCount    = 0;
 			my $anyPodFetchFailed = 0;
 
+			my $finished = 0;
+			my $runBatch;
+			my $hangTimer;
 			my $finishSmart = sub {
+				return if $finished++;
+				Slim::Utils::Timers::killSpecific($hangTimer) if $hangTimer;
+				undef $hangTimer;
+				undef $runBatch;    # break the closure cycle, or every scan leaks its episodes
 				my @cands = values %candByUuid;
-				return $fail->($failed) if defined $failed && !@cands && $totalTargetPods == 0;
+				return $fail->($failed) if defined $failed && !@cands;
 				my $scannedPods = $warmCount + $fetchedOkCount;
-				my $limited     = ($scannedPods < $totalTargetPods || $anyPodFetchFailed) ? 1 : 0;
+				my $limited     = ($scannedPods < $totalTargetPods || $anyPodFetchFailed || defined $failed) ? 1 : 0;
 				my $matched     = _evaluate_smart_playlist_rules($pl, \@cands, \%subsSet);
 				my $meta        = {
 					limited          => $limited,
@@ -4318,7 +4334,14 @@ sub playlist_episodes {
 			my $batchSize = 4;
 			my $nextIdx   = 0;
 
-			my $runBatch;
+			# A batch that hangs must not keep the client waiting past its own time limit.
+			$hangTimer = Slim::Utils::Timers::setTimer(undef, $deadline + 3, sub {
+				return if $finished;
+				undef $hangTimer;
+				$anyPodFetchFailed = 1;
+				$finishSmart->();
+			});
+
 			$runBatch = sub {
 				if ($nextIdx >= scalar(@toFetch) || Time::HiRes::time() >= $deadline) {
 					return $finishSmart->();
@@ -4331,20 +4354,25 @@ sub playlist_episodes {
 				my $batchRem = scalar(@batch);
 				my $onPodDone = sub {
 					$batchRem--;
-					return if $batchRem > 0;
+					return if $batchRem > 0 || $finished;
 					$runBatch->();
 				};
 
 				for my $pu (@batch) {
 					podcast_episodes($accId, $pu, sub {
 						my ($res) = @_;
-						$addCandidates->($res->{episodes}) if ref($res) eq 'HASH';
-						$fetchedOkCount++;
+						return if $finished;
+						if (ref($res) eq 'HASH' && $stateKnown->($res->{episodes})) {
+							$addCandidates->($res->{episodes});
+							$fetchedOkCount++;
+						} else {
+							$anyPodFetchFailed = 1;
+						}
 						$onPodDone->();
 					}, sub {
 						$anyPodFetchFailed = 1;
 						$onPodDone->();
-					}, { offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
+					}, { force => 1, offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
 				}
 			};
 
@@ -4362,7 +4390,7 @@ sub playlist_episodes {
 			}
 			$onPhase1Done->();
 		}, sub {
-			$failed = $_[0] // '';
+			$subsFailed = $_[0] // '';
 			$onPhase1Done->();
 		});
 
