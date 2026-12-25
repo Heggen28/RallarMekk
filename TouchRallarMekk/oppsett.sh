@@ -20,14 +20,16 @@ is_pos_int() {
 }
 
 # Sum byte sizes of regular files across existing directories without du, rounded up to whole KB.
+# One ls per directory instead of one process per file: the Touch screen is blocked while this runs,
+# and its watchdog restarts the Touch if that takes too long.
 sum_kb() {
   {
     for _m in "$@"; do
-      [ ! -d "$_m" ] || find "$_m" -type f -exec wc -c {} \;
+      [ ! -d "$_m" ] || ls -lAR "$_m"
     done
   } | awk '
-    NF == 0 { next }
-    $1 ~ /^[0-9]+$/ { s += $1; next }
+    !/^-/ { next }
+    $5 ~ /^[0-9]+$/ { s += $5; next }
     { bad = 1 }
     END {
       if (bad) exit 1
