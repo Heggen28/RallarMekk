@@ -6,6 +6,37 @@
 # Bruk: sh oppsett.sh <mappen til TouchRallarMekk-appleten>
 # ROT kan settes for prøvekjøring utenfor Touch-en.
 trap '' HUP PIPE
+
+# Unsigned and positive integer checks using BusyBox sh built-ins only.
+is_uint() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+is_pos_int() {
+  is_uint "$1" && [ "$1" -gt 0 ] 2>/dev/null
+}
+
+# Sum byte sizes of regular files across existing directories without du, rounded up to whole KB.
+sum_kb() {
+  {
+    for _m in "$@"; do
+      [ ! -d "$_m" ] || find "$_m" -type f -exec wc -c {} \;
+    done
+  } | awk '
+    NF == 0 { next }
+    $1 ~ /^[0-9]+$/ { s += $1; next }
+    { bad = 1 }
+    END {
+      if (bad) exit 1
+      if (s <= 0) print 0
+      else printf "%d\n", int((s + 1023) / 1024)
+    }
+  '
+}
+
 I=$1
 [ -n "$I" ] && [ -f "$I/pakke.tar.gz" ] || { echo FEIL-PAKKE-MANGLER; exit 2; }
 rm -rf "$I/pakke"
@@ -18,28 +49,47 @@ S=$P/ScreenSavers.lua
 APPLETS="TileFavorites TrmApp YrWeather Bilderamme MineFunksjoner Nattsenking Vekkerskjerm"
 
 for d in $APPLETS; do
-  [ -f "$I/pakke/$d/${d}Applet.lua" ] && [ -f "$I/pakke/$d/${d}Meta.lua" ] || { echo "FEIL-PAKKE $d"; exit 2; }
+  [ -f "$I/pakke/$d/${d}Applet.lua" ] && [ -f "$I/pakke/$d/${d}Meta.lua" ] || { rm -rf "$I/pakke"; echo "FEIL-PAKKE $d"; exit 2; }
 done
-TRENGER=$(du -sk "$I/pakke" | tail -1 | awk '{print $1}')
-FRI=$(df -k "$A" | tail -1 | awk '{print $(NF-2)}')
+# Compute required space from actual file sizes (du -sk returns 0 on Touch flash).
+# $I/pakke is already unpacked on target storage before free space is measured.
+NYE_KB=$(sum_kb "$I/pakke")
+KOPI_KB=$(sum_kb \
+  "$A/TileFavorites" "$A/TrmApp" "$A/YrWeather" "$A/Bilderamme" \
+  "$A/MineFunksjoner" "$A/Nattsenking" "$A/Vekkerskjerm" "$P")
+FRI=$(df -k "$A" 2>/dev/null | tail -1 | awk 'NF>=3 {print $(NF-2)}')
+if is_pos_int "$NYE_KB" && is_uint "$KOPI_KB"; then
+  TRENGER=$((NYE_KB + KOPI_KB + 500))
+else
+  TRENGER=$NYE_KB
+fi
 # Plass til nye applets og sikkerhetskopi av de gamle, pluss margin
-[ "$FRI" -gt $((TRENGER * 2 + 500)) ] 2>/dev/null || { echo "FEIL-PLASS fri=$FRI trenger=$TRENGER"; exit 2; }
+if ! is_pos_int "$NYE_KB" || ! is_uint "$KOPI_KB" || ! is_pos_int "$FRI" || [ "$FRI" -lt "$TRENGER" ]; then
+  rm -rf "$I/pakke"
+  echo "FEIL-PLASS fri=$FRI trenger=$TRENGER"
+  exit 2
+fi
 
 FORSTE=ja
 { [ -d "$A/YrWeather" ] || [ -d "$A/Bilderamme" ]; } && FORSTE=nei
 
 # Sikkerhetskopi av applets og innstillinger
 K=$ROT/etc/squeezeplay/for-trm-$(date +%Y%m%d-%H%M%S)
-mkdir -p "$K" || { echo FEIL-KOPI; exit 4; }
+[ ! -e "$K" ] || K="$K-$$"
+mkdir -p "$K" || { rm -rf "$I/pakke"; echo FEIL-KOPI; exit 4; }
 for d in $APPLETS; do
-  if [ -d "$A/$d" ]; then cp -r "$A/$d" "$K/" || { echo "FEIL-SIKKERHETSKOPI $d"; exit 4; }; fi
+  if [ -d "$A/$d" ]; then
+    cp -r "$A/$d" "$K/" || { rm -rf "$K" "$I/pakke"; echo "FEIL-SIKKERHETSKOPI $d"; exit 4; }
+  fi
 done
-[ ! -d "$P" ] || cp -r "$P" "$K/settings_backup" || true
+if [ -d "$P" ]; then
+  cp -r "$P" "$K/settings_backup" || { rm -rf "$K" "$I/pakke"; echo "FEIL-SIKKERHETSKOPI settings"; exit 4; }
+fi
 
 # Egne faste fliser på Touch-en beholdes
 HADDE=nei
 if [ -f "$A/TileFavorites/FixedTiles.lua" ]; then
-  cp "$A/TileFavorites/FixedTiles.lua" "$I/pakke/TileFavorites/FixedTiles.lua" || { echo FEIL-FASTE; exit 4; }
+  cp "$A/TileFavorites/FixedTiles.lua" "$I/pakke/TileFavorites/FixedTiles.lua" || { rm -rf "$K" "$I/pakke"; echo FEIL-FASTE; exit 4; }
   HADDE=ja
 fi
 
@@ -49,6 +99,7 @@ for d in $APPLETS; do
     for g in $APPLETS; do
       [ ! -d "$K/$g" ] || { rm -rf "$A/$g"; cp -r "$K/$g" "$A/"; }
     done
+    rm -rf "$I/pakke"
     exit 4
   fi
 done

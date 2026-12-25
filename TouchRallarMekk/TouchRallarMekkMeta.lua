@@ -69,6 +69,18 @@ local function _vis(meta, token)
 end
 
 
+-- Check whether oppsett.log reported insufficient free disk space.
+local function _harFeilPlass(loggFil)
+	local f = io.open(loggFil, "r")
+	if not f then
+		return false
+	end
+	local innhold = f:read("*a") or ""
+	f:close()
+	return innhold:find("FEIL-PLASS", 1, true) ~= nil
+end
+
+
 function configureApplet(meta)
 	local d = _mappe()
 	if not d or lfs.attributes(d .. "/pakke.tar.gz", "mode") ~= "file" then
@@ -92,7 +104,8 @@ function configureApplet(meta)
 				f:close()
 			end
 			if popup then pcall(function() popup:hide() end) end
-			local feil = _vis(meta, "TRM_FEIL")
+			local token = _harFeilPlass(d .. "/oppsett.log") and "TRM_FEIL_PLASS" or "TRM_FEIL"
+			local feil = _vis(meta, token)
 			if feil then
 				Timer(8000, function() pcall(function() feil:hide() end) end, true):start()
 			end
