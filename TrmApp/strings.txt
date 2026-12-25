@@ -5,3 +5,459 @@ TRMAPP_TITLE
 TRMAPP_VOLUME_WAIT
 	EN	Reading the volume ...
 	NO	Henter volum ...
+
+TRMAPP_UNIT_HOUR
+	EN	h
+	NO	t
+
+TRMAPP_NOW_PLAYING
+	EN	Now Playing
+	NO	Spiller nå
+
+TRMAPP_ERR_NO_LYRION
+	EN	No connection to Lyrion
+	NO	Ingen kontakt med Lyrion
+
+TRMAPP_NRK_DRAMA_TITLE
+	EN	NRK Radio Drama
+	NO	NRK Hørespill & Drama
+
+TRMAPP_NOTHING_PLAYING
+	EN	Nothing playing
+	NO	Ingenting spilles
+
+TRMAPP_BTN_FROM_START
+	EN	From start
+	NO	Fra start
+
+TRMAPP_BTN_PAUSE
+	EN	Pause
+	NO	Pause
+
+TRMAPP_BTN_PLAY
+	EN	Play
+	NO	Spill
+
+TRMAPP_BTN_LIVE
+	EN	Live
+	NO	Direkte
+
+TRMAPP_BTN_SEGMENTS
+	EN	Segments
+	NO	Innslag
+
+TRMAPP_BTN_CHAPTERS
+	EN	Chapters
+	NO	Kapitler
+
+TRMAPP_BTN_DONE
+	EN	Done
+	NO	Ferdig
+
+TRMAPP_BTN_STOP
+	EN	Stop
+	NO	Stopp
+
+TRMAPP_BTN_SEEK
+	EN	Seek
+	NO	Spol
+
+TRMAPP_BTN_BACK
+	EN	< Back
+	NO	< Tilbake
+
+TRMAPP_SLEEP_BADGE
+	EN	Sleep %dm
+	NO	Sov %dm
+
+TRMAPP_BTN_SLEEP
+	EN	Sleep
+	NO	Sov
+
+TRMAPP_TAG_BOOK
+	EN	BOOK
+	NO	BOK
+
+TRMAPP_TAG_AUDIO
+	EN	AUDIO
+	NO	LYD
+
+TRMAPP_LIVE_TIMESHIFT_LAG
+	EN	Timeshift: -%s behind live
+	NO	Tidsskift: -%s bak direkte
+
+TRMAPP_LIVE_TIMESHIFT_READY
+	EN	Live broadcast (3h timeshift ready)
+	NO	Direktesending (3t tidsskift klar)
+
+TRMAPP_CLOUD_SYNC_VOL
+	EN	Cloud sync active · Volume %s %%
+	NO	Sky-synk aktiv · Volum %s %%
+
+TRMAPP_UNDO_JUMP
+	EN	Undo jump (to %s)
+	NO	Angre hopp (til %s)
+
+TRMAPP_LIVE_UPPER
+	EN	LIVE
+	NO	DIREKTE
+
+TRMAPP_LIVE_FROM_START_HINT
+	EN	Tap 'From start' to play from the beginning
+	NO	Bruk 'Fra start' for å høre programmet fra begynnelsen
+
+TRMAPP_TAP_PRECISION_SEEK
+	EN	Tap here for 2-stage precision seek
+	NO	Trykk her for 2-trinns presisjonssøk
+
+TRMAPP_TOAST_BACK_TO
+	EN	Back to %s
+	NO	Tilbake til %s
+
+TRMAPP_PC_MARKED_DONE
+	EN	Marked as played in Pocket Casts
+	NO	Markert som ferdigspilt i Pocket Casts
+
+TRMAPP_STARTING_FROM_START
+	EN	Starting from beginning ...
+	NO	Starter programmet fra begynnelsen ...
+
+TRMAPP_JUMPING_TO_LIVE
+	EN	Jumping to live ...
+	NO	Hopper til direkte ...
+
+TRMAPP_DURATION_NOT_READY
+	EN	Duration not ready yet
+	NO	Lengde er ikke klar ennå
+
+TRMAPP_BTN_CANCEL
+	EN	Cancel
+	NO	Avbryt
+
+TRMAPP_BTN_JUMP_HERE
+	EN	Jump here >
+	NO	Hopp hit >
+
+TRMAPP_NOW_POS
+	EN	Now: %s
+	NO	Nå: %s
+
+TRMAPP_SEEK_COARSE_LABEL
+	EN	1. FULL BOOK (00:00 -> %s) - drag for hours
+	NO	1. HELE BOKA (00:00 -> %s) - dra fingeren for timer
+
+TRMAPP_SEEK_FINE_LABEL
+	EN	2. FINE ZOOM (+/- 10 MIN AROUND POINT): %s
+	NO	2. FIN-ZOOM (+/- 10 MIN RUNDT PUNKTET): %s
+
+TRMAPP_TOAST_JUMPED_TO
+	EN	Jumped to %s
+	NO	Hoppet til %s
+
+TRMAPP_SEGMENTS_TITLE
+	EN	Segments in broadcast
+	NO	Innslag i sendingen
+
+TRMAPP_CHAPTERS_TITLE
+	EN	Chapters (%d)
+	NO	Kapitler (%d)
+
+TRMAPP_CHAPTER_NUM
+	EN	Chapter %d
+	NO	Kapittel %d
+
+TRMAPP_START_TIME
+	EN	Start time: %s
+	NO	Starttid: %s
+
+TRMAPP_SLEEP_TITLE
+	EN	Sleep Timer
+	NO	Sovetimer
+
+TRMAPP_SLEEP_OFF
+	EN	Turn off sleep timer
+	NO	Slå av sovetimer
+
+TRMAPP_SLEEP_STOP_IN
+	EN	Stop and save bookmark in %d min
+	NO	Stopp og lagre bokmerke om %d min
+
+TRMAPP_ACTIVE
+	EN	Active
+	NO	Aktiv
+
+TRMAPP_SLEEP_TOAST_OFF
+	EN	Sleep timer off
+	NO	Sovetimer av
+
+TRMAPP_SLEEP_TOAST_MIN
+	EN	Sleep timer: %d minutes
+	NO	Sovetimer: %d minutter
+
+TRMAPP_ST_LOADING_TITLE
+	EN	Storytel - Loading bookshelf ...
+	NO	Storytel - Henter bokhylle ...
+
+TRMAPP_ST_LOADING_MSG
+	EN	Loading books from Storytel ...
+	NO	Laster bøker fra Storytel ...
+
+TRMAPP_PLEASE_WAIT
+	EN	Please wait
+	NO	Vennligst vent
+
+TRMAPP_ST_FETCH_ERR
+	EN	Could not load Storytel
+	NO	Kunne ikke hente Storytel
+
+TRMAPP_ST_CHECK_ACCOUNT
+	EN	Check account in Lyrion
+	NO	Sjekk konto i Lyrion
+
+TRMAPP_ST_BOOKSHELF
+	EN	Bookshelf
+	NO	Bokhylle
+
+TRMAPP_RESUME
+	EN	Resume
+	NO	Fortsett
+
+TRMAPP_DURATION
+	EN	Duration
+	NO	Lengde
+
+TRMAPP_AUDIOBOOK
+	EN	Audiobook
+	NO	Lydbok
+
+TRMAPP_STARTING
+	EN	Starting %s ...
+	NO	Starter %s ...
+
+TRMAPP_ERR_PREFIX
+	EN	Error: %s
+	NO	Feil: %s
+
+TRMAPP_ST_EMPTY_TITLE
+	EN	Bookshelf is empty
+	NO	Bokhylla er tom
+
+TRMAPP_ST_EMPTY_HINT
+	EN	Add books to your bookshelf in the Storytel app
+	NO	Legg bøker i bokhylla i Storytel-appen
+
+TRMAPP_PC_IN_PROGRESS_MENU
+	EN	In Progress episodes (Resume)
+	NO	Påbegynte episoder (Fortsett)
+
+TRMAPP_PC_IN_PROGRESS
+	EN	In Progress
+	NO	Påbegynt
+
+TRMAPP_PC_UP_NEXT_MENU
+	EN	Up Next (Queue)
+	NO	Up Next (Neste-køen)
+
+TRMAPP_PC_NEW_EPISODES
+	EN	New episodes
+	NO	Nye episoder
+
+TRMAPP_PC_MY_PODCASTS_MENU
+	EN	My podcasts (Subscriptions)
+	NO	Mine podkaster (Abonnementer)
+
+TRMAPP_PC_MY_PODCASTS
+	EN	My podcasts
+	NO	Mine podkaster
+
+TRMAPP_PC_LOADING
+	EN	Loading from Pocket Casts ...
+	NO	Henter fra Pocket Casts ...
+
+TRMAPP_PC_ERR
+	EN	Pocket Casts error
+	NO	Feil mot Pocket Casts
+
+TRMAPP_PODCAST
+	EN	Podcast
+	NO	Podkast
+
+TRMAPP_PC_EMPTY_TITLE
+	EN	No entries here
+	NO	Ingen oppføringer her
+
+TRMAPP_PC_EMPTY_HINT
+	EN	Try one of the other lists
+	NO	Prøv en av de andre listene
+
+TRMAPP_LOADING_EPISODES
+	EN	Loading episodes ...
+	NO	Henter episoder ...
+
+TRMAPP_ERR_EPISODES
+	EN	Could not load episodes
+	NO	Kunne ikke hente episoder
+
+TRMAPP_RESUME_OF
+	EN	Resume %s of %s
+	NO	Fortsett %s av %s
+
+TRMAPP_NRK_MY_FAVS
+	EN	My NRK Favourites
+	NO	Mine NRK-favoritter
+
+TRMAPP_NRK_LIVE_MENU
+	EN	Live channels (all NRK + regional)
+	NO	Direktekanaler (alle NRK + distrikt)
+
+TRMAPP_NRK_CATS_MENU
+	EN	Categories, Podcasts & Radio drama
+	NO	Kategorier, Podkaster & Hørespill
+
+TRMAPP_NRK_SEARCH_MENU
+	EN	Search all of NRK Radio
+	NO	Søk i hele NRK Radio
+
+TRMAPP_NRK_LOADING_FAVS
+	EN	Loading favourites ...
+	NO	Henter favoritter ...
+
+TRMAPP_SERIES_SINGLE
+	EN	Series
+	NO	Serie
+
+TRMAPP_NRK_FAVS_ERR
+	EN	Could not load favourites
+	NO	Kunne ikke hente favoritter
+
+TRMAPP_NRK_NO_FAVS_TITLE
+	EN	No favourites yet
+	NO	Ingen favoritter ennå
+
+TRMAPP_NRK_NO_FAVS_HINT
+	EN	Add them in Lyrion: Settings > Advanced > NRK Radio
+	NO	Legg dem inn i Lyrion: Innstillinger > Avansert > NRK Radio
+
+TRMAPP_NRK_LIVE_TITLE
+	EN	NRK Live channels
+	NO	NRK Direktekanaler
+
+TRMAPP_NRK_LOADING_CHANNELS
+	EN	Loading channels ...
+	NO	Henter kanaler ...
+
+TRMAPP_NRK_CATS_TITLE
+	EN	NRK Categories
+	NO	NRK Kategorier
+
+TRMAPP_NRK_LOADING_CATS
+	EN	Loading categories from NRK ...
+	NO	Henter kategorier fra NRK ...
+
+TRMAPP_NRK_PAGES_ERR
+	EN	Could not load NRK pages
+	NO	Kunne ikke hente NRK-sider
+
+TRMAPP_NRK_LOADING_PROGS
+	EN	Loading programmes ...
+	NO	Henter programmer ...
+
+TRMAPP_NRK_NO_EPISODES_FOUND
+	EN	No episodes found
+	NO	Fant ingen episoder
+
+TRMAPP_NRK_NO_AVAIL_EPISODES
+	EN	No available episodes
+	NO	Ingen tilgjengelige episoder
+
+TRMAPP_NRK_SEARCH_TITLE
+	EN	Search NRK Radio
+	NO	Søk i NRK Radio
+
+TRMAPP_SEARCH_RESULTS
+	EN	Search results: %s
+	NO	Søkeresultat: %s
+
+TRMAPP_NRK_SEARCHING
+	EN	Searching NRK ...
+	NO	Søker hos NRK ...
+
+TRMAPP_SEARCH_FAILED
+	EN	Search failed
+	NO	Søk feilet
+
+TRMAPP_SEARCH_NO_HITS
+	EN	No hits for '%s'
+	NO	Ingen treff på '%s'
+
+TRMAPP_SEARCH_TRY_ANOTHER
+	EN	Try another search term
+	NO	Prøv et annet søkeord
+
+TRMAPP_ERR_NO_LOCAL_PLAYER
+	EN	Local Touch player not found
+	NO	Fant ikke lokal Touch-spiller
+
+TRMAPP_CONNECTED_TO
+	EN	Connected to %s
+	NO	Koblet til %s
+
+TRMAPP_ERR_SWITCH_SERVER
+	EN	Could not switch server
+	NO	Kunne ikke bytte server
+
+TRMAPP_ERR_SERVER_NOT_FOUND
+	EN	Server not found at %s (port 3483)
+	NO	Fant ikke server på %s (port 3483)
+
+TRMAPP_ROON_SET_IP
+	EN	Set Roon IP in RallarMekk Touch Board first
+	NO	Sett Roon-IP i RallarMekk Touch-brett først
+
+TRMAPP_ROON_CONNECTING
+	EN	Connecting Touch to Roon Core (%s) ...
+	NO	Kobler Touch til Roon Core (%s) ...
+
+TRMAPP_ROON_BACK_LYRION
+	EN	<- Back to Lyrion
+	NO	<- Tilbake til Lyrion
+
+TRMAPP_ROON_MODE
+	EN	Roon Mode
+	NO	Roon Modus
+
+TRMAPP_ROON_BITPERFECT
+	EN	BIT-PERFECT SQUEEZEBOX MODE
+	NO	BIT-PERFEKT SQUEEZEBOX-MODUS
+
+TRMAPP_ROON_ACTIVE_SERVER
+	EN	Active server: %s
+	NO	Aktiv server: %s
+
+TRMAPP_ROON_HINT1
+	EN	Play music from the Roon app. Tap the blue button
+	NO	Spill musikk fra Roon-appen. Trykk den blå knappen
+
+TRMAPP_ROON_HINT2
+	EN	at top left to reconnect to Lyrion on Pi.
+	NO	oppe til venstre for å koble tilbake til Lyrion på Pi.
+
+TRMAPP_ROON_RECONNECTING
+	EN	Reconnecting to Lyrion (%s) ...
+	NO	Kobler tilbake til Lyrion (%s) ...
+
+TRMAPP_ROON_BACK_TOAST
+	EN	Back on Lyrion
+	NO	Tilbake på Lyrion
+
+TRMAPP_VOL_MUTED
+	EN	Volume %d (muted)
+	NO	Volum %d (dempet)
+
+TRMAPP_VOL
+	EN	Volume %d
+	NO	Volum %d
+
+TRMAPP_ROON_READY
+	EN	Ready in Roon (%s)
+	NO	Klar i Roon (%s)

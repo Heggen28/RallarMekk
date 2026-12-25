@@ -12,7 +12,7 @@ TrmAppApplet - Komplette apper på Squeezebox Touch (480x272) for:
   * Roon-modus (vipper Touch over til Roon, med 1-trykks retur til Lyrion)
 --]]
 
-local ipairs, pairs, pcall, tostring, tonumber, type = ipairs, pairs, pcall, tostring, tonumber, type
+local ipairs, pairs, pcall, select, tostring, tonumber, type = ipairs, pairs, pcall, select, tostring, tonumber, type
 
 local oo            = require("loop.simple")
 local math          = require("math")
@@ -123,14 +123,22 @@ local function _fmtHMS(sec)
 	return string.format("%02d:%02d", m, s)
 end
 
-local function _fmtSigned(sec)
+local function _T(self, key, ...)
+	local s = tostring(self:string(key))
+	if select('#', ...) > 0 then
+		return string.format(s, ...)
+	end
+	return s
+end
+
+local function _fmtSigned(sec, hourUnit)
 	local n = math.floor(tonumber(sec) or 0)
 	local sign = n >= 0 and "+" or "-"
 	local a = math.abs(n)
 	local h = math.floor(a / 3600)
 	local m = math.floor((a % 3600) / 60)
 	local s = a % 60
-	if h > 0 then return string.format("%s%dt %02dm", sign, h, m) end
+	if h > 0 then return string.format("%s%d%s %02dm", sign, h, hourUnit or "t", m) end
 	if m > 0 then return string.format("%s%dm %02ds", sign, m, s) end
 	return string.format("%s%ds", sign, s)
 end
@@ -150,7 +158,7 @@ function init(self)
 		source   = "",
 		title    = "",
 		subtitle = "",
-		badge    = "Spiller nå",
+		badge    = _T(self, "TRMAPP_NOW_PLAYING"),
 		pos      = 0,
 		duration = 0,
 		mode     = "stop",
@@ -197,7 +205,7 @@ end
 function _rpc(self, cmd, cb, usePlayer)
 	local s = self:_server()
 	if not s then
-		if cb then cb(nil, "Ingen kontakt med Lyrion") end
+		if cb then cb(nil, _T(self, "TRMAPP_ERR_NO_LYRION")) end
 		return
 	end
 	local pid = nil
@@ -217,7 +225,7 @@ end
 -- Service-innganger fra andre applets
 function trmOpenApp(self, appName, arg)
 	if appName == "nrk" then return self:openNrkApp() end
-	if appName == "horespill" then return self:openNrkCategory("drama", "NRK Hørespill & Drama") end
+	if appName == "horespill" then return self:openNrkCategory("drama", _T(self, "TRMAPP_NRK_DRAMA_TITLE")) end
 	if appName == "storytel" then return self:openStorytelApp(arg) end
 	if appName == "pocket" then return self:openPocketApp(arg) end
 	if appName == "roon" then return self:openRoonMode(arg) end
@@ -252,7 +260,7 @@ function _refreshNowPlayingData(self)
 		self.sess.volume = tonumber(st["mixer volume"]) or 50
 		local cur = st.playlist_loop and st.playlist_loop[1] or {}
 		if not self.sess.active then
-			self.sess.title    = cur.title or st.current_title or "Ingenting spilles"
+			self.sess.title    = cur.title or st.current_title or _T(self, "TRMAPP_NOTHING_PLAYING")
 			self.sess.subtitle = cur.artist or ""
 			self.sess.badge    = "Lyrion"
 			self.sess.pos      = tonumber(st.time) or 0
@@ -375,30 +383,30 @@ function _npButtons(self)
 	local isLong = (s.source == "storytel" or s.source == "pocket" or s.source == "nrk_prog")
 	if s.is_live then
 		return {
-			{ id = "live_start", label = "Fra start", col = C_NAVY,  x = 12,  y = y, w = 122, h = h },
+			{ id = "live_start", label = _T(self, "TRMAPP_BTN_FROM_START"), col = C_NAVY,  x = 12,  y = y, w = 122, h = h },
 			{ id = "live_back",  label = "-30s",      col = C_BTN,   x = 140, y = y, w = 78,  h = h },
-			{ id = "play_pause", label = (s.mode == "play" and "Pause" or "Spill"), col = C_GREEN, x = 224, y = y, w = 116, h = h },
-			{ id = "live_now",   label = "Direkte",   col = (s.lag > 0 and C_RED or C_BTN), x = 346, y = y, w = 122, h = h },
+			{ id = "play_pause", label = (s.mode == "play" and _T(self, "TRMAPP_BTN_PAUSE") or _T(self, "TRMAPP_BTN_PLAY")), col = C_GREEN, x = 224, y = y, w = 116, h = h },
+			{ id = "live_now",   label = _T(self, "TRMAPP_BTN_LIVE"),   col = (s.lag > 0 and C_RED or C_BTN), x = 346, y = y, w = 122, h = h },
 		}
 	elseif isLong then
 		local hasCh = type(s.chapters) == "table" and #s.chapters > 0
 		local lastBtn = hasCh
-			and { id = "chapters", label = (s.source == "nrk_prog" and "Innslag" or "Kapitler"), col = C_BTN, x = 378, y = y, w = 90, h = h }
+			and { id = "chapters", label = (s.source == "nrk_prog" and _T(self, "TRMAPP_BTN_SEGMENTS") or _T(self, "TRMAPP_BTN_CHAPTERS")), col = C_BTN, x = 378, y = y, w = 90, h = h }
 			or (s.source == "pocket"
-				and { id = "pc_done", label = "Ferdig", col = C_BTN, x = 378, y = y, w = 90, h = h }
-				or  { id = "stop",    label = "Stopp",  col = C_RED, x = 378, y = y, w = 90, h = h })
+				and { id = "pc_done", label = _T(self, "TRMAPP_BTN_DONE"), col = C_BTN, x = 378, y = y, w = 90, h = h }
+				or  { id = "stop",    label = _T(self, "TRMAPP_BTN_STOP"),  col = C_RED, x = 378, y = y, w = 90, h = h })
 		return {
 			{ id = "skip_m15",   label = "-15s",  col = C_BTN,   x = 12,  y = y, w = 78, h = h },
-			{ id = "play_pause", label = (s.mode == "play" and "Pause" or "Spill"), col = C_GREEN, x = 96, y = y, w = 98, h = h },
+			{ id = "play_pause", label = (s.mode == "play" and _T(self, "TRMAPP_BTN_PAUSE") or _T(self, "TRMAPP_BTN_PLAY")), col = C_GREEN, x = 96, y = y, w = 98, h = h },
 			{ id = "skip_p30",   label = "+30s",  col = C_BTN,   x = 200, y = y, w = 78, h = h },
-			{ id = "open_seek",  label = "Spol",  col = C_NAVY,  x = 284, y = y, w = 88, h = h },
+			{ id = "open_seek",  label = _T(self, "TRMAPP_BTN_SEEK"),  col = C_NAVY,  x = 284, y = y, w = 88, h = h },
 			lastBtn,
 		}
 	else
 		return {
 			{ id = "vol_m",      label = "Vol -", col = C_BTN,   x = 12,  y = y, w = 96,  h = h },
-			{ id = "play_pause", label = (s.mode == "play" and "Pause" or "Spill"), col = C_GREEN, x = 116, y = y, w = 136, h = h },
-			{ id = "stop",       label = "Stopp", col = C_RED,   x = 260, y = y, w = 104, h = h },
+			{ id = "play_pause", label = (s.mode == "play" and _T(self, "TRMAPP_BTN_PAUSE") or _T(self, "TRMAPP_BTN_PLAY")), col = C_GREEN, x = 116, y = y, w = 136, h = h },
+			{ id = "stop",       label = _T(self, "TRMAPP_BTN_STOP"), col = C_RED,   x = 260, y = y, w = 104, h = h },
 			{ id = "vol_p",      label = "Vol +", col = C_BTN,   x = 372, y = y, w = 96,  h = h },
 		}
 	end
@@ -411,16 +419,16 @@ function _renderNowPlaying(self, screen, bBack, bSleep, bUndo, bBar)
 	-- Topplinje
 	_box(screen, 0, 0, 480, 40, C_TOP, C_LINE)
 	_box(screen, bBack.x, bBack.y, bBack.w, bBack.h, C_BTN, C_LINE)
-	_drawTxt(screen, self.f13, C_WHITE, "< Tilbake", bBack.x, bBack.y + 8, bBack.w, "center")
+	_drawTxt(screen, self.f13, C_WHITE, _T(self, "TRMAPP_BTN_BACK"), bBack.x, bBack.y + 8, bBack.w, "center")
 
-	local topTitle = s.badge or "Spiller nå"
+	local topTitle = s.badge or _T(self, "TRMAPP_NOW_PLAYING")
 	if self.sleepMin and self.sleepMin > 0 then
-		topTitle = topTitle .. "  (Sov " .. self.sleepMin .. "m)"
+		topTitle = topTitle .. "  (" .. _T(self, "TRMAPP_SLEEP_BADGE", self.sleepMin) .. ")"
 	end
 	_drawTxt(screen, self.f14, C_WHITE, topTitle, 86, 11, 326, "center")
 
 	_box(screen, bSleep.x, bSleep.y, bSleep.w, bSleep.h, C_BTN, C_LINE)
-	_drawTxt(screen, self.f12, C_SKY, "Sov", bSleep.x, bSleep.y + 9, bSleep.w, "center")
+	_drawTxt(screen, self.f12, C_SKY, _T(self, "TRMAPP_BTN_SLEEP"), bSleep.x, bSleep.y + 9, bSleep.w, "center")
 
 	-- Omslag (92x92) + tittel og kapittel
 	_box(screen, 12, 48, 92, 92, C_CARD, C_LINE)
@@ -432,7 +440,7 @@ function _renderNowPlaying(self, screen, bBack, bSleep, bUndo, bBar)
 		z:blit(screen, 12 + math.floor((92 - zw) / 2), 48 + math.floor((92 - zh) / 2))
 		z:release()
 	else
-		local tag = s.source == "storytel" and "BOK" or (s.source == "pocket" and "POD" or "LYD")
+		local tag = s.source == "storytel" and _T(self, "TRMAPP_TAG_BOOK") or (s.source == "pocket" and "POD" or _T(self, "TRMAPP_TAG_AUDIO"))
 		_drawTxt(screen, self.f18, C_SKY, tag, 12, 82, 92, "center")
 	end
 
@@ -446,26 +454,26 @@ function _renderNowPlaying(self, screen, bBack, bSleep, bUndo, bBar)
 	_drawTxt(screen, self.f13, C_SKY, subLine, 114, 74, 354, "left")
 
 	local infoLine = s.is_live
-		and (s.lag > 0 and ("Tidsskift: -" .. _fmtHMS(s.lag) .. " bak direkte") or "Direktesending (3t tidsskift klar)")
-		or ("Sky-synk aktiv · Volum " .. tostring(s.volume or 50) .. " %")
+		and (s.lag > 0 and _T(self, "TRMAPP_LIVE_TIMESHIFT_LAG", _fmtHMS(s.lag)) or _T(self, "TRMAPP_LIVE_TIMESHIFT_READY"))
+		or _T(self, "TRMAPP_CLOUD_SYNC_VOL", tostring(s.volume or 50))
 	_drawTxt(screen, self.r12, C_DIM, infoLine, 114, 95, 354, "left")
 
 	if self.undoPos ~= nil and not s.is_live then
 		_box(screen, bUndo.x, bUndo.y, bUndo.w, bUndo.h, 0x422006FF, C_AMBER)
-		_drawTxt(screen, self.f11, 0xFDE047FF, "Angre hopp (til " .. _fmtHMS(self.undoPos) .. ")", bUndo.x, bUndo.y + 5, bUndo.w, "center")
+		_drawTxt(screen, self.f11, 0xFDE047FF, _T(self, "TRMAPP_UNDO_JUMP", _fmtHMS(self.undoPos)), bUndo.x, bUndo.y + 5, bUndo.w, "center")
 	end
 
 	-- Fremdriftsboks (trykk = åpner 2-trinns presisjonssøker!)
 	_box(screen, bBar.x, bBar.y, bBar.w, bBar.h, C_CARD, C_LINE)
 	if s.is_live then
-		_drawTxt(screen, self.f12, C_LIGHT, s.lag > 0 and ("-" .. _fmtHMS(s.lag)) or "DIREKTE", bBar.x + 10, bBar.y + 6, 120, "left")
-		_drawTxt(screen, self.f11, C_SKY, "Bruk 'Fra start' for å høre programmet fra begynnelsen", bBar.x + 110, bBar.y + 7, 338, "right")
+		_drawTxt(screen, self.f12, C_LIGHT, s.lag > 0 and ("-" .. _fmtHMS(s.lag)) or _T(self, "TRMAPP_LIVE_UPPER"), bBar.x + 10, bBar.y + 6, 120, "left")
+		_drawTxt(screen, self.f11, C_SKY, _T(self, "TRMAPP_LIVE_FROM_START_HINT"), bBar.x + 110, bBar.y + 7, 338, "right")
 		_box(screen, bBar.x + 10, bBar.y + 26, bBar.w - 20, 10, C_BTN, nil)
 		local liveW = s.lag > 0 and math.max(20, (bBar.w - 20) - math.floor(math.min(1, s.lag / 10800) * (bBar.w - 20))) or (bBar.w - 20)
 		_box(screen, bBar.x + 10, bBar.y + 26, liveW, 10, C_BLUE, nil)
 	else
 		_drawTxt(screen, self.f12, C_WHITE, _fmtHMS(s.pos), bBar.x + 10, bBar.y + 5, 90, "left")
-		_drawTxt(screen, self.f11, C_SKY, (s.duration > 300) and "Trykk her for 2-trinns presisjonssøk" or "", bBar.x + 95, bBar.y + 6, 266, "center")
+		_drawTxt(screen, self.f11, C_SKY, (s.duration > 300) and _T(self, "TRMAPP_TAP_PRECISION_SEEK") or "", bBar.x + 95, bBar.y + 6, 266, "center")
 		_drawTxt(screen, self.f12, C_DIM, _fmtHMS(s.duration), bBar.x + bBar.w - 100, bBar.y + 5, 90, "right")
 
 		local tw = bBar.w - 20
@@ -510,7 +518,7 @@ function _onNowPlayingTap(self, x, y, bBack, bSleep, bUndo, bBar)
 		self.undoPos = nil
 		s.pos = target
 		self:_rpc({ "trm", "seek", "pos:" .. tostring(target) }, function() self:_refreshNowPlayingData() end, true)
-		self:_toast("Tilbake til " .. _fmtHMS(target))
+		self:_toast(_T(self, "TRMAPP_TOAST_BACK_TO", _fmtHMS(target)))
 		if self.npWindow then self.npWindow:reDraw() end
 		return
 	end
@@ -544,11 +552,11 @@ function _onNowPlayingTap(self, x, y, bBack, bSleep, bUndo, bBar)
 				self:openChaptersList()
 			elseif b.id == "pc_done" then
 				self:_rpc({ "trm", "pc_done" }, function()
-					self:_toast("Markert som ferdigspilt i Pocket Casts")
+					self:_toast(_T(self, "TRMAPP_PC_MARKED_DONE"))
 					if self.npWindow then self.npWindow:hide() end
 				end, true)
 			elseif b.id == "live_start" and s.channel ~= "" then
-				self:_toast("Starter programmet fra begynnelsen ...")
+				self:_toast(_T(self, "TRMAPP_STARTING_FROM_START"))
 				self:_rpc({ "trm", "nrk_play_live", "id:" .. s.channel, "from_start:1" }, function()
 					self:_refreshNowPlayingData()
 				end, true)
@@ -558,7 +566,7 @@ function _onNowPlayingTap(self, x, y, bBack, bSleep, bUndo, bBar)
 					self:_refreshNowPlayingData()
 				end, true)
 			elseif b.id == "live_now" and s.channel ~= "" then
-				self:_toast("Hopper til direkte ...")
+				self:_toast(_T(self, "TRMAPP_JUMPING_TO_LIVE"))
 				self:_rpc({ "trm", "nrk_play_live", "id:" .. s.channel }, function()
 					self:_refreshNowPlayingData()
 				end, true)
@@ -583,7 +591,7 @@ end
 function openPrecisionSeek(self)
 	local dur = tonumber(self.sess.duration) or 0
 	if dur <= 0 then
-		self:_toast("Lengde er ikke klar ennå")
+		self:_toast(_T(self, "TRMAPP_DURATION_NOT_READY"))
 		return
 	end
 
@@ -631,21 +639,22 @@ function openPrecisionSeek(self)
 			-- Topplinje
 			_box(screen, 0, 0, 480, 40, C_NAVY, C_LINE)
 			_box(screen, bCancel.x, bCancel.y, bCancel.w, bCancel.h, C_BTN, C_LINE)
-			_drawTxt(screen, self.f13, C_WHITE, "Avbryt", bCancel.x, bCancel.y + 8, bCancel.w, "center")
+			_drawTxt(screen, self.f13, C_WHITE, _T(self, "TRMAPP_BTN_CANCEL"), bCancel.x, bCancel.y + 8, bCancel.w, "center")
 
-			_drawTxt(screen, self.f16, C_WHITE, _fmtHMS(target) .. "  (" .. _fmtSigned(delta) .. ")", 88, 10, 286, "center")
+			local hUnit = _T(self, "TRMAPP_UNIT_HOUR")
+			_drawTxt(screen, self.f16, C_WHITE, _fmtHMS(target) .. "  (" .. _fmtSigned(delta, hUnit) .. ")", 88, 10, 286, "center")
 
 			_box(screen, bCommit.x, bCommit.y, bCommit.w, bCommit.h, C_GREEN, C_LIME)
-			_drawTxt(screen, self.f13, C_WHITE, "Hopp hit >", bCommit.x, bCommit.y + 8, bCommit.w, "center")
+			_drawTxt(screen, self.f13, C_WHITE, _T(self, "TRMAPP_BTN_JUMP_HERE"), bCommit.x, bCommit.y + 8, bCommit.w, "center")
 
 			-- Kapittelnavn live mens du drar!
 			local ch = _findCurrentChapter(self.sess.chapters, target)
 			local chTxt = ch and ch.title or (self.sess.title or "")
 			_drawTxt(screen, self.f12, C_SKY, chTxt, 16, 45, 320, "left")
-			_drawTxt(screen, self.f12, C_DIM, "Nå: " .. _fmtHMS(self.sess.pos), 340, 45, 124, "right")
+			_drawTxt(screen, self.f12, C_DIM, _T(self, "TRMAPP_NOW_POS", _fmtHMS(self.sess.pos)), 340, 45, 124, "right")
 
 			-- 1. GROVSØK HELE BOKA
-			_drawTxt(screen, self.f11, C_LIGHT, "1. HELE BOKA (00:00 -> " .. _fmtHMS(dur) .. ") - dra fingeren for timer", 16, 68, 448, "left")
+			_drawTxt(screen, self.f11, C_LIGHT, _T(self, "TRMAPP_SEEK_COARSE_LABEL", _fmtHMS(dur)), 16, 68, 448, "left")
 			_box(screen, rCoarse.x, rCoarse.y, rCoarse.w, rCoarse.h, C_CARD, C_LINE)
 			local curX = rCoarse.x + math.floor(((tonumber(self.sess.pos) or 0) / dur) * rCoarse.w)
 			screen:filledRectangle(curX, rCoarse.y + 2, curX + 1, rCoarse.y + rCoarse.h - 3, C_AMBER)
@@ -664,7 +673,7 @@ function openPrecisionSeek(self)
 			_box(screen, math.max(rCoarse.x, cThumbX - 9), rCoarse.y - 2, 18, rCoarse.h + 4, C_BLUE, C_WHITE)
 
 			-- 2. FIN-ZOOM (±10 MINUTTER)
-			_drawTxt(screen, self.f11, C_LIGHT, "2. FIN-ZOOM (+/- 10 MIN RUNDT PUNKTET): " .. _fmtSigned(self.seekFine), 16, 140, 448, "left")
+			_drawTxt(screen, self.f11, C_LIGHT, _T(self, "TRMAPP_SEEK_FINE_LABEL", _fmtSigned(self.seekFine, hUnit)), 16, 140, 448, "left")
 			_box(screen, rFine.x, rFine.y, rFine.w, rFine.h, C_CARD, C_LINE)
 			local midX = rFine.x + math.floor(rFine.w / 2)
 			screen:filledRectangle(midX, rFine.y + 3, midX, rFine.y + rFine.h - 4, 0xFFFFFF66)
@@ -723,7 +732,7 @@ function openPrecisionSeek(self)
 				self:_refreshNowPlayingData()
 			end, true)
 			w:hide()
-			self:_toast("Hoppet til " .. _fmtHMS(target))
+			self:_toast(_T(self, "TRMAPP_TOAST_JUMPED_TO", _fmtHMS(target)))
 			if self.npWindow then self.npWindow:reDraw() end
 			return EVENT_CONSUME
 		end
@@ -757,16 +766,16 @@ end
 
 function openChaptersList(self)
 	local chs = self.sess.chapters or {}
-	local title = (self.sess.source == "nrk_prog") and "Innslag i sendingen" or ("Kapitler (" .. tostring(#chs) .. ")")
+	local title = (self.sess.source == "nrk_prog") and _T(self, "TRMAPP_SEGMENTS_TITLE") or _T(self, "TRMAPP_CHAPTERS_TITLE", #chs)
 	local w = Window("play_list", title)
 	local menu = SimpleMenu("menu")
 	for idx, c in ipairs(chs) do
 		local st = tonumber(c.start) or 0
 		local nxt = chs[idx + 1] and tonumber(chs[idx + 1].start) or (tonumber(self.sess.duration) or 999999)
 		local active = (self.sess.pos or 0) >= st and (self.sess.pos or 0) < nxt
-		local prefix = active and "Spiller nå > " or ""
+		local prefix = active and (_T(self, "TRMAPP_NOW_PLAYING") .. " > ") or ""
 		menu:addItem({
-			text = prefix .. tostring(c.title or ("Kapittel " .. idx)) .. "\nStarttid: " .. _fmtHMS(st),
+			text = prefix .. tostring(c.title or _T(self, "TRMAPP_CHAPTER_NUM", idx)) .. "\n" .. _T(self, "TRMAPP_START_TIME", _fmtHMS(st)),
 			sound = "WINDOWSHOW",
 			callback = function()
 				self.undoPos = tonumber(self.sess.pos) or 0
@@ -786,11 +795,11 @@ function openChaptersList(self)
 end
 
 function openSleepMenu(self)
-	local w = Window("text_list", "Sovetimer")
+	local w = Window("text_list", _T(self, "TRMAPP_SLEEP_TITLE"))
 	local menu = SimpleMenu("menu")
 	for _, m in ipairs({ 0, 15, 30, 45, 60 }) do
-		local txt = (m == 0) and "Slå av sovetimer" or ("Stopp og lagre bokmerke om " .. m .. " min")
-		if self.sleepMin == m and m > 0 then txt = txt .. " (Aktiv)" end
+		local txt = (m == 0) and _T(self, "TRMAPP_SLEEP_OFF") or _T(self, "TRMAPP_SLEEP_STOP_IN", m)
+		if self.sleepMin == m and m > 0 then txt = txt .. " (" .. _T(self, "TRMAPP_ACTIVE") .. ")" end
 		menu:addItem({
 			text = txt,
 			sound = "CLICK",
@@ -799,7 +808,7 @@ function openSleepMenu(self)
 				local p = self:_player()
 				if p then p:send({ "sleep", m * 60 }) end
 				w:hide()
-				self:_toast(m == 0 and "Sovetimer av" or ("Sovetimer: " .. m .. " minutter"))
+				self:_toast(m == 0 and _T(self, "TRMAPP_SLEEP_TOAST_OFF") or _T(self, "TRMAPP_SLEEP_TOAST_MIN", m))
 				if self.npWindow then self.npWindow:reDraw() end
 				return EVENT_CONSUME
 			end,
@@ -834,9 +843,9 @@ function openStorytelApp(self, accOverride)
 end
 
 function openStorytelShelf(self, accOverride)
-	local w = Window("play_list", "Storytel - Henter bokhylle ...")
+	local w = Window("play_list", _T(self, "TRMAPP_ST_LOADING_TITLE"))
 	local menu = SimpleMenu("menu")
-	menu:addItem({ text = "Laster bøker fra Storytel ...\nVennligst vent" })
+	menu:addItem({ text = _T(self, "TRMAPP_ST_LOADING_MSG") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -845,10 +854,10 @@ function openStorytelShelf(self, accOverride)
 
 	self:_rpc(cmd, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Kunne ikke hente Storytel\n" .. tostring(err or "Sjekk konto i Lyrion") } })
+			menu:setItems({ { text = _T(self, "TRMAPP_ST_FETCH_ERR") .. "\n" .. tostring(err or _T(self, "TRMAPP_ST_CHECK_ACCOUNT")) } })
 			return
 		end
-		w:setTitle("Storytel · " .. tostring(d.account_label or "Bokhylle"))
+		w:setTitle("Storytel · " .. tostring(d.account_label or _T(self, "TRMAPP_ST_BOOKSHELF")))
 		local items = {}
 		for _, b in ipairs(d.books_loop or {}) do
 			local dur = tonumber(b.duration) or 0
@@ -856,20 +865,20 @@ function openStorytelShelf(self, accOverride)
 			local pct = dur > 0 and math.floor((pos / dur) * 100) or 0
 			local sub = tostring(b.author or "")
 			if pos > 30 then
-				sub = sub .. " · Fortsett " .. _fmtHMS(pos) .. " (" .. pct .. "%)"
+				sub = sub .. " · " .. _T(self, "TRMAPP_RESUME") .. " " .. _fmtHMS(pos) .. " (" .. pct .. "%)"
 			elseif dur > 0 then
-				sub = sub .. " · Lengde " .. _fmtHMS(dur)
+				sub = sub .. " · " .. _T(self, "TRMAPP_DURATION") .. " " .. _fmtHMS(dur)
 			end
 			table.insert(items, {
-				text = tostring(b.title or "Lydbok") .. "\n" .. sub,
+				text = tostring(b.title or _T(self, "TRMAPP_AUDIOBOOK")) .. "\n" .. sub,
 				sound = "WINDOWSHOW",
 				callback = function()
-					self:_toast("Starter " .. tostring(b.title) .. " ...")
+					self:_toast(_T(self, "TRMAPP_STARTING", tostring(b.title)))
 					local pcmd = { "trm", "st_play", "id:" .. tostring(b.id) }
 					if accOverride and accOverride ~= "" then table.insert(pcmd, "acc:" .. accOverride) end
 					self:_rpc(pcmd, function(res, perr)
 						if perr then
-							self:_toast("Feil: " .. tostring(perr))
+							self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(perr)))
 						else
 							self.undoPos = nil
 							self:openNowPlaying()
@@ -880,7 +889,7 @@ function openStorytelShelf(self, accOverride)
 			})
 		end
 		if #items == 0 then
-			table.insert(items, { text = "Bokhylla er tom\nLegg bøker i bokhylla i Storytel-appen" })
+			table.insert(items, { text = _T(self, "TRMAPP_ST_EMPTY_TITLE") .. "\n" .. _T(self, "TRMAPP_ST_EMPTY_HINT") })
 		end
 		menu:setItems(items)
 	end, true)
@@ -895,24 +904,24 @@ function openPocketApp(self, accOverride)
 	local w = Window("text_list", "Pocket Casts")
 	local menu = SimpleMenu("menu", {
 		{
-			text = "Påbegynte episoder (Fortsett)",
+			text = _T(self, "TRMAPP_PC_IN_PROGRESS_MENU"),
 			sound = "WINDOWSHOW",
-			callback = function() self:_openPocketTab("in_progress", "Påbegynt", accOverride); return EVENT_CONSUME end,
+			callback = function() self:_openPocketTab("in_progress", _T(self, "TRMAPP_PC_IN_PROGRESS"), accOverride); return EVENT_CONSUME end,
 		},
 		{
-			text = "Up Next (Neste-køen)",
+			text = _T(self, "TRMAPP_PC_UP_NEXT_MENU"),
 			sound = "WINDOWSHOW",
 			callback = function() self:_openPocketTab("up_next", "Up Next", accOverride); return EVENT_CONSUME end,
 		},
 		{
-			text = "Nye episoder",
+			text = _T(self, "TRMAPP_PC_NEW_EPISODES"),
 			sound = "WINDOWSHOW",
-			callback = function() self:_openPocketTab("new_releases", "Nye episoder", accOverride); return EVENT_CONSUME end,
+			callback = function() self:_openPocketTab("new_releases", _T(self, "TRMAPP_PC_NEW_EPISODES"), accOverride); return EVENT_CONSUME end,
 		},
 		{
-			text = "Mine podkaster (Abonnementer)",
+			text = _T(self, "TRMAPP_PC_MY_PODCASTS_MENU"),
 			sound = "WINDOWSHOW",
-			callback = function() self:_openPocketTab("subs", "Mine podkaster", accOverride); return EVENT_CONSUME end,
+			callback = function() self:_openPocketTab("subs", _T(self, "TRMAPP_PC_MY_PODCASTS"), accOverride); return EVENT_CONSUME end,
 		},
 	})
 	w:addWidget(menu)
@@ -922,7 +931,7 @@ end
 
 function _openPocketTab(self, tab, title, accOverride)
 	local w = Window("play_list", "Pocket Casts · " .. title)
-	local menu = SimpleMenu("menu", { { text = "Henter fra Pocket Casts ...\nVennligst vent" } })
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_PC_LOADING") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -931,14 +940,14 @@ function _openPocketTab(self, tab, title, accOverride)
 
 	self:_rpc(cmd, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Feil mot Pocket Casts\n" .. tostring(err or "") } })
+			menu:setItems({ { text = _T(self, "TRMAPP_PC_ERR") .. "\n" .. tostring(err or "") } })
 			return
 		end
 		local items = {}
 		if tab == "subs" then
 			for _, p in ipairs(d.items_loop or {}) do
 				table.insert(items, {
-					text = tostring(p.title or "Podkast") .. "\n" .. tostring(p.author or ""),
+					text = tostring(p.title or _T(self, "TRMAPP_PODCAST")) .. "\n" .. tostring(p.author or ""),
 					sound = "WINDOWSHOW",
 					callback = function()
 						self:_openPocketPodcast(p.uuid, p.title, accOverride)
@@ -952,7 +961,7 @@ function _openPocketTab(self, tab, title, accOverride)
 				local dur = tonumber(ep.duration) or 0
 				local info = tostring(ep.podcast_title or "")
 				if pos > 15 then
-					info = info .. " · Fortsett " .. _fmtHMS(pos)
+					info = info .. " · " .. _T(self, "TRMAPP_RESUME") .. " " .. _fmtHMS(pos)
 				elseif dur > 0 then
 					info = info .. " · " .. math.floor(dur / 60) .. " min"
 				end
@@ -967,15 +976,15 @@ function _openPocketTab(self, tab, title, accOverride)
 			end
 		end
 		if #items == 0 then
-			table.insert(items, { text = "Ingen oppføringer her\nPrøv en av de andre listene" })
+			table.insert(items, { text = _T(self, "TRMAPP_PC_EMPTY_TITLE") .. "\n" .. _T(self, "TRMAPP_PC_EMPTY_HINT") })
 		end
 		menu:setItems(items)
 	end, true)
 end
 
 function _openPocketPodcast(self, uuid, title, accOverride)
-	local w = Window("play_list", tostring(title or "Podkast"))
-	local menu = SimpleMenu("menu", { { text = "Henter episoder ...\n" .. tostring(title or "") } })
+	local w = Window("play_list", tostring(title or _T(self, "TRMAPP_PODCAST")))
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_LOADING_EPISODES") .. "\n" .. tostring(title or "") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -984,14 +993,14 @@ function _openPocketPodcast(self, uuid, title, accOverride)
 
 	self:_rpc(cmd, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Kunne ikke hente episoder\n" .. tostring(err or "") } })
+			menu:setItems({ { text = _T(self, "TRMAPP_ERR_EPISODES") .. "\n" .. tostring(err or "") } })
 			return
 		end
 		local items = {}
 		for _, ep in ipairs(d.episodes_loop or {}) do
 			local pos = tonumber(ep.pos) or 0
 			local dur = tonumber(ep.duration) or 0
-			local sub = pos > 15 and ("Fortsett " .. _fmtHMS(pos) .. " av " .. _fmtHMS(dur)) or ("Lengde " .. _fmtHMS(dur))
+			local sub = pos > 15 and _T(self, "TRMAPP_RESUME_OF", _fmtHMS(pos), _fmtHMS(dur)) or (_T(self, "TRMAPP_DURATION") .. " " .. _fmtHMS(dur))
 			table.insert(items, {
 				text = tostring(ep.title or "Episode") .. "\n" .. sub,
 				sound = "WINDOWSHOW",
@@ -1006,7 +1015,7 @@ function _openPocketPodcast(self, uuid, title, accOverride)
 end
 
 function _playPocketEp(self, ep, accOverride)
-	self:_toast("Starter " .. tostring(ep.title or "episode") .. " ...")
+	self:_toast(_T(self, "TRMAPP_STARTING", tostring(ep.title or "episode")))
 	local cmd = {
 		"trm", "pc_play",
 		"uuid:" .. tostring(ep.uuid or ""),
@@ -1019,7 +1028,7 @@ function _playPocketEp(self, ep, accOverride)
 	}
 	if accOverride and accOverride ~= "" then table.insert(cmd, "acc:" .. accOverride) end
 	self:_rpc(cmd, function(_, err)
-		if err then self:_toast("Feil: " .. tostring(err))
+		if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err)))
 		else
 			self.undoPos = nil
 			self:openNowPlaying()
@@ -1035,22 +1044,22 @@ function openNrkApp(self)
 	local w = Window("text_list", "NRK Radio")
 	local menu = SimpleMenu("menu", {
 		{
-			text = "Mine NRK-favoritter",
+			text = _T(self, "TRMAPP_NRK_MY_FAVS"),
 			sound = "WINDOWSHOW",
 			callback = function() self:_openNrkFavs(); return EVENT_CONSUME end,
 		},
 		{
-			text = "Direktekanaler (alle NRK + distrikt)",
+			text = _T(self, "TRMAPP_NRK_LIVE_MENU"),
 			sound = "WINDOWSHOW",
 			callback = function() self:_openNrkLiveList(); return EVENT_CONSUME end,
 		},
 		{
-			text = "Kategorier, Podkaster & Hørespill",
+			text = _T(self, "TRMAPP_NRK_CATS_MENU"),
 			sound = "WINDOWSHOW",
 			callback = function() self:_openNrkPagesRoot(); return EVENT_CONSUME end,
 		},
 		{
-			text = "Søk i hele NRK Radio",
+			text = _T(self, "TRMAPP_NRK_SEARCH_MENU"),
 			sound = "WINDOWSHOW",
 			callback = function() self:_openNrkSearchInput(); return EVENT_CONSUME end,
 		},
@@ -1062,8 +1071,8 @@ end
 
 -- Favorittene settes på NRK-pluginens side i Lyrion (Innstillinger > Avansert) (punkt 7)
 function _openNrkFavs(self)
-	local w = Window("text_list", "Mine NRK-favoritter")
-	local menu = SimpleMenu("menu", { { text = "Henter favoritter ..." } })
+	local w = Window("text_list", _T(self, "TRMAPP_NRK_MY_FAVS"))
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_LOADING_FAVS") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -1073,12 +1082,12 @@ function _openNrkFavs(self)
 			local navn = tostring(f.name or f.ref)
 			if f.kind == "nrk_live" then
 				table.insert(items, {
-					text = navn .. "\nDirekte",
+					text = navn .. "\n" .. _T(self, "TRMAPP_BTN_LIVE"),
 					sound = "WINDOWSHOW",
 					callback = function()
-						self:_toast("Starter " .. navn .. " ...")
+						self:_toast(_T(self, "TRMAPP_STARTING", navn))
 						self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(f.ref) }, function(_, e)
-							if e then self:_toast("Feil: " .. tostring(e))
+							if e then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(e)))
 							else self:openNowPlaying() end
 						end, true)
 						return EVENT_CONSUME
@@ -1086,23 +1095,23 @@ function _openNrkFavs(self)
 				})
 			elseif f.ref and f.ref ~= "" then
 				table.insert(items, {
-					text = navn .. "\n" .. (tostring(f.ref):match("^serie:") and "Serie" or "Podkast"),
+					text = navn .. "\n" .. (tostring(f.ref):match("^serie:") and _T(self, "TRMAPP_SERIES_SINGLE") or _T(self, "TRMAPP_PODCAST")),
 					sound = "WINDOWSHOW",
 					callback = function() self:_openNrkSeries(tostring(f.ref), navn); return EVENT_CONSUME end,
 				})
 			end
 		end
 		if #items == 0 then
-			items = { { text = err and ("Kunne ikke hente favoritter\n" .. tostring(err))
-				or "Ingen favoritter ennå\nLegg dem inn i Lyrion: Innstillinger > Avansert > NRK Radio" } }
+			items = { { text = err and (_T(self, "TRMAPP_NRK_FAVS_ERR") .. "\n" .. tostring(err))
+				or (_T(self, "TRMAPP_NRK_NO_FAVS_TITLE") .. "\n" .. _T(self, "TRMAPP_NRK_NO_FAVS_HINT")) } }
 		end
 		menu:setItems(items)
 	end, false)
 end
 
 function _openNrkLiveList(self)
-	local w = Window("text_list", "NRK Direktekanaler")
-	local menu = SimpleMenu("menu", { { text = "Henter kanaler ..." } })
+	local w = Window("text_list", _T(self, "TRMAPP_NRK_LIVE_TITLE"))
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_LOADING_CHANNELS") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -1113,9 +1122,9 @@ function _openNrkLiveList(self)
 				text = tostring(c.name),
 				sound = "WINDOWSHOW",
 				callback = function()
-					self:_toast("Starter " .. tostring(c.name) .. " ...")
+					self:_toast(_T(self, "TRMAPP_STARTING", tostring(c.name)))
 					self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(c.id) }, function(_, err)
-						if err then self:_toast("Feil: " .. tostring(err))
+						if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err)))
 						else self:openNowPlaying() end
 					end, true)
 					return EVENT_CONSUME
@@ -1127,14 +1136,14 @@ function _openNrkLiveList(self)
 end
 
 function _openNrkPagesRoot(self)
-	local w = Window("text_list", "NRK Kategorier")
-	local menu = SimpleMenu("menu", { { text = "Henter kategorier fra NRK ..." } })
+	local w = Window("text_list", _T(self, "TRMAPP_NRK_CATS_TITLE"))
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_LOADING_CATS") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
 	self:_rpc({ "trm", "nrk_pages" }, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Kunne ikke hente NRK-sider" } })
+			menu:setItems({ { text = _T(self, "TRMAPP_NRK_PAGES_ERR") } })
 			return
 		end
 		local items = {}
@@ -1154,7 +1163,7 @@ end
 
 function openNrkCategory(self, pageId, title)
 	local w = Window("play_list", tostring(title or "NRK"))
-	local menu = SimpleMenu("menu", { { text = "Henter programmer ...\n" .. tostring(title or "") } })
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_LOADING_PROGS") .. "\n" .. tostring(title or "") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
@@ -1183,13 +1192,13 @@ end
 
 function _openNrkSeries(self, seriesOrPodId, title)
 	local w = Window("play_list", tostring(title or seriesOrPodId))
-	local menu = SimpleMenu("menu", { { text = "Henter episoder ...\nVennligst vent" } })
+	local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_LOADING_EPISODES") .. "\n" .. _T(self, "TRMAPP_PLEASE_WAIT") } })
 	w:addWidget(menu)
 	self:tieAndShowWindow(w)
 
 	self:_rpc({ "trm", "nrk_series", "id:" .. tostring(seriesOrPodId) }, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Fant ingen episoder\n" .. tostring(err or "") } })
+			menu:setItems({ { text = _T(self, "TRMAPP_NRK_NO_EPISODES_FOUND") .. "\n" .. tostring(err or "") } })
 			return
 		end
 		if d.title then w:setTitle(tostring(d.title)) end
@@ -1201,9 +1210,9 @@ function _openNrkSeries(self, seriesOrPodId, title)
 				text = tostring(ep.title) .. "\n" .. sub,
 				sound = "WINDOWSHOW",
 				callback = function()
-					self:_toast("Starter " .. tostring(ep.title) .. " ...")
+					self:_toast(_T(self, "TRMAPP_STARTING", tostring(ep.title)))
 					self:_rpc({ "trm", "nrk_play_ep", "pod:" .. tostring(ep.pod or seriesOrPodId), "id:" .. tostring(ep.id) }, function(_, perr)
-						if perr then self:_toast("Feil: " .. tostring(perr))
+						if perr then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(perr)))
 						else
 							self.undoPos = nil
 							self:openNowPlaying()
@@ -1214,21 +1223,21 @@ function _openNrkSeries(self, seriesOrPodId, title)
 			})
 		end
 		if #items == 0 then
-			table.insert(items, { text = "Ingen tilgjengelige episoder\n" })
+			table.insert(items, { text = _T(self, "TRMAPP_NRK_NO_AVAIL_EPISODES") .. "\n" })
 		end
 		menu:setItems(items)
 	end, false)
 end
 
 function _openNrkSearchInput(self)
-	local w = Window("text_list", "Søk i NRK Radio")
+	local w = Window("text_list", _T(self, "TRMAPP_NRK_SEARCH_TITLE"))
 	local v = Textinput.textValue("", 1, 60)
 	local ti = Textinput("textinput", v, function(_, val)
 		local q = tostring(val)
 		if q ~= "" then
 			w:hide()
-			local rw = Window("play_list", "Søkeresultat: " .. q)
-			local menu = SimpleMenu("menu", { { text = "Søker hos NRK ...\n" .. q } })
+			local rw = Window("play_list", _T(self, "TRMAPP_SEARCH_RESULTS", q))
+			local menu = SimpleMenu("menu", { { text = _T(self, "TRMAPP_NRK_SEARCHING") .. "\n" .. q } })
 			rw:addWidget(menu)
 			self:tieAndShowWindow(rw)
 			self:_runNrkSearchResults(q, menu)
@@ -1247,7 +1256,7 @@ end
 function _runNrkSearchResults(self, q, menu)
 	self:_rpc({ "trm", "nrk_search", "q:" .. tostring(q) }, function(d, err)
 		if err or not d then
-			menu:setItems({ { text = "Søk feilet\n" .. tostring(err or "") } })
+			menu:setItems({ { text = _T(self, "TRMAPP_SEARCH_FAILED") .. "\n" .. tostring(err or "") } })
 			return
 		end
 		local items = {}
@@ -1270,7 +1279,7 @@ function _runNrkSearchResults(self, q, menu)
 			})
 		end
 		if #items == 0 then
-			table.insert(items, { text = "Ingen treff på '" .. tostring(q) .. "'\nPrøv et annet søkeord" })
+			table.insert(items, { text = _T(self, "TRMAPP_SEARCH_NO_HITS", tostring(q)) .. "\n" .. _T(self, "TRMAPP_SEARCH_TRY_ANOTHER") })
 		end
 		menu:setItems(items)
 	end, false)
@@ -1371,7 +1380,7 @@ end
 function _switchLocalPlayerToIp(self, targetIp, onResult)
 	local lp = Player:getLocalPlayer() or Player:getCurrentPlayer()
 	if not lp then
-		if onResult then onResult(false, "Fant ikke lokal Touch-spiller") end
+		if onResult then onResult(false, _T(self, "TRMAPP_ERR_NO_LOCAL_PLAYER")) end
 		return
 	end
 	local attempts = 0
@@ -1398,13 +1407,13 @@ function _switchLocalPlayerToIp(self, targetIp, onResult)
 			if not cp or cp == lp then
 				pcall(function() Player:setCurrentPlayer(lp) end)
 			end
-			if onResult then onResult(ok, ok and ("Koblet til " .. targetIp) or "Kunne ikke bytte server") end
+			if onResult then onResult(ok, ok and _T(self, "TRMAPP_CONNECTED_TO", targetIp) or _T(self, "TRMAPP_ERR_SWITCH_SERVER")) end
 			return
 		end
 		if attempts < 8 then
 			Timer(700, tryConnect, true):start()
 		else
-			if onResult then onResult(false, "Fant ikke server på " .. tostring(targetIp) .. " (port 3483)") end
+			if onResult then onResult(false, _T(self, "TRMAPP_ERR_SERVER_NOT_FOUND", tostring(targetIp))) end
 		end
 	end
 	tryConnect()
@@ -1419,7 +1428,7 @@ function openRoonMode(self, roonIpArg)
 	if type(lagret) ~= "string" then lagret = "" end
 	local roonIp   = (type(roonIpArg) == "string" and roonIpArg:match("^%d+%.%d+%.%d+%.%d+$")) and roonIpArg or lagret
 	if roonIp == "" then
-		self:_toast("Sett Roon-IP i RallarMekk Touch-brett først", 3000)
+		self:_toast(_T(self, "TRMAPP_ROON_SET_IP"), 3000)
 		return
 	end
 	self:getSettings()["roon_ip"] = roonIp
@@ -1428,7 +1437,7 @@ function openRoonMode(self, roonIpArg)
 
 	self:_ensurePollIps(lyrionIp, roonIp)
 
-	local statusMsg = "Kobler Touch til Roon Core (" .. roonIp .. ") ..."
+	local statusMsg = _T(self, "TRMAPP_ROON_CONNECTING", roonIp)
 	local w = Window("trm_roon")
 	w:setShowFrameworkWidgets(false)
 
@@ -1443,8 +1452,8 @@ function openRoonMode(self, roonIpArg)
 			_box(screen, 0, 0, 480, 40, C_INDIGO, C_LINE)
 
 			_box(screen, bReturn.x, bReturn.y, bReturn.w, bReturn.h, C_BLUE, C_WHITE)
-			_drawTxt(screen, self.f13, C_WHITE, "<- Tilbake til Lyrion", bReturn.x, bReturn.y + 8, bReturn.w, "center")
-			_drawTxt(screen, self.f14, C_WHITE, "Roon Modus", 240, 11, 228, "right")
+			_drawTxt(screen, self.f13, C_WHITE, _T(self, "TRMAPP_ROON_BACK_LYRION"), bReturn.x, bReturn.y + 8, bReturn.w, "center")
+			_drawTxt(screen, self.f14, C_WHITE, _T(self, "TRMAPP_ROON_MODE"), 240, 11, 228, "right")
 
 			_box(screen, 16, 54, 96, 96, C_INDIGO, C_SKY)
 			_drawTxt(screen, self.f22, C_WHITE, "ROON", 16, 86, 96, "center")
@@ -1454,11 +1463,11 @@ function openRoonMode(self, roonIpArg)
 			local curSrv = lp and lp:getSlimServer()
 			local srvTxt = curSrv and (curSrv:getName() .. " (" .. tostring(curSrv:getIpPort()) .. ")") or statusMsg
 
-			_drawTxt(screen, self.f12, C_SKY, "BIT-PERFEKT SQUEEZEBOX-MODUS", 126, 56, 338, "left")
+			_drawTxt(screen, self.f12, C_SKY, _T(self, "TRMAPP_ROON_BITPERFECT"), 126, 56, 338, "left")
 			_drawTxt(screen, self.f16, C_WHITE, statusMsg, 126, 78, 338, "left")
-			_drawTxt(screen, self.f12, C_LIGHT, "Aktiv server: " .. srvTxt, 126, 108, 338, "left")
-			_drawTxt(screen, self.r12, C_DIM, "Spill musikk fra Roon-appen. Trykk den blå knappen", 126, 134, 338, "left")
-			_drawTxt(screen, self.r12, C_DIM, "oppe til venstre for å koble tilbake til Lyrion på Pi.", 126, 152, 338, "left")
+			_drawTxt(screen, self.f12, C_LIGHT, _T(self, "TRMAPP_ROON_ACTIVE_SERVER", srvTxt), 126, 108, 338, "left")
+			_drawTxt(screen, self.r12, C_DIM, _T(self, "TRMAPP_ROON_HINT1"), 126, 134, 338, "left")
+			_drawTxt(screen, self.r12, C_DIM, _T(self, "TRMAPP_ROON_HINT2"), 126, 152, 338, "left")
 
 			_box(screen, bVolM.x,  bVolM.y,  bVolM.w,  bVolM.h,  C_BTN,    C_LINE)
 			_box(screen, bPause.x, bPause.y, bPause.w, bPause.h, C_INDIGO, C_SKY)
@@ -1483,13 +1492,13 @@ function openRoonMode(self, roonIpArg)
 	local function tilbakeTilLyrion()
 		if returnerer then return end
 		returnerer = true
-		statusMsg = "Kobler tilbake til Lyrion (" .. lyrionIp .. ") ..."
+		statusMsg = _T(self, "TRMAPP_ROON_RECONNECTING", lyrionIp)
 		w:reDraw()
 		self:getSettings()["roon_valgt"] = false
 		self:storeSettings()
 		self:_fjernRoonFraPoll(roonIp)
 		self:_switchLocalPlayerToIp(lyrionIp, function(ok, msg)
-			self:_toast(ok and "Tilbake på Lyrion" or msg)
+			self:_toast(ok and _T(self, "TRMAPP_ROON_BACK_TOAST") or msg)
 			w:hide()
 		end)
 	end
@@ -1528,10 +1537,10 @@ function openRoonMode(self, roonIpArg)
 				if naa < 0 and steg < 0 and lp.volumeLocal then
 					-- Dempet (negativt volum): volum ned senker nivået, men skal ikke slå på lyden
 					lp:volumeLocal(-v, true)
-					statusMsg = "Volum " .. v .. " (dempet)"
+					statusMsg = _T(self, "TRMAPP_VOL_MUTED", v)
 				else
 					lp:volume(v, true)
-					statusMsg = "Volum " .. v
+					statusMsg = _T(self, "TRMAPP_VOL", v)
 				end
 				w:reDraw()
 			end)
@@ -1542,7 +1551,7 @@ function openRoonMode(self, roonIpArg)
 	self:tieAndShowWindow(w)
 
 	self:_switchLocalPlayerToIp(roonIp, function(ok, msg)
-		statusMsg = ok and ("Klar i Roon (" .. roonIp .. ")") or msg
+		statusMsg = ok and _T(self, "TRMAPP_ROON_READY", roonIp) or msg
 		w:reDraw()
 	end)
 	return w
