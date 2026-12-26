@@ -477,9 +477,9 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'pc_upnext'],        [0, 0, 1, \&pcUpNextCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_ep_state'],      [0, 0, 1, \&pcEpStateCmd]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_episode_info'],  [0, 1, 1, \&pcEpisodeInfoQuery]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_folders'],       [1, 1, 1, \&pcFoldersQuery]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_folder', '_op'], [1, 0, 1, \&pcFolderCmd]);
-	Slim::Control::Request::addDispatch(['trm', 'pc_playlists'],     [1, 1, 1, \&pcPlaylistsQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_folders'],       [0, 1, 1, \&pcFoldersQuery]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_folder', '_op'], [0, 0, 1, \&pcFolderCmd]);
+	Slim::Control::Request::addDispatch(['trm', 'pc_playlists'],     [0, 1, 1, \&pcPlaylistsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_resume_info'],   [0, 1, 1, \&resumeInfoQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_accounts'], [0, 1, 0, \&accountsQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'pc_admin_login'], [0, 0, 1, \&adminLoginCmd]);
