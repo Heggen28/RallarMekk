@@ -3796,7 +3796,7 @@ sub _is_safe_public_https_url {
 		return 0 if $a == 127;                          # 127.0.0.0/8
 		return 0 if $a == 169 && $b == 254;             # 169.254.0.0/16
 		return 0 if $a == 172 && $b >= 16 && $b <= 31;  # 172.16.0.0/12
-		return 0 if $a == 192 && $b == 168;             # 192.168.0.0/16
+		return 0 if $a == 192 && $b == 168;             # private range
 		return 0 if $a == 100 && $b >= 64 && $b <= 127; # 100.64.0.0/10 (CGNAT)
 		return 0 if $a >= 224;                          # multicast/reserved
 		return 1;
