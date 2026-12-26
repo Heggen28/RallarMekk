@@ -800,8 +800,8 @@ sub _fetch_episodes_by_uuids {
 		}
 		my $chunk = $chunks[$idx];
 		my @epUuids = map { $_->{uuid} } @$chunk;
-		my %podSeen;
-		my @podUuids = grep { !$podSeen{$_}++ } map { $_->{podcast_uuid} } @$chunk;
+		# One podcast per episode, repeats included: the service answers 500 when the lists differ in length.
+		my @podUuids = map { $_->{podcast_uuid} } @$chunk;
 		return $nextChunk->($idx + 1) unless @epUuids && @podUuids;
 
 		_auth_request(
@@ -962,7 +962,7 @@ sub fetch_tab {
 				changes        => [],
 				deviceTime     => _now_ms(),
 				serverModified => 0,
-				version        => 1,    # history has its own version; the service answers 500 to 2
+				version        => 1,    # same as the official app
 			});
 			return _auth_request(
 				$accId, 'POST',
