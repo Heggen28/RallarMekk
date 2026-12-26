@@ -1449,10 +1449,15 @@ sub resolve {
 	my $own = _p('_boardAcc', $client, 'pocket') // '';
 	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_FORBIDDEN')) if length($own) && $own ne $acc;
 
-	my $hasStart = defined($startOverride) && $startOverride =~ /^\d+$/;
+	my $hasStart   = defined($startOverride) && $startOverride =~ /^\d+$/;
+	my $startEpoch = Plugins::TrmPocketCasts::Api::account_epoch($acc);
 
 	my $play_ep = sub {
 		my ($ep) = @_;
+		if (!Plugins::TrmPocketCasts::Api::get_account($acc)
+			|| Plugins::TrmPocketCasts::Api::account_epoch($acc) != $startEpoch) {
+			return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $acc));
+		}
 		return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) unless $ep && $ep->{url};
 		my $pos = $hasStart ? int($startOverride) : int($ep->{pos} || 0);
 		my $dur = int($ep->{duration} || 0);
@@ -1467,23 +1472,29 @@ sub resolve {
 		});
 
 		my $accInfo = Plugins::TrmPocketCasts::Api::get_account($acc) || {};
+		my $sessAcc = $accInfo->{id} || $acc;
 		my $sess = {
-			source       => 'pocket',
-			started_at   => time(),
-			acc          => $accInfo->{id} || $acc,
-			ep_uuid      => $ep->{uuid},
-			pod_uuid     => $ep->{podcast_uuid},
-			url          => $ep->{url},
-			title        => $ep->{title},
-			subtitle     => $ep->{podcast_title} || 'Pocket Casts',
-			badge        => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
-			duration     => $dur,
-			last_pos     => $pos,
-			seek_pending => ($pos > 2 ? 1 : 0),
-			chapters     => [],
-			image        => $ep->{image},
+			source          => 'pocket',
+			started_at      => time(),
+			acc             => $sessAcc,
+			acc_epoch       => Plugins::TrmPocketCasts::Api::account_epoch($sessAcc),
+			ep_uuid         => $ep->{uuid},
+			pod_uuid        => $ep->{podcast_uuid},
+			url             => $ep->{url},
+			title           => $ep->{title},
+			subtitle        => $ep->{podcast_title} || 'Pocket Casts',
+			badge           => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
+			duration        => $dur,
+			last_pos        => $pos,
+			last_synced_pos => $pos,
+			pos_unverified  => ($hasStart ? 0 : ($ep->{pos_unverified} ? 1 : 0)),
+			seek_pending    => ($pos > 2 ? 1 : 0),
+			chapters        => [],
+			image           => $ep->{image},
 		};
 		whenSongPlays($client, $song, sub {
+			return unless Plugins::TrmPocketCasts::Api::get_account($sessAcc)
+				&& Plugins::TrmPocketCasts::Api::account_epoch($sessAcc) == $sess->{acc_epoch};
 			_p('_beginPlay', $client);
 			_p('_startSession', $client, $sess);
 			_p('_hydrateSessionChapters', $client, $sess, $acc, $ep->{podcast_uuid}, $ep->{uuid});
@@ -1498,7 +1509,13 @@ sub resolve {
 	return $fail->(_tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_URL')) unless $kind eq 'ep' && $epUuid;
 
 	# Resolve episode directly (supports older / uncached trmpc:// episodes)
-	Plugins::TrmPocketCasts::Api::resolve_episode($acc, $podUuid, $epUuid, $epCache{"$acc:$epUuid"}, sub {
+	my $cached = $epCache{"$acc:$epUuid"};
+	my $hint   = ref($cached) eq 'HASH' ? { %$cached } : {};
+	if ($hasStart) {
+		$hint->{has_explicit_start} = 1;
+		$hint->{explicit_pos}       = int($startOverride);
+	}
+	Plugins::TrmPocketCasts::Api::resolve_episode($acc, $podUuid, $epUuid, $hint, sub {
 		$play_ep->($_[0]);
 	}, $fail);
 }

@@ -37,7 +37,7 @@ my $POD_CACHE_TTL             = 300;
 my $POD_NOT_FOUND_MAX         = 64;
 my $MAX_FILTER_COLD_FETCHES   = 24;
 my $MAX_SMART_FILTER_EPISODES = 500;
-my $SWR_FETCH_TIMEOUT         = 15;
+my $SWR_FETCH_TIMEOUT         = 13;
 my $DISCOVER_TTL              = 600;
 my $DISCOVER_STATIC_CACHE_MAX = 16;
 my $DISCOVER_INDEX_CACHE_MAX  = 16;
@@ -86,16 +86,48 @@ my %folderCache;           # $aid => { time => epoch, accessed => seq, value => 
 my %playlistCache;         # $aid => { time => epoch, accessed => seq, value => [...] }
 my %playlistEvalCache;     # "$aid:$plUuid" => { time => epoch, accessed => seq, value => { episodes => [...], ... } }
 
-my $globalMutationSeq = 0;
-my $mutationGenFloor  = 0;
-my %mutationGen;           # $aid => int
-my %mutationGenSeq;        # $aid => accessed seq
-my %inflight;              # $inflightKey => { aid => $aid, gen => $gen, accessed => seq, waiters => [...] }
+my $globalMutationSeq     = 0;
+my $mutationGenFloor      = 0;
+my %mutationGen;               # $aid => int
+my %mutationGenSeq;            # $aid => accessed seq
+my $globalAccountEpochSeq = 0;
+my $accountEpochFloor     = 0;
+my %accountEpoch;              # $aid => int
+my %accountEpochSeq;           # $aid => accessed seq
+my %inflight;                  # $inflightKey => { aid => $aid, gen => $gen, epoch => $epoch, accessed => seq, waiters => [...] }
 
 sub _current_mutation_gen {
 	my ($aid) = @_;
 	my $v = (defined $aid && length $aid && defined $mutationGen{$aid}) ? $mutationGen{$aid} : 0;
 	return $v > $mutationGenFloor ? $v : $mutationGenFloor;
+}
+
+sub account_epoch {
+	my ($aid) = @_;
+	return 0 unless defined $aid && length $aid && $aid ne '_anon';
+	my $v = defined $accountEpoch{$aid} ? $accountEpoch{$aid} : 0;
+	return $v > $accountEpochFloor ? $v : $accountEpochFloor;
+}
+
+sub bump_account_epoch {
+	my ($aid) = @_;
+	return unless defined $aid && length $aid && $aid ne '_anon';
+	$accountEpoch{$aid}    = ++$globalAccountEpochSeq;
+	$accountEpochSeq{$aid} = ++$cacheSeq;
+	while (scalar(keys %accountEpoch) > $MUTATION_GEN_MAX) {
+		my ($oldest) = sort { ($accountEpochSeq{$a} || 0) <=> ($accountEpochSeq{$b} || 0) } keys %accountEpoch;
+		last unless defined $oldest;
+		my $evicted = delete $accountEpoch{$oldest};
+		$accountEpochFloor = $evicted if defined $evicted && $evicted > $accountEpochFloor;
+		delete $accountEpochSeq{$oldest};
+	}
+	return $accountEpoch{$aid};
+}
+
+sub _account_epoch_ok {
+	my ($accId, $aid, $expectedEpoch) = @_;
+	return 1 if !defined($aid) || $aid eq '_anon';
+	return (get_account($accId) && account_epoch($aid) == $expectedEpoch) ? 1 : 0;
 }
 
 sub _lru_get {
@@ -172,10 +204,11 @@ sub _bump_mutation_gen {
 sub _swr_fetch {
 	my ($cacheRef, $cacheKey, $maxEntries, $softTtl, $aid, $inflightKey, $force, $startFetchSub, $ok, $fail) = @_;
 	$aid = '_anon' unless defined $aid && length $aid;
-	my $now   = _now();
-	my $entry = _lru_get($cacheRef, $cacheKey);
-	my $age   = ($entry && defined $entry->{time}) ? ($now - $entry->{time}) : undef;
-	my $gen   = _current_mutation_gen($aid);
+	my $now        = _now();
+	my $entry      = _lru_get($cacheRef, $cacheKey);
+	my $age        = ($entry && defined $entry->{time}) ? ($now - $entry->{time}) : undef;
+	my $gen        = _current_mutation_gen($aid);
+	my $startEpoch = ($aid eq '_anon') ? 0 : account_epoch($aid);
 
 	# 1. Fresh cache hit: serve immediately with 0 HTTP calls.
 	if (!$force && $entry && defined($age) && $age < $softTtl) {
@@ -191,6 +224,7 @@ sub _swr_fetch {
 		my $flight = {
 			aid      => $aid,
 			gen      => $gen,
+			epoch    => $startEpoch,
 			accessed => ++$cacheSeq,
 			waiters  => $waiters,
 		};
@@ -208,7 +242,7 @@ sub _swr_fetch {
 			my $cur = $inflight{$inflightKey};
 			delete $inflight{$inflightKey} if $cur && $cur == $flight;
 
-			my $accStillExists = ($aid eq '_anon' || defined get_account($aid)) ? 1 : 0;
+			my $accStillExists = ($aid eq '_anon' || (defined(get_account($aid)) && account_epoch($aid) == $startEpoch)) ? 1 : 0;
 			my $genMatches     = (_current_mutation_gen($aid) == $gen) ? 1 : 0;
 			if (!$noCache && $accStillExists && $genMatches) {
 				_lru_put($cacheRef, $cacheKey, { time => _now(), value => $val }, $maxEntries);
@@ -217,7 +251,11 @@ sub _swr_fetch {
 			my @w = @{ $flight->{waiters} || [] };
 			$flight->{waiters} = [];
 			for my $pair (@w) {
-				$pair->[0]->($val) if ref($pair->[0]) eq 'CODE';
+				if (!$accStillExists) {
+					$pair->[1]->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) if ref($pair->[1]) eq 'CODE';
+				} else {
+					$pair->[0]->($val) if ref($pair->[0]) eq 'CODE';
+				}
 			}
 		};
 		my $onFetchFail = sub {
@@ -247,10 +285,13 @@ sub _swr_fetch {
 				my $cur = $inflight{$inflightKey};
 				delete $inflight{$inflightKey} if $cur && $cur == $flight;
 
+				my $accStillExists = ($aid eq '_anon' || (defined(get_account($aid)) && account_epoch($aid) == $startEpoch)) ? 1 : 0;
 				my @w = @{ $flight->{waiters} || [] };
 				$flight->{waiters} = [];
 				for my $pair (@w) {
-					if (!$force && $entry && defined($age) && $age < $MAX_CACHE_AGE) {
+					if (!$accStillExists) {
+						$pair->[1]->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) if ref($pair->[1]) eq 'CODE';
+					} elsif (!$force && $entry && defined($age) && $age < $MAX_CACHE_AGE) {
 						$pair->[0]->($entry->{value}) if ref($pair->[0]) eq 'CODE';
 					} else {
 						$pair->[1]->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if ref($pair->[1]) eq 'CODE';
@@ -265,9 +306,9 @@ sub _swr_fetch {
 	# 2. Stale within 24h: serve immediately, then revalidate in background (single-flight).
 	if (!$force && $entry && defined($age) && $age >= $softTtl && $age < $MAX_CACHE_AGE) {
 		$ok->($entry->{value});
-		if (_current_mutation_gen($aid) == $gen) {
+		if (_current_mutation_gen($aid) == $gen && ($aid eq '_anon' || account_epoch($aid) == $startEpoch)) {
 			my $existing = $inflight{$inflightKey};
-			if (!$existing || ($existing->{gen} // -1) != $gen) {
+			if (!$existing || ($existing->{gen} // -1) != $gen || ($existing->{epoch} // -1) != $startEpoch) {
 				$startFlight->([], 1);
 			}
 		}
@@ -276,7 +317,7 @@ sub _swr_fetch {
 
 	# 3. Cold, >= 24h, or forced: join existing flight for current gen or start one.
 	my $existing = $inflight{$inflightKey};
-	if ($existing && ($existing->{gen} // -1) == $gen) {
+	if ($existing && ($existing->{gen} // -1) == $gen && ($existing->{epoch} // -1) == $startEpoch) {
 		push @{ $existing->{waiters} }, [ $ok, $fail ];
 		return;
 	}
@@ -372,18 +413,101 @@ sub _strip_html {
 	return $s;
 }
 
+sub _remaining_budget {
+	my ($deadline, $capSec) = @_;
+	my $cap = (defined $capSec && $capSec > 0) ? $capSec : 12;
+	return $cap unless defined $deadline && $deadline > 0;
+	my $rem = $deadline - Time::HiRes::time();
+	return 0 if $rem <= 0;
+	return $rem < $cap ? $rem : $cap;
+}
+
+# Non-blocking HTTP request with strict overall wall-clock timeout and one-shot guard.
+sub _timed_simple_http {
+	my ($method, $url, $headersRef, $body, $wallTimeoutSec, $onOk, $onErr) = @_;
+	my $wallTimeout = (defined $wallTimeoutSec && $wallTimeoutSec > 0) ? $wallTimeoutSec : 12;
+	$method = uc($method || 'GET');
+
+	my $done = 0;
+	my $timer;
+	my $http;
+
+	my $finishOk = sub {
+		my ($resp) = @_;
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		undef $http;
+		$onOk->($resp) if ref($onOk) eq 'CODE';
+	};
+	my $finishErr = sub {
+		my ($h, $err) = @_;
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		undef $http;
+		$onErr->($h, $err) if ref($onErr) eq 'CODE';
+	};
+
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		Time::HiRes::time() + $wallTimeout,
+		sub {
+			return if $done++;
+			undef $timer;
+			eval { $http->disconnect if $http && $http->can('disconnect') };
+			eval { $http->close      if $http && $http->can('close') };
+			undef $http;
+			$onErr->(undef, 'timeout') if ref($onErr) eq 'CODE';
+		},
+	);
+
+	my @hdrs = ref($headersRef) eq 'ARRAY' ? @$headersRef : ();
+	$http = Slim::Networking::SimpleAsyncHTTP->new(
+		$finishOk,
+		$finishErr,
+		{ timeout => $wallTimeout },
+	);
+
+	if ($method eq 'GET') {
+		$http->get($url, @hdrs);
+	} else {
+		$http->post($url, @hdrs, defined $body ? $body : '');
+	}
+	return;
+}
+
 sub _refresh_token_if_possible {
-	my ($accId, $cb) = @_;
+	my ($accId, $cb, $deadline, $expectedEpoch) = @_;
 	my $acc = get_account($accId);
-	my $rt = ($acc && $acc->{refresh_token}) || '';
+	my $aid = ($acc && $acc->{id}) || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $cb->(0) unless $acc && account_epoch($aid) == $startEpoch;
+	my $rt = $acc->{refresh_token} || '';
 	return $cb->(0) unless length $rt;
+	my $timeout = _remaining_budget($deadline, 8);
+	return $cb->(0) if defined $deadline && $timeout <= 0;
 	my $body = to_json({
 		grantType    => 'refresh_token',
 		refreshToken => $rt,
 		scope        => 'webplayer',
 	});
-	Slim::Networking::SimpleAsyncHTTP->new(
+	_timed_simple_http(
+		'POST',
+		'https://api.pocketcasts.com/user/token',
+		[
+			'Accept-Encoding' => 'identity',
+			'Content-Type'    => 'application/json',
+			'User-Agent'      => $UA,
+		],
+		$body,
+		$timeout,
 		sub {
+			return $cb->(0) unless get_account($accId) && account_epoch($aid) == $startEpoch;
 			my $d = eval { from_json($_[0]->content) };
 			$d = {} unless ref($d) eq 'HASH';
 			my $tok = $d->{accessToken} || $d->{token} || '';
@@ -397,22 +521,28 @@ sub _refresh_token_if_possible {
 			$cb->(0);
 		},
 		sub { $cb->(0) },
-		{ timeout => 12 },
-	)->post(
-		'https://api.pocketcasts.com/user/token',
-		'Accept-Encoding' => 'identity',
-		'Content-Type'    => 'application/json',
-		'User-Agent'      => $UA,
-		$body,
 	);
 }
 
-# Authenticated HTTP helper with single 401 token refresh retry.
+# Authenticated HTTP helper with single 401 token refresh retry, wall-clock timeout, and account epoch guard.
 sub _auth_request {
-	my ($accId, $method, $url, $extraHeaders, $body, $timeout, $ok, $fail, $retried) = @_;
+	my ($accId, $method, $url, $extraHeaders, $body, $timeout, $ok, $fail, $retried, $deadline, $expectedEpoch) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
 	my $aid = $acc->{id} || $accId || 'default';
+	my $epoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	if (defined($expectedEpoch) && account_epoch($aid) != $expectedEpoch) {
+		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+	}
+
+	my $effTimeout;
+	if (defined $deadline && $deadline > 0) {
+		my $rem = $deadline - Time::HiRes::time();
+		return $fail->('timeout') if $rem <= 0;
+		$effTimeout = ($timeout && $timeout > 0 && $timeout < $rem) ? $timeout : $rem;
+	} else {
+		$effTimeout = ($timeout && $timeout > 0) ? $timeout : 12;
+	}
 
 	my @headers = (
 		'Authorization'   => "Bearer $acc->{token}",
@@ -423,26 +553,32 @@ sub _auth_request {
 		push @headers, @$extraHeaders;
 	}
 
-	my $http = Slim::Networking::SimpleAsyncHTTP->new(
-		sub { $ok->($_[0], $acc) },
+	_timed_simple_http(
+		$method,
+		$url,
+		\@headers,
+		$body,
+		$effTimeout,
+		sub {
+			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+				unless get_account($accId) && account_epoch($aid) == $epoch;
+			$ok->($_[0], $acc);
+		},
 		sub {
 			my $err = $_[1] // '';
-			if (!$retried && $err =~ /\b401\b/) {
+			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+				unless get_account($accId) && account_epoch($aid) == $epoch;
+			if (!$retried && $err =~ /\b401\b/ && (!defined($deadline) || ($deadline - Time::HiRes::time()) > 1.0)) {
 				return _refresh_token_if_possible($aid, sub {
-					return _auth_request($accId, $method, $url, $extraHeaders, $body, $timeout, $ok, $fail, 1) if $_[0];
+					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+						unless get_account($accId) && account_epoch($aid) == $epoch;
+					return _auth_request($accId, $method, $url, $extraHeaders, $body, $timeout, $ok, $fail, 1, $deadline, $epoch) if $_[0];
 					$fail->($err);
-				});
+				}, $deadline, $epoch);
 			}
 			$fail->($err);
 		},
-		{ timeout => ($timeout || 14) },
 	);
-
-	if (uc($method) eq 'GET') {
-		$http->get($url, @headers);
-	} else {
-		$http->post($url, @headers, defined $body ? $body : '');
-	}
 }
 
 sub _pod_jpg {
@@ -465,7 +601,16 @@ sub login {
 		scope    => 'webplayer',
 	});
 
-	Slim::Networking::SimpleAsyncHTTP->new(
+	_timed_simple_http(
+		'POST',
+		'https://api.pocketcasts.com/user/login',
+		[
+			'Accept-Encoding' => 'identity',
+			'Content-Type'    => 'application/json',
+			'User-Agent'      => $UA,
+		],
+		$body,
+		12,
 		sub {
 			my $d = eval { from_json($_[0]->content) };
 			$d = {} unless ref($d) eq 'HASH';
@@ -479,17 +624,13 @@ sub login {
 				refresh_token => $d->{refreshToken} || $d->{refresh_token} || '',
 				uuid          => $d->{uuid} || '',
 			});
+			bump_account_epoch($accId);
 			clear_account_cache($accId);
+			eval { Plugins::TrmPocketCasts::App::clear_account_cache($accId) };
+			eval { Plugins::TrmPocketCasts::Plugin::clear_account_sessions($accId) };
 			$ok->(get_account($accId));
 		},
 		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
-		{ timeout => 14 },
-	)->post(
-		'https://api.pocketcasts.com/user/login',
-		'Accept-Encoding' => 'identity',
-		'Content-Type'    => 'application/json',
-		'User-Agent'      => $UA,
-		$body,
 	);
 }
 
@@ -613,9 +754,13 @@ sub _decode_episodes_response_pb {
 # Batch-fetch authoritative episode metadata & account state via POST /user/episodes.
 # Returns hashref { $epUuid => $ep } on success. Never calls the endpoint with empty arrays.
 sub _fetch_episodes_by_uuids {
-	my ($accId, $pairs, $ok, $fail) = @_;
+	my ($accId, $pairs, $ok, $fail, $deadline, $expectedEpoch) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+		unless _account_epoch_ok($accId, $aid, $startEpoch);
 
 	my @valid;
 	my %seen;
@@ -640,9 +785,17 @@ sub _fetch_episodes_by_uuids {
 	my $nextChunk;
 	$nextChunk = sub {
 		my ($idx) = @_;
+		if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+			undef $nextChunk;
+			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+		}
 		if ($idx >= scalar(@chunks)) {
 			undef $nextChunk;
 			return $ok->(\%resultMap);
+		}
+		if (defined $deadline && ($deadline - Time::HiRes::time()) <= 0) {
+			undef $nextChunk;
+			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
 		}
 		my $chunk = $chunks[$idx];
 		my @epUuids = map { $_->{uuid} } @$chunk;
@@ -655,8 +808,12 @@ sub _fetch_episodes_by_uuids {
 			'https://api.pocketcasts.com/user/episodes',
 			[ 'Content-Type' => 'application/json' ],
 			to_json({ podcast_uuids => \@podUuids, episode_uuids => \@epUuids }),
-			14,
+			12,
 			sub {
+				if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+					undef $nextChunk;
+					return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+				}
 				my $raw   = $_[0]->content;
 				my $plain = _gunzip_payload($raw);
 				if (!defined $plain) {
@@ -694,6 +851,9 @@ sub _fetch_episodes_by_uuids {
 				undef $nextChunk;
 				$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0]));
 			},
+			0,
+			$deadline,
+			$startEpoch,
 		);
 	};
 
@@ -701,15 +861,19 @@ sub _fetch_episodes_by_uuids {
 }
 
 sub fetch_tab {
-	my ($accId, $tab, $force, $ok, $fail, $retried) = @_;
+	my ($accId, $tab, $force, $ok, $fail, $retried, $deadline) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
 	$tab ||= 'in_progress';
 
 	my $ckey = "$aid:$tab";
 	my $startFetch = sub {
 		my ($fOk, $fFail, $isBg) = @_;
+		my $epochErr    = sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $tabDeadline = (defined $deadline && $deadline > 0) ? $deadline : (Time::HiRes::time() + 12.5);
 
 		if ($tab eq 'starred') {
 			return _auth_request(
@@ -717,8 +881,9 @@ sub fetch_tab {
 				'https://api.pocketcasts.com/starred/list',
 				[ 'Content-Type' => 'application/octet-stream' ],
 				'',
-				14,
+				12,
 				sub {
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my $plain = _gunzip_payload($_[0]->content);
 					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'unreadable response'))
 						unless defined $plain;
@@ -765,6 +930,7 @@ sub fetch_tab {
 					return $fOk->([]) unless @entries;
 
 					_fetch_episodes_by_uuids($accId, \@entries, sub {
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 						my ($map) = @_;
 						my @items;
 						for my $ent (@entries) {
@@ -778,9 +944,12 @@ sub fetch_tab {
 						$fOk->(\@items);
 					}, sub {
 						$fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0]));
-					});
+					}, $tabDeadline, $startEpoch);
 				},
 				sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+				0,
+				$tabDeadline,
+				$startEpoch,
 			);
 		}
 
@@ -796,8 +965,9 @@ sub fetch_tab {
 				'https://api.pocketcasts.com/history/sync',
 				[ 'Content-Type' => 'application/json' ],
 				$histPayload,
-				14,
+				12,
 				sub {
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my $d = _decode_json_response($_[0]->content);
 					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
 						unless ref($d) eq 'HASH' && (ref($d->{changes}) eq 'ARRAY' || defined $d->{lastCleared} || defined $d->{serverModified});
@@ -845,6 +1015,7 @@ sub fetch_tab {
 
 					my @pairs = grep { _is_valid_uuid($_->{podcast_uuid}) } @kept;
 					my $finishHistory = sub {
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 						my ($map) = @_;
 						$map = ref($map) eq 'HASH' ? $map : {};
 						my @items;
@@ -876,9 +1047,14 @@ sub fetch_tab {
 					_fetch_episodes_by_uuids(
 						$accId, \@pairs, $finishHistory,
 						sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+						$tabDeadline,
+						$startEpoch,
 					);
 				},
 				sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+				0,
+				$tabDeadline,
+				$startEpoch,
 			);
 		}
 
@@ -902,8 +1078,9 @@ sub fetch_tab {
 			"https://api.pocketcasts.com$path",
 			[ 'Content-Type' => 'application/json' ],
 			to_json($payload),
-			14,
+			12,
 			sub {
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 				my $d = _decode_json_response($_[0]->content);
 				if ($tab eq 'subs') {
 					return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'invalid JSON'))
@@ -971,6 +1148,7 @@ sub fetch_tab {
 						return _fetch_episodes_by_uuids(
 							$accId, \@pairs,
 							sub {
+								return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 								my ($map) = @_;
 								my $genericPod = _tr('PLUGIN_TRMPOCKETCASTS_PODCAST');
 								for my $ep (@items) {
@@ -992,6 +1170,7 @@ sub fetch_tab {
 								$fOk->(\@items);
 							},
 							sub {
+								return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 								my $prior = $listCache{$ckey};
 								my $hasPriorHydrated = ($prior && ref($prior->{value}) eq 'ARRAY'
 									&& (grep { ref($_) eq 'HASH' && $_->{state_known} } @{ $prior->{value} })) ? 1 : 0;
@@ -1001,6 +1180,8 @@ sub fetch_tab {
 								# Graceful fallback to /up_next/list items when /user/episodes fails on cold fetch.
 								$fOk->(\@items);
 							},
+							$tabDeadline,
+							$startEpoch,
 						);
 					}
 				}
@@ -1008,6 +1189,9 @@ sub fetch_tab {
 				$fOk->(\@items);
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0])) },
+			0,
+			$tabDeadline,
+			$startEpoch,
 		);
 	};
 
@@ -1026,21 +1210,70 @@ sub _unplayed { return [ grep { int($_->{status} || 0) != 3 } @{ $_[0] || [] } ]
 
 sub resume_episode {
 	my ($accId, $ok, $fail) = @_;
+	my $acc = get_account($accId)
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+	my $deadline   = Time::HiRes::time() + 13.5;
+	my $done = 0;
+	my $timer;
+	my $finishOk = sub {
+		my ($ep, $curAcc) = @_;
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		if (ref($ep) eq 'HASH' && !$ep->{state_known}) {
+			$ep = { %$ep, pos_unverified => 1 };
+		}
+		$ok->($ep, $curAcc);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $abortIfChanged = sub {
+		return 0 if _account_epoch_ok($accId, $aid, $startEpoch);
+		$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+		return 1;
+	};
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
+
 	fetch_tab($accId, 'up_next', 1, sub {
-		my ($un, $acc) = @_;
+		return if $done || $abortIfChanged->();
+		my ($un, $curAcc) = @_;
 		$un = _unplayed($un);
-		return $ok->($un->[0], $acc) if @$un;
+		return $finishOk->($un->[0], $curAcc) if @$un;
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'))
+			if ($deadline - Time::HiRes::time()) <= 0;
 		fetch_tab($accId, 'in_progress', 1, sub {
+			return if $done || $abortIfChanged->();
 			my ($ip) = @_;
 			$ip = _unplayed($ip);
-			return $ok->($ip->[0], $acc) if @$ip;
+			return $finishOk->($ip->[0], $curAcc) if @$ip;
+			return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'))
+				if ($deadline - Time::HiRes::time()) <= 0;
 			fetch_tab($accId, 'new_releases', 1, sub {
+				return if $done || $abortIfChanged->();
 				my ($nr) = @_;
 				$nr = _unplayed($nr);
-				return @$nr ? $ok->($nr->[0], $acc) : $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_EPISODES_FOUND'));
-			}, $fail);
-		}, $fail);
-	}, $fail);
+				return @$nr ? $finishOk->($nr->[0], $curAcc) : $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_EPISODES_FOUND'));
+			}, $finishFail, 0, $deadline);
+		}, $finishFail, 0, $deadline);
+	}, $finishFail, 0, $deadline);
 }
 
 sub _gunzip_mem {
@@ -1122,15 +1355,22 @@ sub _pod_not_found_is_fresh {
 
 # Fetch per-podcast user sync state (playedUpTo, playingStatus, starred, isDeleted).
 sub _fetch_user_podcast_sync {
-	my ($accId, $podUuid, $cb) = @_;
-	return $cb->({}, 0) unless defined $accId && length $accId && get_account($accId);
+	my ($accId, $podUuid, $cb, $deadline, $expectedEpoch) = @_;
+	my $acc = (defined $accId && length $accId) ? get_account($accId) : undef;
+	return $cb->({}, 0) unless $acc;
+	my $aid   = $acc->{id} || $accId || 'default';
+	my $epoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $cb->({}, 0) unless _account_epoch_ok($accId, $aid, $epoch);
+	my $timeout = _remaining_budget($deadline, 8);
+	return $cb->({}, 0) if defined $deadline && $timeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/user/podcast/episodes',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ uuid => $podUuid }),
-		12,
+		$timeout,
 		sub {
+			return $cb->({}, 0) unless _account_epoch_ok($accId, $aid, $epoch);
 			my $d = _decode_json_response($_[0]->content);
 			my %syncMap;
 			my $syncOk = 0;
@@ -1143,6 +1383,9 @@ sub _fetch_user_podcast_sync {
 			$cb->(\%syncMap, $syncOk);
 		},
 		sub { $cb->({}, 0) },
+		0,
+		$deadline,
+		$epoch,
 	);
 }
 
@@ -1229,7 +1472,16 @@ sub _finish_podcast_episodes {
 	};
 
 	if (length $q) {
-		Slim::Networking::SimpleAsyncHTTP->new(
+		_timed_simple_http(
+			'POST',
+			'https://podcast-api.pocketcasts.com/mobile/podcast/episode/search',
+			[
+				'Accept-Encoding' => 'identity',
+				'Content-Type'    => 'application/json',
+				'User-Agent'      => $UA,
+			],
+			to_json({ podcastuuid => $meta->{uuid}, searchterm => $q }),
+			10,
 			sub {
 				my $d = _decode_json_response($_[0]->content);
 				my %match;
@@ -1245,13 +1497,6 @@ sub _finish_podcast_episodes {
 				$emit->(\%match);
 			},
 			sub { $emit->({}) },
-			{ timeout => 10 },
-		)->post(
-			'https://podcast-api.pocketcasts.com/mobile/podcast/episode/search',
-			'Accept-Encoding' => 'identity',
-			'Content-Type'    => 'application/json',
-			'User-Agent'      => $UA,
-			to_json({ podcastuuid => $meta->{uuid}, searchterm => $q }),
 		);
 		return;
 	}
@@ -1264,13 +1509,26 @@ sub podcast_episodes {
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID')) unless _is_valid_uuid($podUuid);
 	$opts = ref($opts) eq 'HASH' ? $opts : {};
 
-	my $aid  = (defined $accId && length $accId) ? $accId : '_anon';
-	my $ckey = "$aid:$podUuid";
+	my $aid        = (defined $accId && length $accId) ? $accId : '_anon';
+	my $startEpoch = ($aid eq '_anon') ? 0 : account_epoch($aid);
+	my $ckey       = "$aid:$podUuid";
 
 	my $startFetch = sub {
 		my ($fOk, $fFail, $isBg) = @_;
-		Slim::Networking::SimpleAsyncHTTP->new(
+		my $epochErr    = sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $podDeadline = Time::HiRes::time() + 12.5;
+		_timed_simple_http(
+			'GET',
+			"https://podcast-api.pocketcasts.com/mobile/podcast/full/$podUuid",
+			[
+				'Accept-Encoding' => 'identity',
+				'User-Agent'      => $UA,
+			],
+			undef,
+			12,
 			sub {
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 				my $d = _decode_json_response($_[0]->content);
 				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', 'invalid JSON'))
 					unless ref($d) eq 'HASH' && (ref($d->{podcast}) eq 'HASH' || exists $d->{episodes});
@@ -1289,6 +1547,7 @@ sub podcast_episodes {
 				my $proxiedImg  = $rawImg ? Slim::Web::ImageProxy::proxiedImage($rawImg) : undef;
 
 				my $afterParse = sub {
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my ($epsRef) = @_;
 					my $meta = {
 						uuid              => $podUuid,
@@ -1305,6 +1564,7 @@ sub podcast_episodes {
 					};
 
 					_fetch_user_podcast_sync($accId, $podUuid, sub {
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 						my ($syncMap, $syncOk) = @_;
 						if ($aid ne '_anon' && get_account($accId) && !$syncOk) {
 							my $prior = $podCache{$ckey};
@@ -1330,11 +1590,12 @@ sub podcast_episodes {
 							$_->{state_known} = 1 for @$epsRef;
 						}
 						_get_subs_set($accId, sub {
+							return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 							my ($subsSet) = @_;
 							$meta->{subscribed} = ($subsSet && $subsSet->{$podUuid}) ? 1 : 0;
 							$fOk->({ meta => $meta, episodes => $epsRef });
 						});
-					});
+					}, $podDeadline, $startEpoch);
 				};
 
 				my $rawEps   = $p->{episodes};
@@ -1355,6 +1616,10 @@ sub podcast_episodes {
 				my $idx       = 0;
 				my $parseStep;
 				$parseStep = sub {
+					if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+						undef $parseStep;
+						return $epochErr->();
+					}
 					my $end = $idx + $chunkSize - 1;
 					$end = $totalRaw - 1 if $end >= $totalRaw;
 					for (my $i = $idx; $i <= $end; $i++) {
@@ -1376,11 +1641,6 @@ sub podcast_episodes {
 				$parseStep->();
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FETCH_PODCAST', $_[1])) },
-			{ timeout => 20 },
-		)->get(
-			"https://podcast-api.pocketcasts.com/mobile/podcast/full/$podUuid",
-			'Accept-Encoding' => 'identity',
-			'User-Agent'      => $UA,
 		);
 	};
 
@@ -1394,43 +1654,106 @@ sub podcast_episodes {
 }
 
 sub resolve_episode {
-	my ($accId, $podUuid, $epUuid, $hintEp, $ok, $fail) = @_;
+	my ($accId, $podUuid, $epUuid, $hintEp, $ok, $fail, $deadlineArg, $expectedEpoch) = @_;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID'))
 		unless _is_valid_uuid($podUuid) && _is_valid_uuid($epUuid);
 
-	my $aid  = (defined $accId && length $accId) ? $accId : '_anon';
-	my $hint = ref($hintEp) eq 'HASH' ? $hintEp : {};
+	my $aid        = (defined $accId && length $accId) ? $accId : '_anon';
+	my $startEpoch = ($aid eq '_anon') ? 0 : (defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid));
+	my $hint       = ref($hintEp) eq 'HASH' ? $hintEp : {};
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+		unless _account_epoch_ok($accId, $aid, $startEpoch);
+	my $deadline = (defined $deadlineArg && $deadlineArg > 0) ? $deadlineArg : (Time::HiRes::time() + 12.5);
+
+	my $done = 0;
+	my $timer;
+	my $pendingEp;
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		undef $pendingEp;
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		undef $pendingEp;
+		$fail->(@_);
+	};
+	my $abortIfChanged = sub {
+		return 0 if _account_epoch_ok($accId, $aid, $startEpoch);
+		$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+		return 1;
+	};
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			my $ep = $pendingEp;
+			undef $pendingEp;
+			if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid));
+			}
+			if (ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url})) {
+				$ep->{pos_unverified} = 1 unless $hint && $hint->{has_explicit_start};
+				return $ok->($ep);
+			}
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
 
 	my $finalize = sub {
 		my ($ep) = @_;
+		return if $done || $abortIfChanged->();
 		# Lookup failed: use the audio URL from the list the episode was picked from.
 		$ep = { %$hint } if !(ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url})) && _is_valid_audio_url($hint->{url});
-		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL'))
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL'))
 			unless ref($ep) eq 'HASH' && _is_valid_audio_url($ep->{url});
 
 		# Explicit chapter or start position override always wins over account sync.
 		if ($hint && $hint->{has_explicit_start}) {
-			$ep->{pos} = int($hint->{explicit_pos} || 0);
-			return $ok->($ep);
+			$ep->{pos}            = int($hint->{explicit_pos} || 0);
+			$ep->{pos_unverified} = 0;
+			return $finishOk->($ep);
 		}
 
 		# Always ask for the saved position: a listed one may be old, and playing from it
 		# would overwrite newer progress from the phone.
 		if (defined $accId && length $accId && get_account($accId)) {
+			$pendingEp = $ep;
+			my $syncCap = _remaining_budget($deadline, 8);
+			if ($syncCap <= 0) {
+				$ep->{pos_unverified} = 1;
+				return $finishOk->($ep);
+			}
+			my $syncDeadline = Time::HiRes::time() + $syncCap;
 			return _fetch_user_podcast_sync($accId, $podUuid, sub {
+				return if $done || $abortIfChanged->();
 				my ($syncMap, $syncOk) = @_;
 				if ($syncOk) {
+					$ep->{pos_unverified} = 0;
 					if (ref($syncMap) eq 'HASH' && $syncMap->{$epUuid}) {
 						_apply_episode_sync($ep, $syncMap->{$epUuid});
 						$ep->{pos} = 0 if int($ep->{status} || 0) == 3;
 					} else {
 						$ep->{pos} = 0;
 					}
+				} else {
+					# Position lookup failed or timed out: still start playback, marked unverified.
+					$ep->{pos_unverified} = 1;
 				}
-				$ok->($ep);
-			});
+				$finishOk->($ep);
+			}, $syncDeadline, $startEpoch);
 		}
-		$ok->($ep);
+		$finishOk->($ep);
 	};
 
 	# 1. Check fresh podcast cache first.
@@ -1449,8 +1772,20 @@ sub resolve_episode {
 
 	my $fallback_url_lookup = sub {
 		my ($ep) = @_;
-		Slim::Networking::SimpleAsyncHTTP->new(
+		return if $done || $abortIfChanged->();
+		my $urlTimeout = _remaining_budget($deadline, 4);
+		return $finalize->(undef) if $urlTimeout <= 0;
+		_timed_simple_http(
+			'GET',
+			"https://podcast-api.pocketcasts.com/mobile/episode/url/$podUuid/$epUuid",
+			[
+				'Accept-Encoding' => 'identity',
+				'User-Agent'      => $UA,
+			],
+			undef,
+			$urlTimeout,
 			sub {
+				return if $done || $abortIfChanged->();
 				my $plain = _gunzip_payload($_[0]->content);
 				$plain = '' unless defined $plain;
 				$plain =~ s/^\s+|\s+$//g;
@@ -1483,17 +1818,23 @@ sub resolve_episode {
 				$finalize->($ep);
 			},
 			sub { $finalize->(undef) },
-			{ timeout => 12 },
-		)->get(
-			"https://podcast-api.pocketcasts.com/mobile/episode/url/$podUuid/$epUuid",
-			'Accept-Encoding' => 'identity',
-			'User-Agent'      => $UA,
 		);
 	};
 
 	# 2. Fetch episode metadata via findbyepisode.
-	Slim::Networking::SimpleAsyncHTTP->new(
+	my $findTimeout = _remaining_budget($deadline, 6);
+	return $finalize->(undef) if $findTimeout <= 0;
+	_timed_simple_http(
+		'GET',
+		"https://podcast-api.pocketcasts.com/mobile/podcast/findbyepisode/$podUuid/$epUuid",
+		[
+			'Accept-Encoding' => 'identity',
+			'User-Agent'      => $UA,
+		],
+		undef,
+		$findTimeout,
 		sub {
+			return if $done || $abortIfChanged->();
 			my $d = _decode_json_response($_[0]->content);
 			my $found;
 			my $podTitle = $hint->{podcast_title} || '';
@@ -1535,11 +1876,6 @@ sub resolve_episode {
 			$fallback_url_lookup->($ep);
 		},
 		sub { $fallback_url_lookup->(undef) },
-		{ timeout => 14 },
-	)->get(
-		"https://podcast-api.pocketcasts.com/mobile/podcast/findbyepisode/$podUuid/$epUuid",
-		'Accept-Encoding' => 'identity',
-		'User-Agent'      => $UA,
 	);
 }
 
@@ -1597,7 +1933,17 @@ sub search_combined {
 		});
 	};
 
-	Slim::Networking::SimpleAsyncHTTP->new(
+	my $searchDeadline = Time::HiRes::time() + 12.5;
+	_timed_simple_http(
+		'POST',
+		'https://podcast-api.pocketcasts.com/v2/search/combined',
+		[
+			'Accept-Encoding' => 'identity',
+			'Content-Type'    => 'application/json',
+			'User-Agent'      => $UA,
+		],
+		to_json({ term => $term }),
+		10,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			$d = {} unless ref($d) eq 'HASH';
@@ -1607,33 +1953,30 @@ sub search_combined {
 			my $rawEps  = [ grep { ($_->{type} || '') eq 'episode' } @results ];
 
 			if ($type eq 'episodes' && !@$rawEps) {
-				return Slim::Networking::SimpleAsyncHTTP->new(
+				my $fbTimeout = _remaining_budget($searchDeadline, 6);
+				return $finish->($rawPods, $rawEps) if $fbTimeout <= 0;
+				return _timed_simple_http(
+					'POST',
+					'https://podcast-api.pocketcasts.com/episode/search',
+					[
+						'Accept-Encoding' => 'identity',
+						'Content-Type'    => 'application/json',
+						'User-Agent'      => $UA,
+					],
+					to_json({ term => $term }),
+					$fbTimeout,
 					sub {
 						my $ed = _decode_json_response($_[0]->content);
 						my $fallbackEps = (ref($ed) eq 'HASH' && ref($ed->{episodes}) eq 'ARRAY') ? $ed->{episodes} : [];
 						$finish->($rawPods, $fallbackEps);
 					},
 					sub { $finish->($rawPods, $rawEps) },
-					{ timeout => 12 },
-				)->post(
-					'https://podcast-api.pocketcasts.com/episode/search',
-					'Accept-Encoding' => 'identity',
-					'Content-Type'    => 'application/json',
-					'User-Agent'      => $UA,
-					to_json({ term => $term }),
 				);
 			}
 
 			$finish->($rawPods, $rawEps);
 		},
 		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
-		{ timeout => 14 },
-	)->post(
-		'https://podcast-api.pocketcasts.com/v2/search/combined',
-		'Accept-Encoding' => 'identity',
-		'Content-Type'    => 'application/json',
-		'User-Agent'      => $UA,
-		to_json({ term => $term }),
 	);
 }
 
@@ -1644,7 +1987,15 @@ sub _fetch_discover_static {
 
 	my $fetchContent = sub {
 		my ($fOk, $fFail) = @_;
-		Slim::Networking::SimpleAsyncHTTP->new(
+		_timed_simple_http(
+			'GET',
+			'https://static.pocketcasts.com/discover/android/content_v3.json',
+			[
+				'Accept-Encoding' => 'identity',
+				'User-Agent'      => $UA,
+			],
+			undef,
+			12,
 			sub {
 				my $d = _decode_json_response($_[0]->content);
 				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'Invalid discover index JSON'))
@@ -1652,17 +2003,20 @@ sub _fetch_discover_static {
 				$fOk->($d);
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
-			{ timeout => 14 },
-		)->get(
-			'https://static.pocketcasts.com/discover/android/content_v3.json',
-			'Accept-Encoding' => 'identity',
-			'User-Agent'      => $UA,
 		);
 	};
 
 	my $fetchCats = sub {
 		my ($fOk, $fFail) = @_;
-		Slim::Networking::SimpleAsyncHTTP->new(
+		_timed_simple_http(
+			'GET',
+			'https://static.pocketcasts.com/discover/json/categories_v2.json',
+			[
+				'Accept-Encoding' => 'identity',
+				'User-Agent'      => $UA,
+			],
+			undef,
+			12,
 			sub {
 				my $cats = _decode_json_response($_[0]->content);
 				my $list = ref($cats) eq 'ARRAY' ? $cats
@@ -1678,11 +2032,6 @@ sub _fetch_discover_static {
 				$fOk->(\@valid);
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[1])) },
-			{ timeout => 14 },
-		)->get(
-			'https://static.pocketcasts.com/discover/json/categories_v2.json',
-			'Accept-Encoding' => 'identity',
-			'User-Agent'      => $UA,
 		);
 	};
 
@@ -2217,14 +2566,17 @@ sub discover_index {
 				if ($slot->{authenticated}) {
 					_auth_request($accId, 'GET', $slot->{url}, [], undef, 6, $onFeedHttp, $onFeedErr);
 				} else {
-					Slim::Networking::SimpleAsyncHTTP->new(
+					_timed_simple_http(
+						'GET',
+						$slot->{url},
+						[
+							'Accept-Encoding' => 'identity',
+							'User-Agent'      => $UA,
+						],
+						undef,
+						6,
 						$onFeedHttp,
 						sub { $onFeedErr->($_[1]) },
-						{ timeout => 6 },
-					)->get(
-						$slot->{url},
-						'Accept-Encoding' => 'identity',
-						'User-Agent'      => $UA,
 					);
 				}
 			}
@@ -2348,17 +2700,20 @@ sub _fetch_discover_list_entry {
 		};
 
 		if ($url =~ m{^https://api\.pocketcasts\.com/}i) {
-			return _auth_request($accId, 'GET', $url, [], undef, 14, $onSuccess, $onError);
+			return _auth_request($accId, 'GET', $url, [], undef, 12, $onSuccess, $onError);
 		}
 
-		Slim::Networking::SimpleAsyncHTTP->new(
+		_timed_simple_http(
+			'GET',
+			$url,
+			[
+				'Accept-Encoding' => 'identity',
+				'User-Agent'      => $UA,
+			],
+			undef,
+			12,
 			$onSuccess,
 			sub { $onError->($_[1]) },
-			{ timeout => 14 },
-		)->get(
-			$url,
-			'Accept-Encoding' => 'identity',
-			'User-Agent'      => $UA,
 		);
 	};
 
@@ -2710,21 +3065,67 @@ sub set_podcast_subscription {
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID')) unless _is_valid_uuid($podUuid);
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
-	$subscribe = $subscribe ? 1 : 0;
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+	$subscribe     = $subscribe ? 1 : 0;
+
+	my $deadline = Time::HiRes::time() + 13.0;
+	my $done = 0;
+	my $timer;
+	my $mutationSent = 0;
+	my $invalidateOnWrite = sub {
+		_bump_mutation_gen($aid);
+		delete $listCache{$_} for grep { /^\Q$aid\E:/ } keys %listCache;
+		_invalidate_library_caches($aid);
+		delete $podCache{"$aid:$podUuid"};
+	};
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			$invalidateOnWrite->() if $mutationSent && _account_epoch_ok($accId, $aid, $startEpoch);
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
 
 	my $nowMs = _now_ms();
 
 	my $sendSyncUpdate = sub {
 		my ($lastSyncMs) = @_;
+		return if $done;
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+			unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $syncTimeout = _remaining_budget($deadline, 8);
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if $syncTimeout <= 0;
 		my $protoBody = _encode_sync_podcast_protobuf($nowMs, $lastSyncMs, 'rallarmekk-lyrion', $podUuid, $subscribe);
+		$mutationSent = 1;
 		_auth_request(
 			$accId, 'POST',
 			'https://api.pocketcasts.com/user/sync/update',
 			[ 'Content-Type' => 'application/octet-stream' ],
 			$protoBody,
-			14,
+			$syncTimeout,
 			sub {
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+					unless _account_epoch_ok($accId, $aid, $startEpoch);
 				_bump_mutation_gen($aid);
 				delete $listCache{$_} for grep { /^\Q$aid\E:/ } keys %listCache;
 				_invalidate_library_caches($aid);
@@ -2732,19 +3133,27 @@ sub set_podcast_subscription {
 					$cached->{value}{meta}{subscribed} = $subscribe
 						if ref($cached->{value}) eq 'HASH' && ref($cached->{value}{meta}) eq 'HASH';
 				}
-				$ok->({ ok => 1, uuid => $podUuid, subscribed => $subscribe });
+				$finishOk->({ ok => 1, uuid => $podUuid, subscribed => $subscribe });
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+			sub {
+				$invalidateOnWrite->() if _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0]));
+			},
+			0,
+			$deadline,
+			$startEpoch,
 		);
 	};
 
 	# Fetch last_sync_at first; fall back to $nowMs on error.
+	my $lsaTimeout = _remaining_budget($deadline, 4);
+	return $sendSyncUpdate->($nowMs) if $lsaTimeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/user/last_sync_at',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ v => 1, m => 'Pocket Casts' }),
-		10,
+		$lsaTimeout,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			my $rawTs = ref($d) eq 'HASH' ? ($d->{lastSyncAt} // $d->{last_sync_at} // $d->{lastModified}) : undef;
@@ -2752,6 +3161,9 @@ sub set_podcast_subscription {
 			$sendSyncUpdate->($lastSyncMs);
 		},
 		sub { $sendSyncUpdate->($nowMs) },
+		0,
+		$deadline,
+		$startEpoch,
 	);
 }
 
@@ -2765,7 +3177,7 @@ sub _up_next_fields {
 
 # Mutate Up Next queue (play_next, play_last, remove, move, reorder, clear).
 sub up_next_mutate {
-	my ($accId, $op, $params, $ok, $fail) = @_;
+	my ($accId, $op, $params, $ok, $fail, $deadlineArg, $expectedEpoch) = @_;
 	$op     = defined $op ? lc($op) : '';
 	$params = ref($params) eq 'HASH' ? $params : {};
 
@@ -2774,7 +3186,10 @@ sub up_next_mutate {
 
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+		unless _account_epoch_ok($accId, $aid, $startEpoch);
 
 	my $epUuid  = $params->{uuid} // '';
 	my $podUuid = $params->{podcast} // $params->{podcast_uuid} // '';
@@ -2790,8 +3205,48 @@ sub up_next_mutate {
 			unless ref($params->{uuids}) eq 'ARRAY';
 	}
 
+	my $deadline = (defined $deadlineArg && $deadlineArg > 0) ? $deadlineArg : (Time::HiRes::time() + 13.0);
+	my $done = 0;
+	my $timer;
+	my $mutationSent = 0;
+	my $invalidateUpNext = sub {
+		_bump_mutation_gen($aid);
+		delete $listCache{"$aid:up_next"};
+	};
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $epochErr = sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			$invalidateUpNext->() if $mutationSent && _account_epoch_ok($accId, $aid, $startEpoch);
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
+
 	my $postSync = sub {
 		my ($serverMod, $change, $newCount, $onSynced) = @_;
+		return if $done;
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $syncTimeout = _remaining_budget($deadline, 8);
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if $syncTimeout <= 0;
 		my $nowMs = _now_ms();
 		$change->{modified} = $nowMs;
 		my $payload = {
@@ -2803,45 +3258,55 @@ sub up_next_mutate {
 			},
 		};
 		my $onDone = sub {
-			_bump_mutation_gen($aid);
-			delete $listCache{"$aid:up_next"};
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+			$invalidateUpNext->();
 			return $onSynced->() if ref($onSynced) eq 'CODE';
-			$ok->({ ok => 1, op => $op, count => $newCount });
+			$finishOk->({ ok => 1, op => $op, count => $newCount });
 		};
+		$mutationSent = 1;
 		_auth_request(
 			$accId, 'POST',
 			'https://api.pocketcasts.com/up_next/sync',
 			[ 'Content-Type' => 'application/json' ],
 			to_json($payload),
-			14,
+			$syncTimeout,
 			sub { $onDone->() },
 			sub {
 				my $err = $_[0] // '';
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 				# Pocket Casts returns HTTP 304 Not Modified on no-op Up Next syncs; treat as success.
 				return $onDone->() if $err =~ /\b304\b/;
-				$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $err));
+				$invalidateUpNext->();
+				$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $err));
 			},
+			0,
+			$deadline,
+			$startEpoch,
 		);
 	};
 
 	# Fetch current Up Next list to get serverModified and current episodes.
+	my $listTimeout = _remaining_budget($deadline, 8);
+	return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if $listTimeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/up_next/list',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ version => 2, model => 'webplayer', serverModified => 0, showPlayStatus => JSON::XS::true }),
-		14,
+		$listTimeout,
 		sub {
+			return if $done;
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 			my $d = _decode_json_response($_[0]->content);
 			# Without a readable queue a "replace" change could wipe it, so stop here.
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'up_next/list'))
+			return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'up_next/list'))
 				unless ref($d) eq 'HASH' && (ref($d->{episodes}) eq 'ARRAY' || defined $d->{serverModified});
 			my $rawSm     = $d->{serverModified};
 			my $serverMod = (defined $rawSm && $rawSm =~ /^\d+$/) ? (0 + $rawSm) : 0;
 
 			my @curEps;
 			for my $e (@{ $d->{episodes} || [] }) {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'up_next/list corrupt episode'))
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'up_next/list corrupt episode'))
 					unless ref($e) eq 'HASH' && defined $e->{uuid} && length $e->{uuid};
 				push @curEps, _up_next_fields({
 					uuid      => $e->{uuid},
@@ -2853,11 +3318,11 @@ sub up_next_mutate {
 			}
 
 			# Nothing to clear or remove: do not touch the account.
-			return $ok->({ ok => 1, op => $op, count => 0 })
+			return $finishOk->({ ok => 1, op => $op, count => 0 })
 				if !@curEps && $op =~ /^(?:clear|remove)$/;
-			return $fail->('Cannot reorder empty Up Next queue')
+			return $finishFail->('Cannot reorder empty Up Next queue')
 				if !@curEps && $op eq 'reorder';
-			return $ok->({ ok => 1, op => $op, count => scalar(@curEps) })
+			return $finishOk->({ ok => 1, op => $op, count => scalar(@curEps) })
 				if $params->{only_if_present} && !grep { $_->{uuid} eq $epUuid } @curEps;
 
 			my $nowMs = _now_ms();
@@ -2898,6 +3363,8 @@ sub up_next_mutate {
 
 				my $sendAdd = sub {
 					my ($t, $u, $pub, $liveOk, $liveSt, $liveArch) = @_;
+					return if $done;
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my $change = _up_next_fields({
 						uuid      => $epUuid,
 						podcast   => $podUuid,
@@ -2908,45 +3375,63 @@ sub up_next_mutate {
 					$change->{action}   = $action;
 					$change->{modified} = $nowMs;
 					$postSync->($serverMod, $change, $newCount, sub {
-						my $noReset = sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 }) };
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+						my $noReset = sub { $finishOk->({ ok => 1, op => $op, count => $newCount, unplayed_reset => 0 }) };
 						return $noReset->() unless $liveOk;
 						my $needUnplay = (defined $liveSt && int($liveSt) == 3) ? 1 : 0;
 						my %stChanges;
 						$stChanges{played}   = 0 if $needUnplay;
 						$stChanges{archived} = 0 if $liveArch;
 						return $noReset->() unless %stChanges;
+						my $stCap = _remaining_budget($deadline, 4);
+						return $noReset->() if $stCap <= 0.2;
 						set_episode_state(
 							$accId, $podUuid, $epUuid, \%stChanges,
-							sub { $ok->({ ok => 1, op => $op, count => $newCount, unplayed_reset => $needUnplay }) },
+							sub { $finishOk->({ ok => 1, op => $op, count => $newCount, unplayed_reset => $needUnplay }) },
 							$noReset,
+							Time::HiRes::time() + $stCap,
+							$startEpoch,
 						);
 					});
 				};
 
 				my $maybeResolveAndSend = sub {
 					my ($t, $u, $pub, $liveOk, $liveSt, $liveArch) = @_;
+					return if $done;
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					if (!length($u) || !length($t)) {
+						my $resCap = _remaining_budget($deadline, 4);
+						return $sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch) if $resCap <= 0.2;
 						return resolve_episode(
 							$accId, $podUuid, $epUuid,
 							{ title => $t, url => $u, published => $pub },
 							sub {
+								return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 								my ($ep) = @_;
 								$t   = $ep->{title}     if !length($t)   && $ep && defined $ep->{title};
 								$u   = $ep->{url}       if !length($u)   && $ep && defined $ep->{url};
 								$pub = $ep->{published} if !length($pub) && $ep && defined $ep->{published};
 								$sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch);
 							},
-							sub { $sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch) },
+							sub {
+								return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+								$sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch);
+							},
+							Time::HiRes::time() + $resCap,
+							$startEpoch,
 						);
 					}
 					return $sendAdd->($t, $u, $pub, $liveOk, $liveSt, $liveArch);
 				};
 
 				# Always fetch authoritative live status and archived state once before deciding whether to reset.
+				my $epCap = _remaining_budget($deadline, 5);
+				return $maybeResolveAndSend->($title, $url, $published, 0, undef, 0) if $epCap <= 0.2;
 				return _fetch_episodes_by_uuids(
 					$accId,
 					[ { uuid => $epUuid, podcast_uuid => $podUuid } ],
 					sub {
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 						my ($map) = @_;
 						my ($liveOk, $liveSt, $liveArch) = (0, undef, 0);
 						if (ref($map) eq 'HASH' && (my $he = $map->{$epUuid})) {
@@ -2959,7 +3444,12 @@ sub up_next_mutate {
 						}
 						$maybeResolveAndSend->($title, $url, $published, $liveOk, $liveSt, $liveArch);
 					},
-					sub { $maybeResolveAndSend->($title, $url, $published, 0, undef, 0) },
+					sub {
+						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+						$maybeResolveAndSend->($title, $url, $published, 0, undef, 0);
+					},
+					Time::HiRes::time() + $epCap,
+					$startEpoch,
 				);
 			}
 
@@ -2983,7 +3473,7 @@ sub up_next_mutate {
 						last;
 					}
 				}
-				return $fail->('Episode not found in Up Next') if $idx < 0;
+				return $finishFail->('Episode not found in Up Next') if $idx < 0;
 
 				my $targetIdx;
 				if (defined $params->{to_index} && $params->{to_index} =~ /^-?\d+$/) {
@@ -2999,10 +3489,10 @@ sub up_next_mutate {
 					} elsif ($dir eq 'bottom') {
 						$targetIdx = $#curEps;
 					} else {
-						return $fail->("Invalid move direction: $dir");
+						return $finishFail->("Invalid move direction: $dir");
 					}
 				} else {
-					return $fail->('Missing to_index or dir for move');
+					return $finishFail->('Missing to_index or dir for move');
 				}
 
 				$targetIdx = 0        if $targetIdx < 0;
@@ -3031,7 +3521,7 @@ sub up_next_mutate {
 					$seen{$u} = 1;
 					$matchedCount++;
 				}
-				return $fail->('No matching episodes in Up Next for reorder')
+				return $finishFail->('No matching episodes in Up Next for reorder')
 					unless $matchedCount > 0;
 				# Append any remaining current episodes not listed so nothing is dropped.
 				for my $ep (@curEps) {
@@ -3055,13 +3545,16 @@ sub up_next_mutate {
 			};
 			return $postSync->($serverMod, $change, 1);
 		},
-		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+		sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+		0,
+		$deadline,
+		$startEpoch,
 	);
 }
 
 # Update episode state (played, starred, archived) via Protobuf SyncUpdateRequest.
 sub set_episode_state {
-	my ($accId, $podUuid, $epUuid, $changes, $ok, $fail) = @_;
+	my ($accId, $podUuid, $epUuid, $changes, $ok, $fail, $deadlineArg, $expectedEpoch) = @_;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_INVALID_PODCAST_ID'))
 		unless _is_valid_uuid($podUuid) && _is_valid_uuid($epUuid);
 
@@ -3071,20 +3564,67 @@ sub set_episode_state {
 
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+		unless _account_epoch_ok($accId, $aid, $startEpoch);
+
+	my $deadline = (defined $deadlineArg && $deadlineArg > 0) ? $deadlineArg : (Time::HiRes::time() + 13.0);
+	my $done = 0;
+	my $timer;
+	my $mutationSent = 0;
+	my $invalidateOnWrite = sub {
+		_bump_mutation_gen($aid);
+		_invalidate_library_caches($aid);
+		delete $podCache{"$aid:$podUuid"};
+	};
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			$invalidateOnWrite->() if $mutationSent && _account_epoch_ok($accId, $aid, $startEpoch);
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
 
 	my $nowMs = _now_ms();
 
 	my $sendSyncUpdate = sub {
 		my ($lastSyncMs) = @_;
+		return if $done;
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+			unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $syncTimeout = _remaining_budget($deadline, 8);
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if $syncTimeout <= 0;
 		my $protoBody = _encode_sync_episode_protobuf($nowMs, $lastSyncMs, 'rallarmekk-lyrion', $podUuid, $epUuid, $changes);
+		$mutationSent = 1;
 		_auth_request(
 			$accId, 'POST',
 			'https://api.pocketcasts.com/user/sync/update',
 			[ 'Content-Type' => 'application/octet-stream' ],
 			$protoBody,
-			14,
+			$syncTimeout,
 			sub {
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+					unless _account_epoch_ok($accId, $aid, $startEpoch);
 				_bump_mutation_gen($aid);
 				my ($resStatus, $resPos, $resStarred, $resArchived);
 				if (my $cached = $podCache{"$aid:$podUuid"}) {
@@ -3133,8 +3673,8 @@ sub set_episode_state {
 
 				_invalidate_library_caches($aid);
 
-				my $done = sub {
-					$ok->({
+				my $doneCb = sub {
+					$finishOk->({
 						ok           => 1,
 						uuid         => $epUuid,
 						podcast_uuid => $podUuid,
@@ -3145,21 +3685,32 @@ sub set_episode_state {
 					});
 				};
 				# Like the official app, a played or archived episode also leaves Up Next.
-				return up_next_mutate($accId, 'remove', { uuid => $epUuid, only_if_present => 1 }, $done, $done)
-					if $changes->{played} || $changes->{archived};
-				$done->();
+				if ($changes->{played} || $changes->{archived}) {
+					my $rmCap = _remaining_budget($deadline, 4);
+					return $doneCb->() if $rmCap <= 0.2;
+					return up_next_mutate($accId, 'remove', { uuid => $epUuid, only_if_present => 1 }, $doneCb, $doneCb, Time::HiRes::time() + $rmCap, $startEpoch);
+				}
+				$doneCb->();
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+			sub {
+				$invalidateOnWrite->() if _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0]));
+			},
+			0,
+			$deadline,
+			$startEpoch,
 		);
 	};
 
 	# Fetch last_sync_at first; fall back to $nowMs on error.
+	my $lsaTimeout = _remaining_budget($deadline, 4);
+	return $sendSyncUpdate->($nowMs) if $lsaTimeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/user/last_sync_at',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ v => 1, m => 'Pocket Casts' }),
-		10,
+		$lsaTimeout,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			my $rawTs = ref($d) eq 'HASH' ? ($d->{lastSyncAt} // $d->{last_sync_at} // $d->{lastModified}) : undef;
@@ -3167,6 +3718,9 @@ sub set_episode_state {
 			$sendSyncUpdate->($lastSyncMs);
 		},
 		sub { $sendSyncUpdate->($nowMs) },
+		0,
+		$deadline,
+		$startEpoch,
 	);
 }
 
@@ -3571,7 +4125,16 @@ sub episode_details {
 		return $resolveChaptersAndEmit->($cachedMap);
 	}
 
-	Slim::Networking::SimpleAsyncHTTP->new(
+	my $detailsDeadline = Time::HiRes::time() + 12.5;
+	_timed_simple_http(
+		'GET',
+		"https://podcast-api.pocketcasts.com/mobile/show_notes/full/$podUuid?disableredirect=true",
+		[
+			'Accept-Encoding' => 'identity',
+			'User-Agent'      => $UA,
+		],
+		undef,
+		8,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			$d = {} unless ref($d) eq 'HASH';
@@ -3581,35 +4144,37 @@ sub episode_details {
 				if ($snUrl =~ /[\s\x00-\x1f]/ || $snUrl !~ m{^https://[a-z0-9.-]+\.pocketcasts\.com/}i || $snUrl =~ m{^https://[^/]*\.\.}) {
 					return $resolveChaptersAndEmit->({});
 				}
-				return Slim::Networking::SimpleAsyncHTTP->new(
+				my $snTimeout = _remaining_budget($detailsDeadline, 8);
+				return $resolveChaptersAndEmit->({}) if $snTimeout <= 0;
+				return _timed_simple_http(
+					'GET',
+					$snUrl,
+					[
+						'Accept-Encoding' => 'identity',
+						'User-Agent'      => $UA,
+					],
+					undef,
+					$snTimeout,
 					sub {
 						my $snData = _decode_json_response($_[0]->content);
 						$extractShowNotesMap->($snData);
 					},
 					sub { $resolveChaptersAndEmit->({}) },
-					{ timeout => 14 },
-				)->get(
-					$snUrl,
-					'Accept-Encoding' => 'identity',
-					'User-Agent'      => $UA,
 				);
 			}
 			$extractShowNotesMap->($d);
 		},
 		sub { $resolveChaptersAndEmit->({}) },
-		{ timeout => 14 },
-	)->get(
-		"https://podcast-api.pocketcasts.com/mobile/show_notes/full/$podUuid?disableredirect=true",
-		'Accept-Encoding' => 'identity',
-		'User-Agent'      => $UA,
 	);
 }
 
 # status: 2 = IN_PROGRESS, 3 = PLAYED
 sub update_progress {
-	my ($accId, $epUuid, $podUuid, $posSec, $status, $cb, $retried) = @_;
+	my ($accId, $epUuid, $podUuid, $posSec, $status, $cb, $retried, $expectedEpoch) = @_;
 	my $acc = get_account($accId) or return ($cb && $cb->(0));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return ($cb && $cb->(0)) unless _account_epoch_ok($accId, $aid, $startEpoch);
 	$posSec = int($posSec || 0);
 	$status = int($status || 2);
 
@@ -3667,28 +4232,42 @@ sub update_progress {
 		position => "$posSec",
 	});
 
-	Slim::Networking::SimpleAsyncHTTP->new(
-		sub { $cb->(1) if $cb },
+	_timed_simple_http(
+		'POST',
+		'https://api.pocketcasts.com/sync/update_episode',
+		[
+			'Authorization'   => "Bearer $acc->{token}",
+			'Accept-Encoding' => 'identity',
+			'Content-Type'    => 'application/json',
+			'User-Agent'      => $UA,
+		],
+		$body,
+		10,
+		sub {
+			return ($cb && $cb->(0)) unless _account_epoch_ok($accId, $aid, $startEpoch);
+			$cb->(1) if $cb;
+		},
 		sub {
 			my $err = $_[1] // '';
+			return ($cb && $cb->(0)) unless _account_epoch_ok($accId, $aid, $startEpoch);
 			if (!$retried && $err =~ /\b401\b/) {
 				return _refresh_token_if_possible($aid, sub {
-					return update_progress($accId, $epUuid, $podUuid, $posSec, $status, $cb, 1) if $_[0];
+					return ($cb && $cb->(0)) unless _account_epoch_ok($accId, $aid, $startEpoch);
+					return update_progress($accId, $epUuid, $podUuid, $posSec, $status, $cb, 1, $startEpoch) if $_[0];
+					_bump_mutation_gen($aid);
+					_invalidate_library_caches($aid);
+					delete $podCache{"$aid:$podUuid"} if $podUuid && length $podUuid;
 					$log->warn("Pocket Casts synk feilet: $err");
 					$cb->(0) if $cb;
-				});
+				}, undef, $startEpoch);
 			}
+			# Mutation was already dispatched on the wire: invalidate caches so next read fetches fresh state.
+			_bump_mutation_gen($aid);
+			_invalidate_library_caches($aid);
+			delete $podCache{"$aid:$podUuid"} if $podUuid && length $podUuid;
 			$log->warn("Pocket Casts synk feilet: $err");
 			$cb->(0) if $cb;
 		},
-		{ timeout => 10 },
-	)->post(
-		'https://api.pocketcasts.com/sync/update_episode',
-		'Authorization'   => "Bearer $acc->{token}",
-		'Accept-Encoding' => 'identity',
-		'Content-Type'    => 'application/json',
-		'User-Agent'      => $UA,
-		$body,
 	);
 }
 
@@ -3697,7 +4276,7 @@ sub update_progress {
 # =============================================================================
 
 sub subscription_status {
-	my ($accId, $force, $ok, $fail) = @_;
+	my ($accId, $force, $ok, $fail, $deadline) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
 	my $aid = $acc->{id} || $accId || 'default';
@@ -3707,7 +4286,7 @@ sub subscription_status {
 		_auth_request(
 			$accId, 'GET',
 			'https://api.pocketcasts.com/subscription/status',
-			[], undef, 12,
+			[], undef, 10,
 			sub {
 				my $d = _decode_json_response($_[0]->content);
 				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'subscription/status'))
@@ -3745,6 +4324,8 @@ sub subscription_status {
 				$fOk->($res);
 			},
 			sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+			0,
+			$deadline,
 		);
 	};
 
@@ -3912,13 +4493,15 @@ sub _parse_podcast_list_response {
 }
 
 sub _fetch_fresh_podcast_list {
-	my ($accId, $ok, $fail) = @_;
+	my ($accId, $ok, $fail, $deadline, $expectedEpoch) = @_;
+	my $timeout = _remaining_budget($deadline, defined($deadline) ? 6 : 12);
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if defined($deadline) && $timeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/user/podcast/list',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ v => 1 }),
-		14,
+		$timeout,
 		sub {
 			my $parsed = _parse_podcast_list_response($_[0]->content);
 			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'user/podcast/list'))
@@ -3926,6 +4509,9 @@ sub _fetch_fresh_podcast_list {
 			$ok->($parsed);
 		},
 		sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+		0,
+		$deadline,
+		$expectedEpoch,
 	);
 }
 
@@ -3965,14 +4551,58 @@ sub _encode_sync_podcast_record {
 }
 
 sub _send_sync_records {
-	my ($accId, $records, $ok, $fail) = @_;
+	my ($accId, $records, $ok, $fail, $deadlineArg, $expectedEpoch) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid   = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = defined($expectedEpoch) ? $expectedEpoch : account_epoch($aid);
+	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+		unless _account_epoch_ok($accId, $aid, $startEpoch);
 	my $nowMs = _now_ms();
+
+	my $deadline = (defined $deadlineArg && $deadlineArg > 0) ? $deadlineArg : (Time::HiRes::time() + 13.0);
+	my $done = 0;
+	my $timer;
+	my $mutationSent = 0;
+	my $invalidateOnWrite = sub {
+		_bump_mutation_gen($aid);
+		delete $listCache{"$aid:subs"};
+		_invalidate_library_caches($aid);
+	};
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	$timer = Slim::Utils::Timers::setTimer(
+		undef,
+		$deadline,
+		sub {
+			return if $done++;
+			undef $timer;
+			$invalidateOnWrite->() if $mutationSent && _account_epoch_ok($accId, $aid, $startEpoch);
+			$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+		},
+	);
 
 	my $postUpdate = sub {
 		my ($lastSyncMs) = @_;
+		return if $done;
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+			unless _account_epoch_ok($accId, $aid, $startEpoch);
+		my $syncTimeout = _remaining_budget($deadline, 8);
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout')) if $syncTimeout <= 0;
 		my $req = '';
 		$req .= _pb_field_varint(1, $nowMs);
 		$req .= _pb_field_varint(2, $lastSyncMs);
@@ -3980,34 +4610,46 @@ sub _send_sync_records {
 		for my $rec (@{ $records || [] }) {
 			$req .= _pb_field_bytes(5, $rec);
 		}
+		$mutationSent = 1;
 		_auth_request(
 			$accId, 'POST',
 			'https://api.pocketcasts.com/user/sync/update',
 			[ 'Content-Type' => 'application/octet-stream' ],
 			$req,
-			14,
+			$syncTimeout,
 			sub {
-				_bump_mutation_gen($aid);
-				delete $listCache{"$aid:subs"};
-				_invalidate_library_caches($aid);
-				$ok->();
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+					unless _account_epoch_ok($accId, $aid, $startEpoch);
+				$invalidateOnWrite->();
+				$finishOk->();
 			},
-			sub { $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0])) },
+			sub {
+				$invalidateOnWrite->() if _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', $_[0]));
+			},
+			0,
+			$deadline,
+			$startEpoch,
 		);
 	};
 
+	my $lsaTimeout = _remaining_budget($deadline, 4);
+	return $postUpdate->($nowMs) if $lsaTimeout <= 0;
 	_auth_request(
 		$accId, 'POST',
 		'https://api.pocketcasts.com/user/last_sync_at',
 		[ 'Content-Type' => 'application/json' ],
 		to_json({ v => 1, m => 'Pocket Casts' }),
-		10,
+		$lsaTimeout,
 		sub {
 			my $d = _decode_json_response($_[0]->content);
 			my $rawTs = ref($d) eq 'HASH' ? ($d->{lastSyncAt} // $d->{last_sync_at} // $d->{lastModified}) : undef;
 			$postUpdate->(_parse_sync_timestamp_ms($rawTs, $nowMs));
 		},
 		sub { $postUpdate->($nowMs) },
+		0,
+		$deadline,
+		$startEpoch,
 	);
 }
 
@@ -4015,9 +4657,12 @@ sub fetch_folders_and_podcasts {
 	my ($accId, $force, $ok, $fail) = @_;
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
 
 	subscription_status($accId, $force ? 1 : 0, sub {
+		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+			unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($sub) = @_;
 		if (!$sub->{has_plus}) {
 			return $ok->({
@@ -4030,7 +4675,11 @@ sub fetch_folders_and_podcasts {
 		}
 		my $startFetch = sub {
 			my ($fOk, $fFail) = @_;
+			return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+				unless _account_epoch_ok($accId, $aid, $startEpoch);
 			_fetch_fresh_podcast_list($accId, sub {
+				return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+					unless _account_epoch_ok($accId, $aid, $startEpoch);
 				my ($parsed) = @_;
 				my $data = {
 					has_plus         => 1,
@@ -4040,7 +4689,7 @@ sub fetch_folders_and_podcasts {
 					unfiled_podcasts => $parsed->{unfiled_podcasts},
 				};
 				$fOk->($data);
-			}, $fFail);
+			}, $fFail, undef, $startEpoch);
 		};
 		_swr_fetch(
 			\%folderCache, $aid, $FOLDER_CACHE_MAX, $FOLDER_CACHE_TTL,
@@ -4056,12 +4705,46 @@ sub folder_create {
 	$name = defined $name ? $name : '';
 	$name =~ s/^\s+|\s+$//g;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')) unless length $name;
+	my $acc = get_account($accId)
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+
+	my $deadline = Time::HiRes::time() + 13.0;
+	my $done = 0;
+	my $timer;
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $epochErr = sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+	$timer = Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+		return if $done++;
+		undef $timer;
+		$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+	});
 
 	subscription_status($accId, 0, sub {
+		return if $done;
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($sub) = @_;
-		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
 
 		_fetch_fresh_podcast_list($accId, sub {
+			return if $done;
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 			my ($parsed) = @_;
 			my $maxPos = -1;
 			for my $fl (@{ $parsed->{folders} || [] }) {
@@ -4089,7 +4772,8 @@ sub folder_create {
 			}
 
 			_send_sync_records($accId, \@records, sub {
-				$ok->({
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishOk->({
 					ok                 => 1,
 					folder_uuid        => $folderUuid,
 					name               => $name,
@@ -4097,9 +4781,9 @@ sub folder_create {
 					sort_position      => $folder->{sort_position},
 					podcasts_sort_type => $folder->{podcasts_sort_type},
 				});
-			}, $fail);
-		}, $fail);
-	}, $fail);
+			}, $finishFail, $deadline, $startEpoch);
+		}, $finishFail, $deadline, $startEpoch);
+	}, $finishFail, $deadline);
 }
 
 sub folder_rename {
@@ -4109,15 +4793,49 @@ sub folder_rename {
 	$newName = defined $newName ? $newName : '';
 	$newName =~ s/^\s+|\s+$//g;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_MISSING_FOLDER_NAME')) unless length $newName;
+	my $acc = get_account($accId)
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+
+	my $deadline = Time::HiRes::time() + 13.0;
+	my $done = 0;
+	my $timer;
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $epochErr = sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+	$timer = Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+		return if $done++;
+		undef $timer;
+		$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+	});
 
 	subscription_status($accId, 0, sub {
+		return if $done;
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($sub) = @_;
-		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
 
 		_fetch_fresh_podcast_list($accId, sub {
+			return if $done;
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 			my ($parsed) = @_;
 			my ($existing) = grep { lc($_->{folder_uuid}) eq lc($folderUuid) } @{ $parsed->{folders} || [] };
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $existing;
+			return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $existing;
 
 			my $updated = {
 				%$existing,
@@ -4128,36 +4846,71 @@ sub folder_rename {
 			};
 
 			_send_sync_records($accId, [ _encode_sync_folder_record($updated) ], sub {
-				$ok->({
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishOk->({
 					ok                 => 1,
 					folder_uuid        => $updated->{folder_uuid},
 					name               => $newName,
 					color              => $updated->{color},
 					podcasts_sort_type => $updated->{podcasts_sort_type},
 				});
-			}, $fail);
-		}, $fail);
-	}, $fail);
+			}, $finishFail, $deadline, $startEpoch);
+		}, $finishFail, $deadline, $startEpoch);
+	}, $finishFail, $deadline);
 }
 
 sub folder_delete {
 	my ($accId, $folderUuid, $ok, $fail) = @_;
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless _is_valid_uuid($folderUuid);
+	my $acc = get_account($accId)
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+
+	my $deadline = Time::HiRes::time() + 13.0;
+	my $done = 0;
+	my $timer;
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $epochErr = sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+	$timer = Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+		return if $done++;
+		undef $timer;
+		$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+	});
 
 	subscription_status($accId, 0, sub {
+		return if $done;
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($sub) = @_;
-		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
 
 		_fetch_fresh_podcast_list($accId, sub {
+			return if $done;
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 			my ($parsed) = @_;
 			my $pods = ref($parsed->{podcasts}) eq 'ARRAY' ? $parsed->{podcasts} : [];
 			for my $p (@$pods) {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt podcast list'))
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt podcast list'))
 					unless ref($p) eq 'HASH' && defined $p->{uuid} && length $p->{uuid};
 			}
 
 			my ($existing) = grep { lc($_->{folder_uuid}) eq lc($folderUuid) } @{ $parsed->{folders} || [] };
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $existing;
+			return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $existing;
 
 			my $deletedFolder = { %$existing, is_deleted => 1 };
 			my @records = (_encode_sync_folder_record($deletedFolder));
@@ -4171,14 +4924,15 @@ sub folder_delete {
 			}
 
 			_send_sync_records($accId, \@records, sub {
-				$ok->({
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishOk->({
 					ok             => 1,
 					folder_uuid    => $existing->{folder_uuid},
 					moved_podcasts => $movedCount,
 				});
-			}, $fail);
-		}, $fail);
-	}, $fail);
+			}, $finishFail, $deadline, $startEpoch);
+		}, $finishFail, $deadline, $startEpoch);
+	}, $finishFail, $deadline);
 }
 
 sub folder_move_podcasts {
@@ -4199,32 +4953,66 @@ sub folder_move_podcasts {
 	if (defined $folderUuid && length $folderUuid && lc($folderUuid) ne lc($DEFAULT_FOLDER_UUID) && !length($targetFolder)) {
 		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND'));
 	}
+	my $acc = get_account($accId)
+		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
+
+	my $deadline = Time::HiRes::time() + 13.0;
+	my $done = 0;
+	my $timer;
+	my $finishOk = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$ok->(@_);
+	};
+	my $finishFail = sub {
+		return if $done++;
+		if ($timer) {
+			Slim::Utils::Timers::killSpecific($timer) if Slim::Utils::Timers->can('killSpecific');
+			undef $timer;
+		}
+		$fail->(@_);
+	};
+	my $epochErr = sub { $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+	$timer = Slim::Utils::Timers::setTimer(undef, $deadline, sub {
+		return if $done++;
+		undef $timer;
+		$fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'));
+	});
 
 	subscription_status($accId, 0, sub {
+		return if $done;
+		return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($sub) = @_;
-		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
+		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLUS_REQUIRED')) unless $sub->{has_plus};
 
 		_fetch_fresh_podcast_list($accId, sub {
+			return if $done;
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 			my ($parsed) = @_;
 			my $pods = ref($parsed->{podcasts}) eq 'ARRAY' ? $parsed->{podcasts} : [];
-			return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'empty podcast list'))
+			return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'empty podcast list'))
 				unless @$pods > 0;
 			my %podByUuid;
 			for my $p (@$pods) {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt podcast list'))
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'corrupt podcast list'))
 					unless ref($p) eq 'HASH' && defined $p->{uuid} && length $p->{uuid};
 				$podByUuid{ lc($p->{uuid}) } = $p;
 			}
 
 			if (length $targetFolder) {
 				my ($exists) = grep { lc($_->{folder_uuid}) eq lc($targetFolder) } @{ $parsed->{folders} || [] };
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $exists;
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_FOLDER_NOT_FOUND')) unless $exists;
 				$targetFolder = $exists->{folder_uuid};
 			}
 
 			# Abort if any requested podcast is missing from the fetched list (partial-list guard).
 			for my $pu (@cleanPods) {
-				return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'incomplete podcast list'))
+				return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'incomplete podcast list'))
 					unless $podByUuid{ lc($pu) };
 			}
 
@@ -4235,14 +5023,15 @@ sub folder_move_podcasts {
 			}
 
 			_send_sync_records($accId, \@records, sub {
-				$ok->({
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+				$finishOk->({
 					ok             => 1,
 					folder_uuid    => $targetFolder,
 					moved_podcasts => scalar(@records),
 				});
-			}, $fail);
-		}, $fail);
-	}, $fail);
+			}, $finishFail, $deadline, $startEpoch);
+		}, $finishFail, $deadline, $startEpoch);
+	}, $finishFail, $deadline);
 }
 
 # =============================================================================
@@ -4536,7 +5325,8 @@ sub playlist_episodes {
 	return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_PLAYLIST_NOT_FOUND')) unless _is_valid_uuid($plUuid);
 	my $acc = get_account($accId)
 		or return $fail->($accId ? _tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $accId) : _tr('PLUGIN_TRMPOCKETCASTS_ERR_NO_PROFILE_ACCOUNT'));
-	my $aid = $acc->{id} || $accId || 'default';
+	my $aid        = $acc->{id} || $accId || 'default';
+	my $startEpoch = account_epoch($aid);
 
 	$opts = ref($opts) eq 'HASH' ? $opts : {};
 	my $force  = $opts->{force} ? 1 : 0;
@@ -4546,6 +5336,8 @@ sub playlist_episodes {
 	$limit = 500 if $limit > 500;
 
 	fetch_playlists($accId, $force, sub {
+		return $fail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid))
+			unless _account_epoch_ok($accId, $aid, $startEpoch);
 		my ($playlists) = @_;
 		my ($pl) = grep {
 			lc($_->{uuid} // '') eq lc($plUuid)
@@ -4603,6 +5395,8 @@ sub playlist_episodes {
 
 		my $startEval = sub {
 			my ($fOk, $fFail, $isBg) = @_;
+			my $epochErr = sub { $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $aid)) };
+			return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 
 			if ($pl->{manual}) {
 				my @rawEps = @{ $pl->{episodes} || [] };
@@ -4613,6 +5407,7 @@ sub playlist_episodes {
 				my @pairs = grep { _is_valid_uuid($_->{uuid}) && _is_valid_uuid($_->{podcast_uuid}) } @rawEps;
 
 				my $buildManual = sub {
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my ($map) = @_;
 					$map = ref($map) eq 'HASH' ? $map : {};
 					my %seen;
@@ -4659,11 +5454,14 @@ sub playlist_episodes {
 				};
 
 				return $buildManual->({}) unless @pairs;
-				return _fetch_episodes_by_uuids($accId, \@pairs, $buildManual, $fFail);
+				return _fetch_episodes_by_uuids($accId, \@pairs, $buildManual, $fFail, undef, $startEpoch);
 			}
 
 			my %candByUuid;
-			my $baseRuleCtx = _build_smart_rule_ctx($pl, undef);
+			my %knownSeen;
+			my $allowUnknown   = 1;
+			my $trackKnownSeen = 1;
+			my $baseRuleCtx    = _build_smart_rule_ctx($pl, undef);
 			my $pruneCandidates = sub {
 				return unless scalar(keys %candByUuid) > 1_000;
 				my $sorted = _sort_playlist_episodes([ values %candByUuid ], $pl->{sort_type});
@@ -4679,10 +5477,20 @@ sub playlist_episodes {
 				my $ctx = $ruleCtx || $baseRuleCtx;
 				for my $ep (@{ $list || [] }) {
 					next unless ref($ep) eq 'HASH' && $ep->{uuid};
-					next unless _episode_matches_smart_rules($pl, $ep, $ctx->{subs_set}, $ctx);
-					my $cur = $candByUuid{ $ep->{uuid} };
-					if (!$cur || (!$cur->{state_known} && $ep->{state_known})) {
-						$candByUuid{ $ep->{uuid} } = $ep;
+					my $u   = $ep->{uuid};
+					my $cur = $candByUuid{$u};
+					if (!$ep->{state_known}) {
+						next if !$allowUnknown || $knownSeen{$u} || defined $cur;
+						next unless _episode_matches_smart_rules($pl, $ep, $ctx->{subs_set}, $ctx);
+						$candByUuid{$u} = $ep;
+					} else {
+						$knownSeen{$u} = 1 if $trackKnownSeen;
+						next if $cur && $cur->{state_known};
+						if (_episode_matches_smart_rules($pl, $ep, $ctx->{subs_set}, $ctx)) {
+							$candByUuid{$u} = $ep;
+						} elsif ($cur) {
+							delete $candByUuid{$u};
+						}
 					}
 				}
 				$pruneCandidates->() if scalar(keys %candByUuid) > 1_000;
@@ -4698,6 +5506,7 @@ sub playlist_episodes {
 				my $doneStep = sub {
 					$remaining--;
 					return if $remaining > 0;
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my @cands = values %candByUuid;
 					return $fFail->($failed) if defined $failed && ($isBg || !@cands);
 					my $matched = _evaluate_smart_playlist_rules($pl, \@cands, $subsSet);
@@ -4711,7 +5520,7 @@ sub playlist_episodes {
 				});
 				for my $t (@tabs) {
 					fetch_tab($accId, $t, 0, sub {
-						$addCandidates->($_[0]);
+						$addCandidates->($_[0]) if _account_epoch_ok($accId, $aid, $startEpoch);
 						$doneStep->();
 					}, sub {
 						$failed = $_[0] // '';
@@ -4736,8 +5545,14 @@ sub playlist_episodes {
 			my $onPhase1Done = sub {
 				$phase1Remaining--;
 				return if $phase1Remaining > 0;
+				return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 				# Without the subscriptions the list would look complete while most podcasts are missing.
 				return $fFail->($subsFailed) if defined $subsFailed;
+
+				# Release Phase 1 tracking before Phase 2 so large scans use zero extra memory.
+				%knownSeen      = ();
+				$allowUnknown   = 0;
+				$trackKnownSeen = 0;
 
 				my %allowPods = map { lc($_) => 1 } grep { _is_valid_uuid($_) } @{ $pl->{podcast_uuids} || [] };
 				my @targetPods;
@@ -4788,6 +5603,7 @@ sub playlist_episodes {
 					undef $hangTimer;
 					undef $yieldTimer;
 					undef $runBatch;    # break the closure cycle, or every scan leaks its episodes
+					return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 					my @cands = values %candByUuid;
 					if ($isBg && (defined($failed) || $anyPodFetchFailed)) {
 						return $fFail->($failed || 'partial podcast scan failed');
@@ -4824,6 +5640,9 @@ sub playlist_episodes {
 				});
 
 				$runBatch = sub {
+					if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+						return $finishSmart->();
+					}
 					if ($nextIdx >= scalar(@toFetch) || Time::HiRes::time() >= $deadline) {
 						return $finishSmart->();
 					}
@@ -4836,6 +5655,9 @@ sub playlist_episodes {
 					my $onPodDone = sub {
 						$batchRem--;
 						return if $batchRem > 0 || $finished;
+						if (!_account_epoch_ok($accId, $aid, $startEpoch)) {
+							return $finishSmart->();
+						}
 						Slim::Utils::Timers::killSpecific($yieldTimer) if $yieldTimer && Slim::Utils::Timers->can('killSpecific');
 						$yieldTimer = Slim::Utils::Timers::setTimer(undef, Time::HiRes::time(), sub {
 							$yieldTimer = undef;
@@ -4848,6 +5670,7 @@ sub playlist_episodes {
 						podcast_episodes($accId, $pu, sub {
 							my ($res) = @_;
 							return if $finished;
+							return $finishSmart->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 							if (ref($res) eq 'HASH' && $stateKnown->($res->{episodes})) {
 								$addCandidates->($res->{episodes}, $phase2Ctx);
 								$fetchedOkCount++;
@@ -4858,13 +5681,14 @@ sub playlist_episodes {
 						}, sub {
 							my ($err) = @_;
 							$err = '' unless defined $err;
+							return if $finished;
+							return $finishSmart->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 							if ($err =~ /\b404\b/) {
 								_lru_put(\%podNotFoundCache, "$aid:$pu", { time => _now() }, $POD_NOT_FOUND_MAX);
-								$fetchedOkCount++ unless $finished;
+								$fetchedOkCount++;
 							} else {
-								$anyPodFetchFailed = 1 unless $finished;
+								$anyPodFetchFailed = 1;
 							}
-							return if $finished;
 							$onPodDone->();
 						}, { force => 1, offset => 0, limit => 500, include_archived => ($pl->{show_archived} ? 1 : 0) });
 					}
@@ -4874,13 +5698,15 @@ sub playlist_episodes {
 			};
 
 			fetch_tab($accId, 'subs', 0, sub {
-				my ($items) = @_;
-				my %seenSub;
-				for my $p (@{ $items || [] }) {
-					next unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
-					next if $seenSub{ $p->{uuid} }++;
-					push @subsOrder, $p->{uuid};
-					$subsSet{ $p->{uuid} } = 1;
+				if (_account_epoch_ok($accId, $aid, $startEpoch)) {
+					my ($items) = @_;
+					my %seenSub;
+					for my $p (@{ $items || [] }) {
+						next unless ref($p) eq 'HASH' && _is_valid_uuid($p->{uuid});
+						next if $seenSub{ $p->{uuid} }++;
+						push @subsOrder, $p->{uuid};
+						$subsSet{ $p->{uuid} } = 1;
+					}
 				}
 				$onPhase1Done->();
 			}, sub {
@@ -4890,7 +5716,7 @@ sub playlist_episodes {
 
 			for my $t (@tabs) {
 				fetch_tab($accId, $t, 0, sub {
-					$addCandidates->($_[0]);
+					$addCandidates->($_[0]) if _account_epoch_ok($accId, $aid, $startEpoch);
 					$onPhase1Done->();
 				}, sub {
 					$failed = $_[0] // '';

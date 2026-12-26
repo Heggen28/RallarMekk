@@ -173,7 +173,7 @@ sub _sessionMatchesCurrentTrack {
 	return 1 if $sess->{redirect_url} && $cur_url eq $sess->{redirect_url};
 	
 	# Omdirigering til CDN de første sekundene, men bare hvis ingen annen TRM-plugin har startet noe siden
-	if ((time() - ($sess->{started_at} || 0)) <= 12 && $cur_url =~ m{^https?://}
+	if (!$sess->{stopped} && (time() - ($sess->{started_at} || 0)) <= 12 && $cur_url =~ m{^https?://}
 		&& (($lastBegin{ $client->id } || $ME) eq $ME)) {
 		$sess->{redirect_url} = $cur_url;
 		_rememberUrlMeta($cur_url, $urlMeta{ $sess->{url} }) if $urlMeta{ $sess->{url} };
@@ -185,6 +185,14 @@ sub _sessionMatchesCurrentTrack {
 sub _startSession {
 	my ($client, $sess) = @_;
 	$sessions{ $client->id } = $sess;
+}
+
+sub clear_account_sessions {
+	my ($id) = @_;
+	return unless defined $id && length $id;
+	for my $cid (keys %sessions) {
+		delete $sessions{$cid} if ref($sessions{$cid}) eq 'HASH' && ($sessions{$cid}{acc} // '') eq $id;
+	}
 }
 
 # Non-blocking chapters hydration for NowPlaying (never delays playback start).
@@ -249,17 +257,52 @@ sub _syncClientSession {
 	return unless $client;
 	my $cid  = $client->id;
 	my $sess = $sessions{$cid} or return;
-	return if $sess->{seek_pending};
+	if (!Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+		|| (defined($sess->{acc_epoch})
+			&& Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) != $sess->{acc_epoch})) {
+		delete $sessions{$cid};
+		return;
+	}
 	if (!_sessionMatchesCurrentTrack($client, $sess)) {
 		delete $sessions{$cid};
 		return;
 	}
+	$sess->{stopped} = 0 if $client->isPlaying();
+	return if $sess->{stopped};
+	return if $sess->{seek_pending};
 	my $pos = int(eval { Slim::Player::Source::songTime($client) } || 0);
 	return if $pos < 3 && ($sess->{last_pos} || 0) > 15;
 	return if $sess->{resume_pos} && $pos < $sess->{resume_pos} - 60;
 	$pos ||= int($sess->{last_pos} || 0);
-	return if !$force && abs($pos - ($sess->{last_synced_pos} || -999)) < 10;
-	$sess->{last_pos}        = $pos;
+	# Never push an unchanged position, even on forced syncs.
+	return if defined($sess->{last_synced_pos}) && $pos == $sess->{last_synced_pos};
+	return if !$force && defined($sess->{last_synced_pos}) && abs($pos - $sess->{last_synced_pos}) < 10;
+	$sess->{last_pos} = $pos;
+	return if defined($sess->{account_min_pos}) && $pos < $sess->{account_min_pos};
+
+	# If account state was unreadable at playback start, verify before writing.
+	if ($sess->{pos_unverified}) {
+		return unless $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid};
+		Plugins::TrmPocketCasts::Api::_fetch_user_podcast_sync($sess->{acc}, $sess->{pod_uuid}, sub {
+			my ($syncMap, $syncOk) = @_;
+			return unless $syncOk;
+			return unless $sess->{pos_unverified};
+			return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+				&& (!defined($sess->{acc_epoch})
+					|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch});
+			$sess->{pos_unverified} = 0;
+			my $sy           = (ref($syncMap) eq 'HASH') ? $syncMap->{ $sess->{ep_uuid} } : undef;
+			my $remotePos    = (ref($sy) eq 'HASH') ? int($sy->{playedUpTo}    || 0) : 0;
+			my $remoteStatus = (ref($sy) eq 'HASH') ? int($sy->{playingStatus} || 0) : 0;
+			$sess->{account_min_pos} = ($remoteStatus == 3 ? 999_999_999 : $remotePos);
+			return if $pos < $sess->{account_min_pos};
+			$sess->{last_synced_pos} = $pos;
+			$sess->{last_sync_epoch} = time();
+			_pushPosition($sess, $pos);
+		}, undef, $sess->{acc_epoch});
+		return;
+	}
+
 	$sess->{last_synced_pos} = $pos;
 	$sess->{last_sync_epoch} = time();
 	_pushPosition($sess, $pos);
@@ -279,23 +322,93 @@ sub _onPlayerEvent {
 	my $client  = $request->client or return;
 	my $cmd     = $request->getRequest(0) || '';
 	my $subcmd  = $request->getRequest(1) || '';
+	my $cid     = $client->id;
+	if ($cmd eq 'play') {
+		my $sess = $sessions{$cid};
+		if ($sess) {
+			if (_sessionMatchesCurrentTrack($client, $sess)) {
+				$sess->{stopped} = 0;
+			} else {
+				delete $sessions{$cid};
+			}
+		}
+		return;
+	}
+	if ($cmd eq 'playlist' && ($subcmd eq 'play' || $subcmd eq 'load' || $subcmd eq 'loadtracks' || $subcmd eq 'playtracks' || $subcmd eq 'clear')) {
+		my $sess = $sessions{$cid};
+		if ($sess) {
+			my $item = $request->getParam('_item') // '';
+			if ($subcmd eq 'clear' || ($item ne '' && $item ne ($sess->{url} // '') && $item ne ($sess->{redirect_url} // ''))) {
+				_syncClientSession($client, 1);
+				delete $sessions{$cid};
+			}
+		}
+		return;
+	}
 	if ($cmd eq 'playlist' && ($subcmd eq 'stop' || $subcmd eq 'newsong')) {
-		my $cid = $client->id;
 		my $sess = $sessions{$cid};
 		if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
 			my $dur = int($sess->{duration} || 0);
 			my $pos = int(eval { Slim::Player::Source::songTime($client) } || $sess->{last_pos} || 0);
 			$pos = int($sess->{last_pos} || 0) if $pos < 3 && ($sess->{last_pos} || 0) > 15;
-			if ($dur >= 60 && $pos >= $dur - 20) {
-				Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3);
+			if (!$sess->{stopped}
+				&& (!defined($sess->{last_synced_pos}) || $pos != $sess->{last_synced_pos})
+				&& _sessionMatchesCurrentTrack($client, $sess)
+				&& $dur >= 60 && $pos >= $dur - 20)
+			{
+				if ($sess->{pos_unverified}) {
+					delete $sessions{$cid};
+					Plugins::TrmPocketCasts::Api::_fetch_user_podcast_sync($sess->{acc}, $sess->{pod_uuid}, sub {
+						my ($syncMap, $syncOk) = @_;
+						return unless $syncOk;
+						return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+							&& (!defined($sess->{acc_epoch})
+								|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch});
+						$sess->{pos_unverified} = 0;
+						my $sy           = (ref($syncMap) eq 'HASH') ? $syncMap->{ $sess->{ep_uuid} } : undef;
+						my $remotePos    = (ref($sy) eq 'HASH') ? int($sy->{playedUpTo}    || 0) : 0;
+						my $remoteStatus = (ref($sy) eq 'HASH') ? int($sy->{playingStatus} || 0) : 0;
+						$sess->{account_min_pos} = ($remoteStatus == 3 ? 999_999_999 : $remotePos);
+						return if $pos < $sess->{account_min_pos};
+						Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3, undef, 0, $sess->{acc_epoch});
+					}, undef, $sess->{acc_epoch});
+					return;
+				}
+				if ((!defined($sess->{account_min_pos}) || $pos >= $sess->{account_min_pos})
+					&& Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+					&& (!defined($sess->{acc_epoch})
+						|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch}))
+				{
+					Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3, undef, 0, $sess->{acc_epoch});
+				}
 				delete $sessions{$cid};
 				return;
 			}
 		}
-		_syncClientSession($client, 1) if $subcmd eq 'stop';
+		if ($subcmd eq 'stop') {
+			_syncClientSession($client, 1);
+			$sessions{$cid}{stopped} = 1 if $sessions{$cid};
+		}
 		return;
 	}
-	_syncClientSession($client, 1) if $cmd eq 'pause' || $cmd eq 'stop';
+	if ($cmd eq 'pause') {
+		if ($client->isPlaying()) {
+			my $sess = $sessions{$cid};
+			if ($sess) {
+				if (_sessionMatchesCurrentTrack($client, $sess)) {
+					$sess->{stopped} = 0;
+				} else {
+					delete $sessions{$cid};
+				}
+			}
+		} else {
+			_syncClientSession($client, 1);
+			$sessions{$cid}{stopped} = 1 if $sessions{$cid};
+		}
+	} elsif ($cmd eq 'stop') {
+		_syncClientSession($client, 1);
+		$sessions{$cid}{stopped} = 1 if $sessions{$cid};
+	}
 }
 
 sub initPlugin {
@@ -354,7 +467,7 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_onStopCommand, [['stop', 'pause', 'mode', 'power', 'clear']]);
 
 	# Ett abonnement: Lyrion husker bare det siste per funksjon, så to kall ville tatt bort pause og stopp
-	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['pause', 'stop', 'playlist']]);
+	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['play', 'pause', 'stop', 'playlist']]);
 	Slim::Utils::Timers::setTimer(undef, time() + 30, \&_periodicSync);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
@@ -419,11 +532,17 @@ sub seekCmd {
 	return if _seekHook($request, $client, $sess);
 	eval { $client->execute(['time', $pos]) };
 	if ($sess) {
-		delete $sess->{resume_pos};
-		$sess->{last_pos}        = $pos;
-		$sess->{last_synced_pos} = $pos;
-		$sess->{last_sync_epoch} = time();
-		_pushPosition($sess, $pos);
+		if (!_sessionMatchesCurrentTrack($client, $sess)) {
+			delete $sessions{ $client->id };
+		} else {
+			delete $sess->{resume_pos};
+			delete $sess->{pos_unverified};
+			delete $sess->{account_min_pos};
+			$sess->{last_pos}        = $pos;
+			$sess->{last_synced_pos} = $pos;
+			$sess->{last_sync_epoch} = time();
+			_pushPosition($sess, $pos);
+		}
 	}
 	$request->addResult('pos', $pos);
 	$request->setStatusDone();
@@ -440,7 +559,10 @@ sub syncNowCmd {
 sub _pushPosition {
 	my ($sess, $pos) = @_;
 	return unless $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid};
-	Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $pos, 2);
+	return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc});
+	return if defined($sess->{acc_epoch})
+		&& Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) != $sess->{acc_epoch};
+	Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $pos, 2, undef, 0, $sess->{acc_epoch});
 }
 
 sub _seekHook { return 0 }
@@ -750,8 +872,17 @@ sub adminImportTokCmd {
 	my $id   = lc($request->getParam('id') || 'main');
 	my $tok  = $request->getParam('token') || '';
 	return _fail($request, _tr($request->client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_TOKEN')) unless $tok;
-	Plugins::TrmPocketCasts::Api::save_account($id, { label => $request->getParam('label') || $id, token => $tok, uuid => $request->getParam('uuid') || '' });
+	Plugins::TrmPocketCasts::Api::save_account($id, {
+		label         => $request->getParam('label') || $id,
+		email         => '',
+		token         => $tok,
+		refresh_token => ($request->getParam('refresh_token') || ''),
+		uuid          => $request->getParam('uuid') || '',
+	});
+	Plugins::TrmPocketCasts::Api::bump_account_epoch($id);
+	clear_account_sessions($id);
 	Plugins::TrmPocketCasts::Api::clear_account_cache($id);
+	eval { Plugins::TrmPocketCasts::App::clear_account_cache($id) };
 	$request->addResult('ok', 1);
 	$request->setStatusDone();
 }
@@ -795,9 +926,8 @@ sub adminDelAccountCmd {
 	my $all = { %{ $prefs->get('accounts_pocketcasts') || {} } };
 	delete $all->{$id};
 	$prefs->set('accounts_pocketcasts', $all);
-	for my $cid (keys %sessions) {
-		delete $sessions{$cid} if ref($sessions{$cid}) eq 'HASH' && ($sessions{$cid}{acc} // '') eq $id;
-	}
+	Plugins::TrmPocketCasts::Api::bump_account_epoch($id);
+	clear_account_sessions($id);
 	Plugins::TrmPocketCasts::Api::clear_account_cache($id);
 	eval { Plugins::TrmPocketCasts::App::clear_account_cache($id) };
 	$request->addResult('ok', 1);
@@ -977,17 +1107,23 @@ sub pcPlayCmd {
 	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my ($authOk, $accOrErr) = _authorizePlayerAccount($request);
 	return _fail($request, $accOrErr) unless $authOk;
-	my $acc     = $accOrErr;
-	my $seq     = _beginPlay($client);
+	my $acc              = $accOrErr;
+	my $startEpoch       = Plugins::TrmPocketCasts::Api::account_epoch($acc);
+	my $seq              = _beginPlay($client);
+	my $hasExplicitStart = 0;
 
 	my $play_ep = sub {
 		my ($ep) = @_;
 		return _superseded($request) unless _isCurrentPlay($client, $seq);
+		if (!Plugins::TrmPocketCasts::Api::get_account($acc)
+			|| Plugins::TrmPocketCasts::Api::account_epoch($acc) != $startEpoch) {
+			return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_ACCOUNT_NOT_FOUND', $acc));
+		}
 		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_AUDIO_URL')) unless $ep && $ep->{url};
 		return _fail($request, _tr($client, 'PLUGIN_TRMPOCKETCASTS_ERR_INVALID_AUDIO_URL')) unless $ep->{url} =~ m{^https?://\S+$}i;
 		my $pos = int($ep->{pos} || 0);
 		my $dur = int($ep->{duration} || 0);
-		$pos = 0 if $dur > 60 && $pos >= $dur - 10;
+		$pos = 0 if !$hasExplicitStart && $dur > 60 && $pos >= $dur - 10;
 
 		_rememberUrlMeta($ep->{url}, {
 			title    => $ep->{title},
@@ -998,21 +1134,25 @@ sub pcPlayCmd {
 		});
 
 		my $accInfo = Plugins::TrmPocketCasts::Api::get_account($acc) || {};
+		my $sessAcc = $accInfo->{id} || $acc;
 		my $sess = {
-			source       => 'pocket',
-			started_at   => time(),
-			acc          => $accInfo->{id} || $acc,
-			ep_uuid      => $ep->{uuid},
-			pod_uuid     => $ep->{podcast_uuid},
-			url          => $ep->{url},
-			title        => $ep->{title},
-			subtitle     => $ep->{podcast_title} || 'Pocket Casts',
-			badge        => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
-			duration     => $dur,
-			last_pos     => $pos,
-			seek_pending => ($pos > 2 ? 1 : 0),
-			chapters     => [],
-			image        => $ep->{image},
+			source          => 'pocket',
+			started_at      => time(),
+			acc             => $sessAcc,
+			acc_epoch       => Plugins::TrmPocketCasts::Api::account_epoch($sessAcc),
+			ep_uuid         => $ep->{uuid},
+			pod_uuid        => $ep->{podcast_uuid},
+			url             => $ep->{url},
+			title           => $ep->{title},
+			subtitle        => $ep->{podcast_title} || 'Pocket Casts',
+			badge           => 'Pocket Casts · ' . ($accInfo->{label} || _tr($client, 'PLUGIN_TRMPOCKETCASTS_PODCAST')),
+			duration        => $dur,
+			last_pos        => $pos,
+			last_synced_pos => $pos,
+			pos_unverified  => ($hasExplicitStart ? 0 : ($ep->{pos_unverified} ? 1 : 0)),
+			seek_pending    => ($pos > 2 ? 1 : 0),
+			chapters        => [],
+			image           => $ep->{image},
 		};
 		_startSession($client, $sess);
 		_hydrateSessionChapters($client, $sess, $acc, $ep->{podcast_uuid}, $ep->{uuid});
@@ -1042,8 +1182,7 @@ sub pcPlayCmd {
 	my $startPos   = _trim($request->getParam('start_pos')   // '');
 	my $chapterPos = _trim($request->getParam('chapter_pos') // '');
 	my $fromStart  = $request->getParam('from_start') ? 1 : 0;
-	my $hasExplicitStart = 0;
-	my $explicitPos      = 0;
+	my $explicitPos = 0;
 	if (length($startPos) && $startPos =~ /^\d+(?:\.\d+)?$/) {
 		$hasExplicitStart = 1;
 		$explicitPos      = int($startPos);
@@ -1095,9 +1234,13 @@ sub pcDoneCmd {
 		}
 	}
 	if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
-		Plugins::TrmPocketCasts::Api::update_progress(
-			$sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $sess->{duration} || $sess->{last_pos} || 0, 3
-		);
+		if (Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+			&& (!defined($sess->{acc_epoch})
+				|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch})) {
+			Plugins::TrmPocketCasts::Api::update_progress(
+				$sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $sess->{duration} || $sess->{last_pos} || 0, 3, undef, 0, $sess->{acc_epoch}
+			);
+		}
 		delete $sessions{ $client->id };
 		$client->execute(['stop']);
 	}
