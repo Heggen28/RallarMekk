@@ -1047,14 +1047,25 @@ sub fetch_tab {
 							}
 						}
 						# Withdrawn episodes come without a podcast name: take it from the other rows or the subscriptions.
-						my $subs = $listCache{"$aid:subs"};
-						my %podName = map { $_->{uuid} => $_->{title} }
-							grep { ref($_) eq 'HASH' && $_->{uuid} && $_->{title} }
-							@{ ($subs && ref($subs->{value}) eq 'ARRAY') ? $subs->{value} : [] };
-						$podName{ $_->{podcast_uuid} } = $_->{podcast_title} for grep { !$_->{no_pod_title} } @items;
-						for my $ep (grep { $_->{no_pod_title} } @items) {
-							$ep->{podcast_uuid}  ||= '';
-							$ep->{podcast_title}   = $podName{ $ep->{podcast_uuid} } if $podName{ $ep->{podcast_uuid} };
+						my %podName = map { $_->{podcast_uuid} => $_->{podcast_title} } grep { !$_->{no_pod_title} } @items;
+						my $fill = sub {
+							for my $ep (grep { $_->{no_pod_title} } @items) {
+								my $name = $podName{ $ep->{podcast_uuid} // '' } or next;
+								$ep->{podcast_title} = $name;
+								$ep->{no_pod_title}  = 0;
+							}
+						};
+						$fill->();
+						if (grep { $_->{no_pod_title} } @items) {
+							my $done = sub {
+								return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
+								for my $p (@{ $_[0] || [] }) {
+									$podName{ $p->{uuid} } //= $p->{title} if ref($p) eq 'HASH' && $p->{uuid} && $p->{title};
+								}
+								$fill->();
+								$fOk->(\@items);
+							};
+							return fetch_tab($accId, 'subs', 0, $done, sub { $done->([]) }, 0, $tabDeadline);
 						}
 						$fOk->(\@items);
 					};
