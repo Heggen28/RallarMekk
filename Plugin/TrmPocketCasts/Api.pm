@@ -676,6 +676,7 @@ sub _parse_episode {
 		starred       => ($e->{starred} ? 1 : 0),
 		archived      => (($e->{isDeleted} || $e->{is_deleted} || $e->{archived}) ? 1 : 0),
 		state_known   => $stateKnown,
+		no_meta       => ((defined $e->{title} && length $e->{title}) || $e->{url}) ? 0 : 1,
 		raw_cover     => $raw_img,
 		image         => $proxied_img,
 	};
@@ -933,14 +934,17 @@ sub fetch_tab {
 						return $epochErr->() unless _account_epoch_ok($accId, $aid, $startEpoch);
 						my ($map) = @_;
 						my @items;
+						my $found = 0;
 						for my $ent (@entries) {
 							my $ep = $map->{ $ent->{uuid} } or next;
+							$found++;
+							next if $ep->{no_meta};    # withdrawn by the publisher: no title and no audio left
 							$ep->{starred}     = 1;
 							$ep->{state_known} = 1;
 							push @items, $ep;
 						}
 						return $fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, 'no matched episodes'))
-							unless @items;
+							unless $found;
 						$fOk->(\@items);
 					}, sub {
 						$fFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_API_TAB', $tab, $_[0]));
@@ -958,7 +962,7 @@ sub fetch_tab {
 				changes        => [],
 				deviceTime     => _now_ms(),
 				serverModified => 0,
-				version        => 2,
+				version        => 1,    # history has its own version; the service answers 500 to 2
 			});
 			return _auth_request(
 				$accId, 'POST',
