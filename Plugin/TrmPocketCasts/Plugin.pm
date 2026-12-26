@@ -107,7 +107,10 @@ sub _boardAcc {
 sub _beginPlay {
 	my ($client) = @_;
 	my $cid = $client->id;
-	_syncClientSession($client, 1) if $sessions{$cid};
+	if (my $sess = $sessions{$cid}) {
+		_syncClientSession($client, 1);
+		_closeSession($client, $sess) if $sessions{$cid} && $sessions{$cid} == $sess;
+	}
 	$lastBegin{$cid} = $ME;
 	# Si fra til de andre TRM-pluginene (de lytter på «trm playbegin»)
 	my $seq = ++$playSeq{$cid};
@@ -264,6 +267,7 @@ sub _syncClientSession {
 		return;
 	}
 	if (!_sessionMatchesCurrentTrack($client, $sess)) {
+		_closeSession($client, $sess);
 		delete $sessions{$cid};
 		return;
 	}
@@ -273,11 +277,73 @@ sub _syncClientSession {
 	my $pos = int(eval { Slim::Player::Source::songTime($client) } || 0);
 	return if $pos < 3 && ($sess->{last_pos} || 0) > 15;
 	return if $sess->{resume_pos} && $pos < $sess->{resume_pos} - 60;
+	$sess->{heard} = 1 if $pos >= 3;
 	$pos ||= int($sess->{last_pos} || 0);
 	# Never push an unchanged position, even on forced syncs.
 	return if defined($sess->{last_synced_pos}) && $pos == $sess->{last_synced_pos};
 	return if !$force && defined($sess->{last_synced_pos}) && abs($pos - $sess->{last_synced_pos}) < 10;
 	$sess->{last_pos} = $pos;
+	_savePosition($sess, $pos);
+}
+
+# Reads the position every few seconds, without any network traffic. A stopped player reports 0,
+# so this is what tells whether the episode was heard to the end, and where a stop happened.
+sub _samplePosition {
+	my ($client, $sess) = @_;
+	return if $sess->{stopped} || $sess->{seek_pending} || !$client->isPlaying(1);
+	return unless _sessionMatchesCurrentTrack($client, $sess);
+	my $pos = int(eval { Slim::Player::Source::songTime($client) } || 0);
+	return if $pos < 3;
+	return if $sess->{resume_pos} && $pos < $sess->{resume_pos} - 60;
+	$sess->{last_pos} = $pos;
+	$sess->{heard}    = 1;
+}
+
+sub _sampleAll {
+	Slim::Utils::Timers::killTimers(undef, \&_sampleAll);
+	Slim::Utils::Timers::setTimer(undef, time() + 5, \&_sampleAll);
+	for my $cid (keys %sessions) {
+		my $client = Slim::Player::Client::getClient($cid) or next;
+		_samplePosition($client, $sessions{$cid});
+	}
+}
+
+sub _heardToEnd {
+	my ($sess) = @_;
+	my $dur = int($sess->{duration} || 0);
+	return ($sess->{heard} && !$sess->{stopped} && $dur >= 60 && ($sess->{last_pos} || 0) >= $dur - 20) ? 1 : 0;
+}
+
+# Playback of the episode is over: mark it as played if it was heard to the end, otherwise save where it stopped.
+sub _closeSession {
+	my ($client, $sess) = @_;
+	return if $sess->{stopped} || !$sess->{heard};
+	return unless $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid};
+	my $pos = int($sess->{last_pos} || 0);
+	if (_heardToEnd($sess)) {
+		delete $sessions{ $client->id } if ($sessions{ $client->id } || {}) == $sess;
+		_whenVerified($sess, $pos, sub {
+			Plugins::TrmPocketCasts::Api::update_progress(
+				$sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, int($sess->{duration}), 3, undef, 0, $sess->{acc_epoch}
+			);
+		});
+		return;
+	}
+	return if defined($sess->{last_synced_pos}) && $pos == $sess->{last_synced_pos};
+	_savePosition($sess, $pos);
+}
+
+sub _accountUnchanged {
+	my ($sess) = @_;
+	return (Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
+		&& (!defined($sess->{acc_epoch})
+			|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch})) ? 1 : 0;
+}
+
+# Runs $code only when writing $pos cannot overwrite newer progress on the account.
+sub _whenVerified {
+	my ($sess, $pos, $code) = @_;
+	return unless _accountUnchanged($sess);
 	return if defined($sess->{account_min_pos}) && $pos < $sess->{account_min_pos};
 
 	# If account state was unreadable at playback start, verify before writing.
@@ -287,25 +353,27 @@ sub _syncClientSession {
 			my ($syncMap, $syncOk) = @_;
 			return unless $syncOk;
 			return unless $sess->{pos_unverified};
-			return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
-				&& (!defined($sess->{acc_epoch})
-					|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch});
+			return unless _accountUnchanged($sess);
 			$sess->{pos_unverified} = 0;
 			my $sy           = (ref($syncMap) eq 'HASH') ? $syncMap->{ $sess->{ep_uuid} } : undef;
 			my $remotePos    = (ref($sy) eq 'HASH') ? int($sy->{playedUpTo}    || 0) : 0;
 			my $remoteStatus = (ref($sy) eq 'HASH') ? int($sy->{playingStatus} || 0) : 0;
 			$sess->{account_min_pos} = ($remoteStatus == 3 ? 999_999_999 : $remotePos);
 			return if $pos < $sess->{account_min_pos};
-			$sess->{last_synced_pos} = $pos;
-			$sess->{last_sync_epoch} = time();
-			_pushPosition($sess, $pos);
+			$code->();
 		}, undef, $sess->{acc_epoch});
 		return;
 	}
+	$code->();
+}
 
-	$sess->{last_synced_pos} = $pos;
-	$sess->{last_sync_epoch} = time();
-	_pushPosition($sess, $pos);
+sub _savePosition {
+	my ($sess, $pos) = @_;
+	_whenVerified($sess, $pos, sub {
+		$sess->{last_synced_pos} = $pos;
+		$sess->{last_sync_epoch} = time();
+		_pushPosition($sess, $pos);
+	});
 }
 
 sub _periodicSync {
@@ -339,55 +407,23 @@ sub _onPlayerEvent {
 		if ($sess) {
 			my $item = $request->getParam('_item') // '';
 			if ($subcmd eq 'clear' || ($item ne '' && $item ne ($sess->{url} // '') && $item ne ($sess->{redirect_url} // ''))) {
-				_syncClientSession($client, 1);
+				_samplePosition($client, $sess);
+				_closeSession($client, $sess);
 				delete $sessions{$cid};
 			}
 		}
 		return;
 	}
 	if ($cmd eq 'playlist' && ($subcmd eq 'stop' || $subcmd eq 'newsong')) {
-		my $sess = $sessions{$cid};
-		if ($sess && $sess->{source} eq 'pocket' && $sess->{ep_uuid} && $sess->{pod_uuid}) {
-			my $dur = int($sess->{duration} || 0);
-			my $pos = int(eval { Slim::Player::Source::songTime($client) } || $sess->{last_pos} || 0);
-			$pos = int($sess->{last_pos} || 0) if $pos < 3 && ($sess->{last_pos} || 0) > 15;
-			if (!$sess->{stopped}
-				&& (!defined($sess->{last_synced_pos}) || $pos != $sess->{last_synced_pos})
-				&& _sessionMatchesCurrentTrack($client, $sess)
-				&& $dur >= 60 && $pos >= $dur - 20)
-			{
-				if ($sess->{pos_unverified}) {
-					delete $sessions{$cid};
-					Plugins::TrmPocketCasts::Api::_fetch_user_podcast_sync($sess->{acc}, $sess->{pod_uuid}, sub {
-						my ($syncMap, $syncOk) = @_;
-						return unless $syncOk;
-						return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
-							&& (!defined($sess->{acc_epoch})
-								|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch});
-						$sess->{pos_unverified} = 0;
-						my $sy           = (ref($syncMap) eq 'HASH') ? $syncMap->{ $sess->{ep_uuid} } : undef;
-						my $remotePos    = (ref($sy) eq 'HASH') ? int($sy->{playedUpTo}    || 0) : 0;
-						my $remoteStatus = (ref($sy) eq 'HASH') ? int($sy->{playingStatus} || 0) : 0;
-						$sess->{account_min_pos} = ($remoteStatus == 3 ? 999_999_999 : $remotePos);
-						return if $pos < $sess->{account_min_pos};
-						Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3, undef, 0, $sess->{acc_epoch});
-					}, undef, $sess->{acc_epoch});
-					return;
-				}
-				if ((!defined($sess->{account_min_pos}) || $pos >= $sess->{account_min_pos})
-					&& Plugins::TrmPocketCasts::Api::get_account($sess->{acc})
-					&& (!defined($sess->{acc_epoch})
-						|| Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc}) == $sess->{acc_epoch}))
-				{
-					Plugins::TrmPocketCasts::Api::update_progress($sess->{acc}, $sess->{ep_uuid}, $sess->{pod_uuid}, $dur, 3, undef, 0, $sess->{acc_epoch});
-				}
-				delete $sessions{$cid};
-				return;
-			}
-		}
+		my $sess = $sessions{$cid} or return;
 		if ($subcmd eq 'stop') {
-			_syncClientSession($client, 1);
-			$sessions{$cid}{stopped} = 1 if $sessions{$cid};
+			_closeSession($client, $sess);
+			$sess->{stopped} = 1;
+		} elsif (!_sessionMatchesCurrentTrack($client, $sess)) {
+			_closeSession($client, $sess);
+			delete $sessions{$cid} if ($sessions{$cid} || {}) == $sess;
+		} elsif (_heardToEnd($sess) && (eval { Slim::Player::Source::songTime($client) } || 0) < 5) {
+			_closeSession($client, $sess);    # the playlist repeats the same episode
 		}
 		return;
 	}
@@ -406,7 +442,7 @@ sub _onPlayerEvent {
 			$sessions{$cid}{stopped} = 1 if $sessions{$cid};
 		}
 	} elsif ($cmd eq 'stop') {
-		_syncClientSession($client, 1);
+		_closeSession($client, $sessions{$cid}) if $sessions{$cid};
 		$sessions{$cid}{stopped} = 1 if $sessions{$cid};
 	}
 }
@@ -469,6 +505,7 @@ sub initPlugin {
 	# Ett abonnement: Lyrion husker bare det siste per funksjon, så to kall ville tatt bort pause og stopp
 	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['play', 'pause', 'stop', 'playlist']]);
 	Slim::Utils::Timers::setTimer(undef, time() + 30, \&_periodicSync);
+	Slim::Utils::Timers::setTimer(undef, time() + 5, \&_sampleAll);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
 	eval { require Plugins::TrmPocketCasts::App; Plugins::TrmPocketCasts::App->init; 1 }
@@ -482,6 +519,7 @@ sub shutdownPlugin {
 	Slim::Control::Request::unsubscribe(\&_onStopCommand);
 	Slim::Control::Request::unsubscribe(\&_onPlayerEvent);
 	Slim::Utils::Timers::killTimers(undef, \&_periodicSync);
+	Slim::Utils::Timers::killTimers(undef, \&_sampleAll);
 }
 
 # trm pc_session: brukes av TrmTouchBoard (trm session) for å vise «spilles nå»
