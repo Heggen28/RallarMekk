@@ -676,6 +676,8 @@ sub _parse_episode {
 		starred       => ($e->{starred} ? 1 : 0),
 		archived      => (($e->{isDeleted} || $e->{is_deleted} || $e->{archived}) ? 1 : 0),
 		state_known   => $stateKnown,
+		no_title      => (defined $e->{title} && length $e->{title}) ? 0 : 1,
+		no_pod_title  => ($e->{podcastTitle} || $e->{podcast_title} || $podTitleFallback) ? 0 : 1,
 		no_meta       => ((defined $e->{title} && length $e->{title}) || $e->{url}) ? 0 : 1,
 		raw_cover     => $raw_img,
 		image         => $proxied_img,
@@ -1027,7 +1029,7 @@ sub fetch_tab {
 							my $ep;
 							if (my $he = $map->{ $ent->{uuid} }) {
 								$ep = { %$he };
-								$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
+								$ep->{title}     = $ent->{title}     if $ep->{no_title} && defined $ent->{title} && length $ent->{title};
 								$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
 								$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
 							} elsif ((defined $ent->{title} && length $ent->{title}) || _is_valid_audio_url($ent->{url})) {
@@ -1043,6 +1045,16 @@ sub fetch_tab {
 								$ep->{history_modified} = $ent->{modified};
 								push @items, $ep;
 							}
+						}
+						# Withdrawn episodes come without a podcast name: take it from the other rows or the subscriptions.
+						my $subs = $listCache{"$aid:subs"};
+						my %podName = map { $_->{uuid} => $_->{title} }
+							grep { ref($_) eq 'HASH' && $_->{uuid} && $_->{title} }
+							@{ ($subs && ref($subs->{value}) eq 'ARRAY') ? $subs->{value} : [] };
+						$podName{ $_->{podcast_uuid} } = $_->{podcast_title} for grep { !$_->{no_pod_title} } @items;
+						for my $ep (grep { $_->{no_pod_title} } @items) {
+							$ep->{podcast_uuid}  ||= '';
+							$ep->{podcast_title}   = $podName{ $ep->{podcast_uuid} } if $podName{ $ep->{podcast_uuid} };
 						}
 						$fOk->(\@items);
 					};
@@ -5424,7 +5436,7 @@ sub playlist_episodes {
 						if (ref($he) eq 'HASH') {
 							$ep = { %$he };
 							if (ref($ent) eq 'HASH') {
-								$ep->{title}     = $ent->{title}     if (!defined $ep->{title} || !length $ep->{title}) && defined $ent->{title} && length $ent->{title};
+								$ep->{title}     = $ent->{title}     if $ep->{no_title} && defined $ent->{title} && length $ent->{title};
 								$ep->{published} = $ent->{published} if (!defined $ep->{published} || !length $ep->{published}) && defined $ent->{published} && length $ent->{published};
 								$ep->{url}       = $ent->{url}       if (!defined $ep->{url} || !length $ep->{url}) && _is_valid_audio_url($ent->{url});
 							}
