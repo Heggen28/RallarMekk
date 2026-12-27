@@ -7,6 +7,7 @@
 local ipairs, pairs, pcall, tonumber, tostring, type = ipairs, pairs, pcall, tonumber, tostring, type
 
 local oo        = require("loop.simple")
+local os        = require("os")
 local table     = require("table")
 
 local Applet    = require("jive.Applet")
@@ -283,6 +284,29 @@ function _playPreset(self, idx)
 end
 
 
+-- Pause CF 9.0.1 watch-arp.sh while switching Wi-Fi so it does not unload ar6000/wpa_supplicant mid-switch
+function _pauseArpWatch(self, durationMs)
+	if self.arpWatchTimer then
+		self.arpWatchTimer:stop()
+		self.arpWatchTimer = nil
+	end
+	os.execute("for p in $(pidof watch-arp.sh 2>/dev/null); do kill -STOP $p 2>/dev/null; done")
+	self.arpWatchTimer = Timer(durationMs or 90000, function()
+		self:_resumeArpWatch()
+	end, true)
+	self.arpWatchTimer:start()
+end
+
+
+function _resumeArpWatch(self)
+	if self.arpWatchTimer then
+		self.arpWatchTimer:stop()
+		self.arpWatchTimer = nil
+	end
+	os.execute("for p in $(pidof watch-arp.sh 2>/dev/null); do kill -CONT $p 2>/dev/null; done")
+end
+
+
 --------------------------------------------------------------------------------
 -- Home Menu Items & Filtering
 --------------------------------------------------------------------------------
@@ -345,6 +369,8 @@ function _buildAllowedItems(self)
 			noCustom  = 1,
 			sound     = "WINDOWSHOW",
 			callback  = function()
+				-- Pause watch-arp.sh before SetupNetworking brings eth1 down during SSID switching
+				self:_pauseArpWatch(90000)
 				-- Open wireless/network selection directly without exposing networkSettings/appletRemoteSlimservers
 				local ok = pcall(function() appletManager:callService("settingsNetworking") end)
 				if not ok then
@@ -469,6 +495,14 @@ function notify_playerCurrent(self, player)
 	if self.locked then
 		self:enforceLocalPlayer()
 		self:applyHomeMenuFilter(false)
+	end
+end
+
+
+function notify_networkConnected(self)
+	-- Resume watch-arp.sh 10s after the new Wi-Fi connection settles and populates /proc/net/arp
+	if self.arpWatchTimer then
+		self:_pauseArpWatch(10000)
 	end
 end
 

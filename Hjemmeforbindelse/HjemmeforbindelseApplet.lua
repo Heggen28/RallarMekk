@@ -22,6 +22,7 @@ local Player        = require("jive.slim.Player")
 local SlimServer    = require("jive.slim.SlimServer")
 
 local appletManager = appletManager
+local jnt           = jnt
 
 module(..., Framework.constants)
 oo.class(_M, Applet)
@@ -40,6 +41,51 @@ local function _finnes(fil)
 	local f = io.open(fil, "r")
 	if f then f:close() return true end
 	return false
+end
+
+-- Wake hjem.sh out of retry sleep immediately on network transitions
+local function _vekkHjem()
+	local pid = _les("/tmp/hjem.pid")
+	if pid and string.match(pid, "^%d+$") then
+		os.execute("kill -USR1 " .. pid .. " 2>/dev/null")
+	end
+end
+
+function init(self)
+	if jnt then
+		jnt:subscribe(self)
+	end
+end
+
+-- Fast-poll during Wi-Fi switches so SlimProto and Cometd reconnect immediately once the new tunnel is up
+function notify_networkConnected(self)
+	log:info("Hjemmeforbindelse: networkConnected, waking tunnel daemon")
+	_vekkHjem()
+	self.sistBytte = nil
+	self.sistVekk = nil
+	if self.hurtigTimer then
+		self.hurtigTimer:stop()
+		self.hurtigTimer = nil
+	end
+	self.hurtigTicks = 0
+	self.hurtigTimer = Timer(1000, function()
+		self.hurtigTicks = (self.hurtigTicks or 0) + 1
+		pcall(function() self:_vakt() end)
+		local lp = Player:getLocalPlayer()
+		local srv = lp and lp:getSlimServer()
+		local host = srv and (string.match(srv:getIpPort() or "", "^([^:]+)") or srv:getIpPort())
+		local s = _les("/tmp/hjem.status")
+		local ferdig = (s == "Hjemme" or s == "Via internett")
+			and _slimprotoMot() == "127.0.0.1"
+			and srv and host == "127.0.0.1" and srv:isConnected()
+		if ferdig or self.hurtigTicks >= 25 then
+			if self.hurtigTimer then
+				self.hurtigTimer:stop()
+				self.hurtigTimer = nil
+			end
+		end
+	end)
+	self.hurtigTimer:start()
 end
 
 local function _aktiv()
@@ -137,16 +183,20 @@ local function _findServerByIp(targetIp)
 	return nil
 end
 
-function _bytt(self, ip)
+function _bytt(self, ip, tving)
 	local naa = os.time()
-	if self.sistBytte and naa - self.sistBytte < 20 then return end
+	if not tving and self.sistBytte and naa - self.sistBytte < 20 then return end
 	self.sistBytte = naa
-	log:info("Hjemmeforbindelse: flytter spilleren til ", ip)
+	log:info("Hjemmeforbindelse: flytter spilleren til ", ip, tving and " (ny tunnel)" or "")
 	local okTrm = false
 	if _finnes("/usr/share/jive/applets/TrmApp/TrmAppApplet.lua") then
 		okTrm = pcall(function()
 			local trm = appletManager:loadApplet("TrmApp")
 			if trm and trm._switchLocalPlayerToIp then
+				if tving then
+					local sOld = _findServerByIp(ip)
+					if sOld then pcall(function() sOld:disconnect() end) end
+				end
 				trm:_switchLocalPlayerToIp(ip, function(ok, melding)
 					log:info("Hjemmeforbindelse: ", tostring(melding))
 				end)
@@ -166,6 +216,9 @@ function _bytt(self, ip)
 			pcall(function() appletManager:callService("discoverPlayers") end)
 			local srv = _findServerByIp(ip)
 			if srv then
+				if tving then
+					pcall(function() srv:disconnect() end)
+				end
 				pcall(function() srv:connect() end)
 				pcall(function()
 					if lp.slimproto then
@@ -250,9 +303,38 @@ function _vakt(self)
 	if _aktiv() then
 		_poll({ ["127.0.0.1"] = "127.0.0.1" })
 		local s = _les("/tmp/hjem.status")
+		local oppe = _les("/tmp/hjem.oppe") or ""
+		local lp = Player:getLocalPlayer()
+		local srv = lp and lp:getSlimServer()
+		local srvHost = srv and (string.match(srv:getIpPort() or "", "^([^:]+)") or srv:getIpPort())
+		local srvOk = (srv and srvHost == "127.0.0.1" and srv:isConnected()) and true or false
+
+		-- Detect when a brand-new dbclient tunnel instance comes up after a network switch or drop
+		local nyTunnel = false
+		if oppe == "" then
+			self.sistOppe = ""
+		elseif self.sistOppe == nil then
+			self.sistOppe = oppe
+		elseif self.sistOppe ~= oppe then
+			self.sistOppe = oppe
+			nyTunnel = true
+		end
+
 		-- mot == nil: spilleren er ikke koblet til (f.eks. startet borte med gammel adresse)
-		if (s == "Hjemme" or s == "Via internett") and (mot == nil or mot == lan) then
-			self:_bytt("127.0.0.1")
+		if (s == "Hjemme" or s == "Via internett") then
+			if nyTunnel or mot == nil or mot == lan then
+				self:_bytt("127.0.0.1", nyTunnel)
+			elseif mot == "127.0.0.1" and not srvOk then
+				-- SlimProto (3483) is up, but HTTP/Cometd (9000) is still in reconnect backoff: wake without dropping audio
+				local naa = os.time()
+				if not self.sistVekk or naa - self.sistVekk >= 5 then
+					self.sistVekk = naa
+					log:info("Hjemmeforbindelse: reconnecting HTTP/Cometd to 127.0.0.1")
+					pcall(function() appletManager:callService("discoverPlayers") end)
+					local s127 = (srvHost == "127.0.0.1" and srv) or _findServerByIp("127.0.0.1")
+					if s127 then pcall(function() s127:connect() end) end
+				end
+			end
 		elseif s == "Hjemme (direkte)" and (mot == nil or mot == "127.0.0.1") and lan then
 			self:_bytt(lan)
 		end

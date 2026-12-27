@@ -5,15 +5,18 @@
 # Status i /tmp/hjem.status: Hjemme | Via internett | Hjemme (direkte) | Ingen kontakt | Av
 H=/etc/squeezeplay/userpath/hjem
 ST=/tmp/hjem.status
+OPPE=/tmp/hjem.oppe
 LOG=/tmp/hjem.log
+GEN=0
 echo $$ > /tmp/hjem.pid
+rm -f /tmp/hjem.in.* /tmp/hjem.ut.*
 
 logg() { [ -f $LOG ] && [ $(wc -c < $LOG) -gt 40000 ] && tail -n 80 $LOG > $LOG.1 && mv $LOG.1 $LOG; echo "$(date '+%F %T') $*" >> $LOG; }
 status() { [ "$(cat $ST 2>/dev/null)" = "$1" ] || { echo "$1" > $ST.ny; mv $ST.ny $ST; logg "status: $1"; }; }
 
 # Svar på SqueezePlays serversøk (UDP 3483): adresse i IPAD, ellers ekte data fra serveren
 lag_svar() {  # $1 = ip, eller tom = ikke svar
-  if [ -z "$1" ]; then rm -f /tmp/hjem.svar; return; fi
+  if [ -z "$1" ]; then rm -f /tmp/hjem.svar $OPPE; return; fi
   printf "ENAME\\$(printf %03o ${#NAVN})${NAVN}IPAD\\$(printf %03o ${#1})${1}JSON\\$(printf %03o ${#JSONPORT})${JSONPORT}VERS\\$(printf %03o ${#VERS})${VERS}UUID\\$(printf %03o ${#UUID})${UUID}" > /tmp/hjem.svar.ny
   mv /tmp/hjem.svar.ny /tmp/hjem.svar
 }
@@ -32,13 +35,36 @@ lag_known_hosts() {
 
 nett() { ip -4 addr 2>/dev/null | grep "inet " | grep -v 127.0.0.1; ip route 2>/dev/null | grep default; }
 
-svarer() {  # SSH-banner innen 2 s?
-  nc -w 2 ${1%:*} ${1##*:} </dev/null 2>/dev/null | head -c 4 | grep -q SSH
+# Return non-empty only when a usable non-loopback, non-link-local IPv4 address is assigned
+har_ip() {
+  ip -4 addr 2>/dev/null | grep "inet " | grep -v " 127\." | grep -v " 169\.254\." \
+    || ifconfig 2>/dev/null | grep "inet addr:" | grep -v "127\." | grep -v "169\.254\."
+}
+
+# Check for SSH banner within $2 seconds (keep stdin open via FIFO so BusyBox nc does not exit on EOF over 4G/WAN)
+svarer() {
+  w=${2:-3}; h=${1%:*}; p=${1##*:}
+  f1=/tmp/hjem.in.$$; f2=/tmp/hjem.ut.$$
+  rm -f "$f1" "$f2"; mkfifo "$f1" "$f2" 2>/dev/null || return 1
+  sleep "$w" >"$f1" 2>/dev/null & sp=$!
+  nc -w "$w" "$h" "$p" <"$f1" >"$f2" 2>/dev/null & np=$!
+  kp=
+  case "$h" in *[!0-9.]*) ( sleep "$w"; kill "$np" 2>/dev/null ) >/dev/null 2>&1 & kp=$! ;; esac
+  head -c 4 <"$f2" | grep -q '^SSH-'
+  rc=$?
+  kill "$np" "$sp" $kp 2>/dev/null
+  wait "$np" "$sp" $kp 2>/dev/null
+  rm -f "$f1" "$f2"
+  return $rc
 }
 
 DB=
+VP=
 stopp_db() { [ -n "$DB" ] && kill $DB 2>/dev/null; DB=; }
-trap 'stopp_db; rm -f /tmp/hjem.svar; exit 0' TERM INT
+# Interruptible sleep woken immediately by SIGUSR1 on network change
+vent() { sleep "$1" >/dev/null 2>&1 & VP=$!; wait $VP 2>/dev/null; kill $VP 2>/dev/null; wait $VP 2>/dev/null; VP=; }
+trap 'stopp_db; [ -n "$VP" ] && kill $VP 2>/dev/null; rm -f /tmp/hjem.svar $OPPE /tmp/hjem.in.* /tmp/hjem.ut.*; exit 0' TERM INT
+trap '[ -n "$VP" ] && kill $VP 2>/dev/null' USR1
 
 # Reload system inetd only (never the tunnel UDP discovery inetd in /tmp/hjem-inetd.pid)
 hup_system_inetd() {
@@ -119,19 +145,21 @@ kjor() {  # $1 = adresse:port, $2 = status ved oppkobling
     sleep 1; i=$((i+1))
   done
   [ $i -ge 15 ] && { logg "ingen videresending etter 15 s"; stopp_db; return 1; }
+  GEN=$((GEN + 1))
   lag_svar 127.0.0.1
+  echo "$$:$GEN:$2" > $OPPE.ny && mv $OPPE.ny $OPPE
   status "$2"
   if [ "$2" = Hjemme ]; then aapne_ssh_hjemme; else lukk_ssh_ute; fi
   N0=$(nett); t=0
   while kill -0 $DB 2>/dev/null; do
     sleep 1; t=$((t+1))
     [ "$2" != Hjemme ] && { [ -f /var/run/dropbear.pid ] || pidof telnetd >/dev/null 2>&1 || { [ $((t % 10)) -eq 0 ] && grep -q '^ssh[[:space:]]\|^telnet[[:space:]]' /etc/inetd.conf 2>/dev/null; }; } && lukk_ssh_ute
-    [ "$(cat $H/aktiv 2>/dev/null)" = 0 ] && { logg "slått av"; stopp_db; return 0; }
-    if [ "$(nett)" != "$N0" ]; then logg "nettet endret seg"; [ "$2" = Hjemme ] && lukk_ssh_ute; stopp_db; return 0; fi
+    [ "$(cat $H/aktiv 2>/dev/null)" = 0 ] && { lag_svar ""; logg "slått av"; stopp_db; return 0; }
+    if [ "$(nett)" != "$N0" ]; then logg "nettet endret seg"; lag_svar ""; [ "$2" = Hjemme ] && lukk_ssh_ute; stopp_db; status "Ingen kontakt"; return 0; fi
     # Via internett, men hjemme likevel (f.eks. LAN-tjenesten var nede): bytt hvert 60. s
-    if [ "$2" = "Via internett" ] && [ $((t % 60)) -eq 0 ] && svarer $LAN; then logg "LAN svarer, bytter"; stopp_db; return 0; fi
+    if [ "$2" = "Via internett" ] && [ $((t % 60)) -eq 0 ] && svarer "$LAN" 2; then logg "LAN svarer, bytter"; lag_svar ""; stopp_db; return 0; fi
   done
-  logg "tunnel brutt"; DB=; return 0
+  lag_svar ""; logg "tunnel brutt"; DB=; return 0
 }
 
 [ "$(cat $H/aktiv 2>/dev/null)" = 0 ] || lukk_ssh_ute
@@ -139,23 +167,24 @@ kjor() {  # $1 = adresse:port, $2 = status ved oppkobling
 while :; do
   VERS=9.1.1; . $H/hjem.conf
   [ -f $H/aktiv ] || echo 1 > $H/aktiv
-  if [ "$(cat $H/aktiv)" = 0 ]; then aapne_ssh_hjemme; status Av; lag_svar ""; sleep 5; continue; fi
+  if [ "$(cat $H/aktiv)" = 0 ]; then aapne_ssh_hjemme; status Av; lag_svar ""; vent 5; continue; fi
+  if [ -z "$(har_ip)" ]; then lag_svar ""; lukk_ssh_ute; status "Ingen kontakt"; vent 1; continue; fi
   lag_known_hosts
   # Kommer ikke tunnelen opp (f.eks. sperret nøkkel), prøves neste mulighet
-  if svarer $LAN && kjor $LAN Hjemme; then :
+  if svarer "$LAN" 2 && kjor $LAN Hjemme; then :
   else
     brukt=
     for U in $UTE; do
-      if svarer $U && kjor $U "Via internett"; then brukt=1; break; fi
+      if svarer "$U" 4 && kjor $U "Via internett"; then brukt=1; break; fi
     done
     if [ -z "$brukt" ]; then
       # Reserve hjemme: tunneltjenesten svarer ikke, men Lyrion gjør det
       if nc -w 2 ${LAN%:*} $JSONPORT </dev/null >/dev/null 2>&1; then
         lag_svar ${LAN%:*}; status "Hjemme (direkte)"
       else
-        lag_svar ""; lukk_ssh_ute; status "Ingen kontakt"; sleep 7
+        lag_svar ""; lukk_ssh_ute; status "Ingen kontakt"; vent 2
       fi
     fi
   fi
-  sleep 3
+  vent 1
 done

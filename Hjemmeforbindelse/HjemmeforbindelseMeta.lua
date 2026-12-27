@@ -34,6 +34,7 @@ function registerApplet(meta)
 end
 
 function configureApplet(meta)
+	pcall(function() appletManager:loadApplet("Hjemmeforbindelse") end)
 	Timer(5000, function()
 		pcall(function() appletManager:loadApplet("Hjemmeforbindelse"):_vakt() end)
 	end):start()
