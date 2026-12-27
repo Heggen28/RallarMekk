@@ -41,6 +41,7 @@ type LoadRequest struct {
 	ContentType string
 	Metadata    MediaMetadata
 	Autoplay    bool
+	StartAt     float64 // seconds into the media
 	// Tag is chosen by the caller and returned in every MediaStatus of this load, so that a late
 	// status from an earlier track can be told apart from the current one.
 	Tag uint64
@@ -72,6 +73,14 @@ type Callbacks struct {
 // Client manages an on-demand CastV2 TLS connection with clean idle teardown
 // (never disconnects while PLAYING, BUFFERING, or PAUSED) and session reattachment.
 type Client struct {
+	// SmartDisplay is set before use for a Nest Hub. It says that it is in standby also when it shows
+	// something. A television says so when it is off, and is not woken.
+	SmartDisplay bool
+
+	// OwnMedia is how the address of everything ShowPlayer shows begins. Only the user of ShowPlayer
+	// sets it, between two calls.
+	OwnMedia string
+
 	mu          sync.Mutex
 	host        string
 	port        int
@@ -103,10 +112,6 @@ type Client struct {
 	seenTransport string
 	seenSession   int // highest mediaSessionId seen on seenTransport
 	retired       int // sessions up to and including this one belong to earlier tracks
-
-	// The picture put on the screen by the last ShowPicture.
-	pictureTransport string
-	pictureSession   int
 
 	pendingMu sync.Mutex
 	pending   map[int64]chan json.RawMessage
@@ -810,6 +815,9 @@ func (c *Client) Load(ctx context.Context, req LoadRequest) error {
 		"type":     "LOAD",
 		"autoplay": req.Autoplay,
 		"media":    media,
+	}
+	if req.StartAt > 0 {
+		payload["currentTime"] = req.StartAt
 	}
 	if err := ctx.Err(); err != nil {
 		return err

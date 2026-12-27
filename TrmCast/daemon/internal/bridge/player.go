@@ -1614,11 +1614,11 @@ func (p *Player) streamingIndex() any {
 }
 
 func (p *Player) fetchLMSMetadata(advIP string) castv2.MediaMetadata {
-	_, meta, err := playerStatus(p.httpCli, p.conf(), p.dev.MAC, advIP, p.streamingIndex())
-	if err != nil || meta == (castv2.MediaMetadata{}) {
+	now, err := playerStatus(p.httpCli, p.conf(), p.dev.MAC, advIP, p.streamingIndex())
+	if err != nil || now.meta == (castv2.MediaMetadata{}) {
 		return castv2.MediaMetadata{Title: p.GetPlayerName()}
 	}
-	return meta
+	return now.meta
 }
 
 // pushLMS sends a command for this player to Lyrion. Except in continueTrack it must be one that

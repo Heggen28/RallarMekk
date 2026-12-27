@@ -5,6 +5,7 @@ use warnings;
 use utf8;
 
 use base qw(Slim::Plugin::Base);
+use Time::HiRes ();
 use Slim::Control::Request;
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
@@ -108,6 +109,16 @@ sub _streamingQuery {
 	$request->setStatusDone();
 }
 
+# The time of day here, in seconds since midnight. The daemon asks for it because it does not
+# understand every way a system can give its time zone.
+sub _clockQuery {
+	my $request = shift;
+	my $now     = Time::HiRes::time();
+	my ($sec, $min, $hour) = localtime($now);
+	$request->addResult('seconds', $hour * 3600 + $min * 60 + $sec + $now - int($now));
+	$request->setStatusDone();
+}
+
 sub initPlugin {
 	my $class = shift;
 
@@ -130,6 +141,7 @@ sub initPlugin {
 	$class->SUPER::initPlugin(@_);
 
 	Slim::Control::Request::addDispatch(['trmcast', 'streaming'], [1, 1, 0, \&_streamingQuery]);
+	Slim::Control::Request::addDispatch(['trmcast', 'clock'], [0, 1, 0, \&_clockQuery]);
 
 	require Plugins::TrmCast::Daemon;
 	Slim::Control::Request::subscribe(\&_onClientConnected, [['client'], ['new', 'reconnect']]);

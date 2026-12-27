@@ -50,7 +50,9 @@ func (d *memDeadline) set(t time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.timer != nil {
-		d.timer.Stop()
+		if !d.timer.Stop() {
+			d.cancel = make(chan struct{}) // It goes off just now, and may not end the new deadline.
+		}
 		d.timer = nil
 	}
 	closed := false
@@ -452,6 +454,22 @@ type castSoundEvent struct {
 	Volume float64
 }
 
+type castLoad struct {
+	CurrentTime float64 `json:"currentTime"`
+	Media       struct {
+		ContentID  string  `json:"contentId"`
+		StreamType string  `json:"streamType"`
+		Duration   float64 `json:"duration"`
+		Metadata   struct {
+			Title  string `json:"title"`
+			Artist string `json:"artist"`
+			Images []struct {
+				URL string `json:"url"`
+			} `json:"images"`
+		} `json:"metadata"`
+	} `json:"media"`
+}
+
 type simCast struct {
 	vn     *virtNet
 	addr   string
@@ -472,6 +490,13 @@ type simCast struct {
 	soundLog    []castSoundEvent
 	volLog      []float64
 	closed      bool
+	standby     bool
+	lag         time.Duration // before anything the device says is heard
+	last        time.Time
+	jitter      func() time.Duration // on top of lag
+	work        time.Duration        // before a command is carried out
+	media       string               // contentId, told when it is set
+	loads       []castLoad
 	pos         float64   // where in the track the device was at runs, or is when it stands still
 	runs        time.Time // since when the track has been running, zero when it stands still
 }
@@ -747,7 +772,8 @@ func (s *simCast) volCmdCount() int {
 
 func (s *simCast) sendFrame(c net.Conn, src, ns string, v any) {
 	raw, _ := json.Marshal(v)
-	_ = castv2.WriteFrame(c, &castv2.CastMessage{
+	var frame bytes.Buffer // Several goroutines write, so a frame is written in one piece.
+	_ = castv2.WriteFrame(&frame, &castv2.CastMessage{
 		ProtocolVersion: castv2.ProtocolVersionCastV2_1_0,
 		SourceID:        src,
 		DestinationID:   "*",
@@ -755,6 +781,22 @@ func (s *simCast) sendFrame(c net.Conn, src, ns string, v any) {
 		PayloadType:     castv2.PayloadTypeString,
 		PayloadUTF8:     string(raw),
 	})
+	s.mu.Lock()
+	due := time.Now().Add(s.lag)
+	if s.jitter != nil {
+		due = due.Add(s.jitter())
+	}
+	if !due.After(s.last) {
+		due = s.last.Add(time.Microsecond) // The frames stay in order.
+	}
+	if due.After(time.Now()) {
+		s.last = due
+		time.AfterFunc(time.Until(due), func() { _, _ = c.Write(frame.Bytes()) })
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	_, _ = c.Write(frame.Bytes())
 }
 
 func (s *simCast) sendStatus(c net.Conn, reqID int64) {
@@ -770,6 +812,7 @@ func (s *simCast) sendStatus(c net.Conn, reqID int64) {
 	st := map[string]any{
 		"applications": apps,
 		"volume":       map[string]any{"level": s.volume, "muted": false},
+		"isStandBy":    s.standby,
 	}
 	s.mu.Unlock()
 	s.sendFrame(c, castv2.DefaultReceiverID, castv2.NamespaceReceiver, map[string]any{
@@ -785,9 +828,12 @@ func (s *simCast) sendMedia(c net.Conn, reqID int64, session int, state, reason 
 	if tid == "" {
 		tid = "web-1"
 	}
-	position := s.positionLocked()
+	position, media := s.positionLocked(), s.media
 	s.mu.Unlock()
 	st := map[string]any{"mediaSessionId": session, "playerState": state, "currentTime": position}
+	if media != "" {
+		st["media"] = map[string]any{"contentId": media}
+	}
 	if reason != "" {
 		st["idleReason"] = reason
 	}
@@ -825,6 +871,12 @@ func (s *simCast) serve(c net.Conn) {
 			} `json:"volume"`
 		}
 		_ = json.Unmarshal([]byte(msg.PayloadUTF8), &env)
+		s.mu.Lock()
+		work := s.work
+		s.mu.Unlock()
+		if work > 0 && msg.Namespace == castv2.NamespaceMedia {
+			time.Sleep(work)
+		}
 
 		switch msg.Namespace {
 		case castv2.NamespaceConnection:
@@ -890,7 +942,10 @@ func (s *simCast) serve(c net.Conn) {
 				s.session++
 				s.ownSession = s.session
 				s.state = "PLAYING"
-				s.pos, s.runs = 0, time.Now()
+				var load castLoad
+				_ = json.Unmarshal([]byte(msg.PayloadUTF8), &load)
+				s.loads = append(s.loads, load)
+				s.pos, s.runs = load.CurrentTime, time.Now()
 				sess := s.session
 				s.soundLog = append(s.soundLog, castSoundEvent{At: time.Now(), State: "PLAYING", Volume: s.volume})
 				s.mu.Unlock()

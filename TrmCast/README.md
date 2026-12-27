@@ -4,9 +4,9 @@
 
 ## Hovedfunksjoner
 
-- **Skånsom on-demand TLS (Nest Hub / Fuchsia):** Port `8009` berøres aldri i tomgang — verken på avslåtte eller påslåtte enheter. CastV2 TLS-forbindelsen åpnes kun ved faktisk avspilling, volum-/transportstyring eller følgeskjermvisning, og lukkes rent med Cast `CLOSE` og TLS `CloseNotify` etter endt avspilling.
+- **Skånsom on-demand TLS (Nest Hub / Fuchsia):** Port `8009` berøres aldri i tomgang — verken på avslåtte eller påslåtte enheter. Ett unntak: En følgeskjerm blir spurt én gang etter at TrmCast har startet, for å lukke en spiller som et krasj har etterlatt. CastV2 TLS-forbindelsen åpnes kun ved faktisk avspilling, volum-/transportstyring eller følgeskjermvisning, og lukkes rent med Cast `CLOSE` og TLS `CloseNotify` etter endt avspilling.
 - **Fast HTTP-strømmeport (standard `49200`):** Én fast lokal port for alle enheter, med mottrykksstyrt buffer slik at lange spor aldri kuttes.
-- **Følgeskjerm («Vis info fra»):** Cast-enheter med skjerm (f.eks. Nest Hub eller TV) kan vise albumbilde, tittel, artist og album fra en hvilken som helst Lyrion-spiller mens skjermen er ledig. Egen avspilling på skjermen vinner alltid.
+- **Følgeskjerm («Vis info fra»):** Cast-enheter med skjerm (f.eks. Nest Hub eller TV) kan vise det en hvilken som helst Lyrion-spiller spiller, mens skjermen er ledig. Skjermen bruker sin egen spillerskjerm med omslag, tittel, artist og fremdriftslinje. Knappen for pause og spill styrer spilleren i Lyrion. Egen avspilling på skjermen vinner alltid.
 - **Lydformat per enhet:** Velg mellom `Auto (FLAC 96 kHz)`, `FLAC 48 kHz` og `MP3 48 kHz` per enhet.
 - **LAME-varsling for MP3:** Lyrion bruker `lame` til å kode MP3-strømmer. Hvis `lame` ikke er installert på serveren, sier innstillingssiden tydelig fra (FLAC fungerer uten LAME).
 - **Foreldrevakt (`parentwatch`):** Hvis Lyrion avsluttes brått (`SIGKILL` / `TerminateProcess`), avslutter `trmcast` automatisk innen under ett sekund på Linux (`PR_SET_PDEATHSIG` + ppid/ESRCH), macOS og FreeBSD (`kqueue EVFILT_PROC/NOTE_EXIT` + ppid/ESRCH) og Windows (`OpenProcess`/`GetExitCodeProcess`).
@@ -71,7 +71,11 @@ Skriptet bygger alle 9 binærfiler, kontrollerer dem mot `TrmCast/Bin.sha256` og
 
 ---
 
-## Hva som faktisk er prøvd (teststatus for v0.2.2.c9)
+## Hva som faktisk er prøvd (teststatus for v0.2.2.c12)
+
+**0.2.2.c12 is tested on Linux x86_64 against a real Lyrion 9.1 and simulated Cast devices, and runs on a Raspberry Pi 5 with piCorePlayer.** The player screen from c11 has been used on a real Nest Hub with radio, pause and play. The time of day has been shown there with a test file, not yet with c12 itself.
+
+**0.2.2.c12 er prøvd på Linux x86_64 mot ekte Lyrion 9.1 og simulerte Cast-enheter, og er i drift på en Raspberry Pi 5 med piCorePlayer.** Spillerskjermen fra c11 er brukt på en ekte Nest Hub med radio, pause og spill. Klokkeslettet er vist der med en prøvefil, ikke fra selve c12 ennå.
 
 **0.2.2.c9 er prøvd på Linux x86_64 mot ekte Lyrion 9.1 og simulerte Cast-enheter, ikke på ekte høyttalere.** Den eneste endringen fra c8 er innstillingen nye Cast-rom får i Lyrion.
 

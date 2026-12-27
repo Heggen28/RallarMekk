@@ -588,11 +588,11 @@ func TestPlayerStatusReadsTextAndNumbers(t *testing.T) {
 		}))
 		addr := srv.Listener.Addr().(*net.TCPAddr)
 		cfg := &config.Config{LMSHost: "127.0.0.1", LMSHTTPPort: addr.Port}
-		mode, got, err := playerStatus(srv.Client(), cfg, "cc:cc:00:00:00:01", "127.0.0.1", "-")
+		now, err := playerStatus(srv.Client(), cfg, "cc:cc:00:00:00:01", "127.0.0.1", "-")
 		srv.Close()
 		c.want.CoverURL = srv.URL + c.want.CoverURL
-		if err != nil || mode != "play" || got != c.want {
-			t.Errorf("%s: %q %+v, %v\nwant %+v", c.name, mode, got, err, c.want)
+		if err != nil || now.mode != "play" || now.meta != c.want {
+			t.Errorf("%s: %+v, %v\nwant %+v", c.name, now, err, c.want)
 		}
 	}
 }

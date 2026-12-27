@@ -265,11 +265,6 @@ type activeSession struct {
 	buf         *replayBuffer
 }
 
-type picture struct {
-	path string
-	jpeg []byte
-}
-
 // Proxy exposes a single fixed HTTP port for all Cast players, eliminating random
 // ephemeral ports and supporting multi-GET / probe-GET playback.
 type Proxy struct {
@@ -281,7 +276,6 @@ type Proxy struct {
 	mu       sync.Mutex
 	sessions map[string]*activeSession
 	byPlayer map[string]*activeSession
-	pictures map[string][2]picture // per screen, newest first
 }
 
 func NewProxy(bindIP string, port int) (*Proxy, error) {
@@ -308,7 +302,7 @@ func NewProxy(bindIP string, port int) (*Proxy, error) {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("/stream/", p.handleStream)
-	mux.HandleFunc("/picture/", p.handlePicture)
+	mux.HandleFunc(SilenceRoot, handleSilence)
 	p.server = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -324,42 +318,6 @@ func NewProxy(bindIP string, port int) (*Proxy, error) {
 		_ = p.server.Serve(ln)
 	}()
 	return p, nil
-}
-
-// SetPicture makes a JPEG available for the screen with this key and returns its path. The path is new
-// every time, so that no screen shows an old picture from its cache. The previous picture is kept
-// for a screen that is still fetching it.
-func (p *Proxy) SetPicture(key string, jpeg []byte) string {
-	id := make([]byte, 12)
-	_, _ = rand.Read(id)
-	pic := picture{path: "/picture/" + hex.EncodeToString(id) + ".jpg", jpeg: jpeg}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.pictures == nil {
-		p.pictures = make(map[string][2]picture)
-	}
-	p.pictures[key] = [2]picture{pic, p.pictures[key][0]}
-	return pic.path
-}
-
-func (p *Proxy) handlePicture(w http.ResponseWriter, r *http.Request) {
-	var jpeg []byte
-	p.mu.Lock()
-	for _, pics := range p.pictures {
-		for _, pic := range pics {
-			if pic.path == r.URL.Path {
-				jpeg = pic.jpeg
-			}
-		}
-	}
-	p.mu.Unlock()
-	if jpeg == nil {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Content-Type", "image/jpeg")
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(jpeg))
 }
 
 func (p *Proxy) Port() int {
