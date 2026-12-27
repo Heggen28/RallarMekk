@@ -19,6 +19,7 @@ end
 function defaultSettings(meta)
 	return {
 		unlockHoldMs = 5000,
+		use24hClock  = true,
 		presets = {
 			[1] = { name = "NRK P1 Buskerud",    url = "trmnrk://live/p1_buskerud" },
 			[2] = { name = "NRK P2",             url = "trmnrk://live/p2" },

@@ -18,6 +18,7 @@ local Popup     = require("jive.ui.Popup")
 local Timer     = require("jive.ui.Timer")
 local Window    = require("jive.ui.Window")
 local Player    = require("jive.slim.Player")
+local datetime  = require("jive.utils.datetime")
 
 local jnt           = jnt
 local jiveMain      = jiveMain
@@ -135,7 +136,28 @@ function init(self)
 	end, -2)
 
 	self:_registerActionGuards()
+	self:_enforce24hClock()
 	self:applyHomeMenuFilter(true)
+end
+
+
+function _enforce24hClock(self)
+	local s = self:getSettings()
+	if s and s.use24hClock == false then
+		return
+	end
+	pcall(function() datetime:setHours("24") end)
+	pcall(function()
+		local sdt = appletManager:loadApplet("SetupDateTime")
+		if sdt and sdt.getSettings and sdt:getSettings()["hours"] ~= "24" then
+			if sdt.setHours then
+				sdt:setHours("24")
+			else
+				sdt:getSettings()["hours"] = "24"
+			end
+			sdt:storeSettings()
+		end
+	end)
 end
 
 
@@ -266,6 +288,22 @@ end
 --------------------------------------------------------------------------------
 
 function _buildAllowedItems(self)
+	if not self.nowPlayingItem then
+		self.nowPlayingItem = {
+			id        = NOWPLAYING_ID,
+			node      = "home",
+			text      = self:string("RADIOLOCK_NOW_PLAYING"),
+			icon      = Icon("hm_appletNowPlaying"),
+			iconStyle = "hm_appletNowPlaying",
+			weight    = 1,
+			noCustom  = 1,
+			sound     = "WINDOWSHOW",
+			callback  = function()
+				self:enforceLocalPlayer()
+				appletManager:callService("goNowPlaying")
+			end,
+		}
+	end
 	if not self.nrkItem then
 		self.nrkItem = {
 			id        = NRK_ID,
@@ -273,7 +311,7 @@ function _buildAllowedItems(self)
 			text      = self:string("RADIOLOCK_NRK"),
 			icon      = Icon("hm_myApps"),
 			iconStyle = "hm_myApps",
-			weight    = 1,
+			weight    = 2,
 			noCustom  = 1,
 			sound     = "WINDOWSHOW",
 			callback  = function()
@@ -288,27 +326,11 @@ function _buildAllowedItems(self)
 			text      = self:string("RADIOLOCK_RADIONOW"),
 			icon      = Icon("hm_radio"),
 			iconStyle = "hm_radio",
-			weight    = 2,
-			noCustom  = 1,
-			sound     = "WINDOWSHOW",
-			callback  = function()
-				self:_openOpmlMenu("opmlradionowplaying", self:string("RADIOLOCK_RADIONOW"), "radionowplaying")
-			end,
-		}
-	end
-	if not self.nowPlayingItem then
-		self.nowPlayingItem = {
-			id        = NOWPLAYING_ID,
-			node      = "home",
-			text      = self:string("RADIOLOCK_NOW_PLAYING"),
-			icon      = Icon("hm_appletNowPlaying"),
-			iconStyle = "hm_appletNowPlaying",
 			weight    = 3,
 			noCustom  = 1,
 			sound     = "WINDOWSHOW",
 			callback  = function()
-				self:enforceLocalPlayer()
-				appletManager:callService("goNowPlaying")
+				self:_openOpmlMenu("opmlradionowplaying", self:string("RADIOLOCK_RADIONOW"), "radionowplaying")
 			end,
 		}
 	end
@@ -331,7 +353,7 @@ function _buildAllowedItems(self)
 			end,
 		}
 	end
-	return { self.nrkItem, self.radioNowItem, self.nowPlayingItem, self.wifiItem }
+	return { self.nowPlayingItem, self.nrkItem, self.radioNowItem, self.wifiItem }
 end
 
 
