@@ -40,7 +40,15 @@ DB=
 stopp_db() { [ -n "$DB" ] && kill $DB 2>/dev/null; DB=; }
 trap 'stopp_db; rm -f /tmp/hjem.svar; exit 0' TERM INT
 
-# Steng innkommende SSH (port 22 / dropbear-daemon, ALDRI utgående dbclient $DB) og evt. CF 9.0.x Telnet (port 23) utenfor hjemmenett
+# Reload system inetd only (never the tunnel UDP discovery inetd in /tmp/hjem-inetd.pid)
+hup_system_inetd() {
+  hp=$(cat /tmp/hjem-inetd.pid 2>/dev/null)
+  for p in $(pidof inetd 2>/dev/null); do
+    [ "$p" != "$hp" ] && kill -HUP "$p" 2>/dev/null
+  done
+}
+
+# Steng innkommende SSH (port 22 / dropbear-daemon eller inetd, ALDRI utgående dbclient $DB) og evt. CF 9.0.x Telnet (port 23) utenfor hjemmenett
 lukk_ssh_ute() {
   if [ -f /var/run/dropbear.pid ]; then
     dp=$(cat /var/run/dropbear.pid 2>/dev/null)
@@ -49,6 +57,25 @@ lukk_ssh_ute() {
       /etc/init.d/dropbear stop >/dev/null 2>&1 || kill "$dp" 2>/dev/null
       rm -f /var/run/dropbear.pid
       logg "stengte innkommende SSH (port 22) utenfor hjemmenett"
+    fi
+  fi
+  if [ -f /etc/inetd.conf ] && grep -q '^ssh[[:space:]]' /etc/inetd.conf 2>/dev/null; then
+    : > $H/inetd_ssh_var_paa
+    if sed 's/^ssh\([[:space:]]\)/#ssh\1/' /etc/inetd.conf > /etc/inetd.conf.trm 2>/dev/null; then
+      mv /etc/inetd.conf.trm /etc/inetd.conf
+      hup_system_inetd
+      logg "closed incoming SSH (inetd port 22) outside home LAN"
+    else
+      rm -f /etc/inetd.conf.trm
+    fi
+  fi
+  if [ -f /etc/inetd.conf ] && grep -q '^telnet[[:space:]]' /etc/inetd.conf 2>/dev/null; then
+    if sed 's/^telnet\([[:space:]]\)/#telnet\1/' /etc/inetd.conf > /etc/inetd.conf.trm 2>/dev/null; then
+      mv /etc/inetd.conf.trm /etc/inetd.conf
+      hup_system_inetd
+      logg "closed incoming Telnet (inetd port 23) outside home LAN"
+    else
+      rm -f /etc/inetd.conf.trm
     fi
   fi
   if pidof telnetd >/dev/null 2>&1 || netstat -ltn 2>/dev/null | grep -q ":23 "; then
@@ -65,6 +92,15 @@ aapne_ssh_hjemme() {
     if [ -z "$dp" ] || ! kill -0 "$dp" 2>/dev/null; then
       [ -x /etc/init.d/dropbear ] && /etc/init.d/dropbear start >/dev/null 2>&1
       logg "åpnet innkommende SSH (port 22) igjen"
+    fi
+  fi
+  if [ -f $H/inetd_ssh_var_paa ] && [ -f /etc/inetd.conf ] && grep -q '^#ssh[[:space:]]' /etc/inetd.conf 2>/dev/null; then
+    if sed 's/^#ssh\([[:space:]]\)/ssh\1/' /etc/inetd.conf > /etc/inetd.conf.trm 2>/dev/null; then
+      mv /etc/inetd.conf.trm /etc/inetd.conf
+      hup_system_inetd
+      logg "re-opened incoming SSH (inetd port 22)"
+    else
+      rm -f /etc/inetd.conf.trm
     fi
   fi
 }
@@ -89,7 +125,7 @@ kjor() {  # $1 = adresse:port, $2 = status ved oppkobling
   N0=$(nett); t=0
   while kill -0 $DB 2>/dev/null; do
     sleep 1; t=$((t+1))
-    [ "$2" != Hjemme ] && { [ -f /var/run/dropbear.pid ] || pidof telnetd >/dev/null 2>&1; } && lukk_ssh_ute
+    [ "$2" != Hjemme ] && { [ -f /var/run/dropbear.pid ] || pidof telnetd >/dev/null 2>&1 || { [ $((t % 10)) -eq 0 ] && grep -q '^ssh[[:space:]]\|^telnet[[:space:]]' /etc/inetd.conf 2>/dev/null; }; } && lukk_ssh_ute
     [ "$(cat $H/aktiv 2>/dev/null)" = 0 ] && { logg "slått av"; stopp_db; return 0; }
     if [ "$(nett)" != "$N0" ]; then logg "nettet endret seg"; [ "$2" = Hjemme ] && lukk_ssh_ute; stopp_db; return 0; fi
     # Via internett, men hjemme likevel (f.eks. LAN-tjenesten var nede): bytt hvert 60. s

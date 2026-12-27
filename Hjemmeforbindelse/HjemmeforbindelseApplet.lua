@@ -16,8 +16,10 @@ local Applet        = require("jive.Applet")
 local Checkbox      = require("jive.ui.Checkbox")
 local Framework     = require("jive.ui.Framework")
 local SimpleMenu    = require("jive.ui.SimpleMenu")
+local Timer         = require("jive.ui.Timer")
 local Window        = require("jive.ui.Window")
 local Player        = require("jive.slim.Player")
+local SlimServer    = require("jive.slim.SlimServer")
 
 local appletManager = appletManager
 
@@ -126,36 +128,69 @@ local function _lagreServer(ip)
 	end
 end
 
+local function _findServerByIp(targetIp)
+	for _, s in SlimServer:iterate() do
+		local ipPort = s:getIpPort() or ""
+		local host = string.match(ipPort, "^([^:]+)") or ipPort
+		if host == targetIp then return s end
+	end
+	return nil
+end
+
 function _bytt(self, ip)
 	local naa = os.time()
 	if self.sistBytte and naa - self.sistBytte < 20 then return end
 	self.sistBytte = naa
 	log:info("Hjemmeforbindelse: flytter spilleren til ", ip)
-	local okTrm = pcall(function()
-		local trm = appletManager:loadApplet("TrmApp")
-		if trm and trm._switchLocalPlayerToIp then
-			trm:_switchLocalPlayerToIp(ip, function(ok, melding)
-				log:info("Hjemmeforbindelse: ", tostring(melding))
-			end)
-		else
-			error("TrmApp mangler")
-		end
-	end)
-	if not okTrm then
-		pcall(function()
-			local lp = Player:getLocalPlayer()
-			local sd = appletManager:loadApplet("SlimDiscovery")
-			local srv
-			if sd and sd.iterateServers then
-				for _, s in sd:iterateServers() do
-					if s and s:getIpPort() == ip then srv = s; break end
-				end
-			end
-			if lp and srv and lp.connectToServer then
-				lp:connectToServer(srv)
-				_lagreServer(ip)
+	local okTrm = false
+	if _finnes("/usr/share/jive/applets/TrmApp/TrmAppApplet.lua") then
+		okTrm = pcall(function()
+			local trm = appletManager:loadApplet("TrmApp")
+			if trm and trm._switchLocalPlayerToIp then
+				trm:_switchLocalPlayerToIp(ip, function(ok, melding)
+					log:info("Hjemmeforbindelse: ", tostring(melding))
+				end)
+			else
+				error("TrmApp mangler")
 			end
 		end)
+	end
+	if not okTrm then
+		-- Standalone switch without TrmApp (e.g. Squeezebox Radio): discover 127.0.0.1 and move slimproto directly
+		local lp = Player:getLocalPlayer() or Player:getCurrentPlayer()
+		if not lp then return end
+		local attempts = 0
+		local tryConnect
+		tryConnect = function()
+			attempts = attempts + 1
+			pcall(function() appletManager:callService("discoverPlayers") end)
+			local srv = _findServerByIp(ip)
+			if srv then
+				pcall(function() srv:connect() end)
+				pcall(function()
+					if lp.slimproto then
+						pcall(function() srv:addLocallyRequestedServer(srv) end)
+						lp.slimproto:disconnect()
+						lp.slimproto:connect(srv)
+					elseif lp.connectToServer then
+						lp:connectToServer(srv)
+					end
+				end)
+				local cp = Player:getCurrentPlayer()
+				if not cp or cp == lp then
+					pcall(function() Player:setCurrentPlayer(lp) end)
+				end
+				_lagreServer(ip)
+				log:info("Hjemmeforbindelse: moved local player directly to ", ip)
+				return
+			end
+			if attempts < 8 then
+				Timer(700, tryConnect, true):start()
+			else
+				log:warn("Hjemmeforbindelse: server not found for ", tostring(ip))
+			end
+		end
+		tryConnect()
 	end
 end
 
@@ -202,10 +237,12 @@ function _vakt(self)
 	end
 
 	local roon = false
-	pcall(function()
-		local t = appletManager:loadApplet("TrmApp")
-		roon = t and t:getSettings()["roon_valgt"] and true or false
-	end)
+	if _finnes("/usr/share/jive/applets/TrmApp/TrmAppApplet.lua") then
+		pcall(function()
+			local t = appletManager:loadApplet("TrmApp")
+			roon = t and t:getSettings()["roon_valgt"] and true or false
+		end)
+	end
 	if roon then return end
 
 	local lan = _lanIp()

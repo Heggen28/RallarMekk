@@ -38,8 +38,8 @@ sub handler {
 	$params->{er_lan_klient} = $erLan;
 	$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
 
-	# Bare Touch-er (fab4) har Hjemmeforbindelse
-	my @clients = sort { lc($a->name) cmp lc($b->name) } grep { ($_->model // '') eq 'fab4' } Slim::Player::Client::clients();
+	# Squeezebox Touch (fab4) and Squeezebox Radio (baby) support Home Connection
+	my @clients = sort { lc($a->name) cmp lc($b->name) } grep { ($_->model // '') =~ /^(?:fab4|baby)$/ } Slim::Player::Client::clients();
 
 	my $keyAction;
 	for my $c (@clients) {
