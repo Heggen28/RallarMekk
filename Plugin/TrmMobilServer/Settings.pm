@@ -45,7 +45,7 @@ sub handler {
 	my $deviceActionKey;
 	for my $d (@$mobilListe) {
 		my $k = $d->{key};
-		for my $act (qw(sperr tillat modus_9000 modus_3483 slett)) {
+		for my $act (qw(sperr tillat modus_9000 modus_3483 tilgang_fri tilgang_begrenset slett)) {
 			if ($params->{"m_${k}_${act}"}) {
 				$deviceActionKey = [$d, $act];
 				last;
@@ -113,7 +113,16 @@ sub handler {
 			}
 
 			if ($pinOk) {
-				# --- 1. Andre enheter (Mobil / PC): lagre QR-parametre ---
+				# --- 1. Andre enheter (Mobil / PC): lagre QR-parametre og enhetsgrupper ---
+				if ($params->{qr_form_seen} && ($params->{saveSettings} || $params->{lag_qr} || defined $deviceActionKey)) {
+					my %gmap;
+					for my $d (@$mobilListe) {
+						my $k = $d->{key};
+						next unless defined $params->{"m_${k}_gseen"};
+						$gmap{$d->{mac}} = $params->{"m_${k}_group"};
+					}
+					$P->can('lagreMobilGrupper')->(\%gmap) if %gmap;
+				}
 				if ($params->{qr_form_seen} && ($params->{saveSettings} || $params->{lag_qr})) {
 					$P->can('lagreQrPrefs')->({
 						lan_host      => $params->{qr_lan_host},
@@ -126,7 +135,7 @@ sub handler {
 					$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_QR_PREFS_SAVED') if $params->{saveSettings};
 				}
 
-				# --- 2. Enhetshandlinger (Sperr / Tillat / Bytt modus / Slett) ---
+				# --- 2. Enhetshandlinger (Sperr / Tillat / Bytt modus / Tilgang / Slett) ---
 				if ($deviceActionKey) {
 					my ($d, $act) = @$deviceActionKey;
 					my $mac = $d->{mac};
@@ -144,6 +153,12 @@ sub handler {
 					} elsif ($act eq 'modus_3483') {
 						$feil = $P->can('byttMobilModus')->($mac, '3483+9000');
 						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_MODE_3483', $label);
+					} elsif ($act eq 'tilgang_fri') {
+						$feil = $P->can('byttMobilTilgang')->($mac, 'free');
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_ACCESS_FREE', $label);
+					} elsif ($act eq 'tilgang_begrenset') {
+						$feil = $P->can('byttMobilTilgang')->($mac, 'restricted');
+						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_ACCESS_RESTRICTED', $label);
 					} elsif ($act eq 'slett') {
 						$feil = $P->can('slettMobil')->($mac);
 						$okTekst = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_DEVICE_DELETED', $label);
@@ -156,8 +171,12 @@ sub handler {
 				}
 
 				# --- 3. Lag ny QR-kode (5 min) ---
-				my $qrMode = ($params->{qr_mode} // '') eq '3483+9000' ? '3483+9000' : '9000';
-				$params->{qr_mode_sel} = $qrMode;
+				my $qrMode   = ($params->{qr_mode} // '') eq '3483+9000' ? '3483+9000' : '9000';
+				my $qrAccess = ($params->{qr_access} // '') eq 'restricted' ? 'restricted' : 'free';
+				my $qrGroup  = $P->can('_cleanGroup')->($params->{qr_group});
+				$params->{qr_mode_sel}   = $qrMode;
+				$params->{qr_access_sel} = $qrAccess;
+				$params->{qr_group_val}  = $qrGroup;
 
 				if ($params->{lag_qr}) {
 					my $checkPrefs = $P->can('hentQrPrefs')->();
@@ -170,19 +189,23 @@ sub handler {
 					if (@mangler) {
 						$params->{mobil_feil} = _tr($client, 'PLUGIN_TRMMOBILSERVER_ERR_QR_MISSING', join(', ', @mangler));
 					} else {
-						my ($token, $expires) = $P->can('opprettQrToken')->($qrMode);
-						$params->{qr_json}       = $P->can('qrJson')->($token);
-						$params->{qr_mode_used}  = $qrMode;
-						$params->{qr_expires_in} = $expires - time();
-						$params->{mobil_melding} = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_QR_READY');
+						my ($token, $expires) = $P->can('opprettQrToken')->($qrMode, $qrAccess, $qrGroup);
+						$params->{qr_json}        = $P->can('qrJson')->($token);
+						$params->{qr_mode_used}   = $qrMode;
+						$params->{qr_access_used} = $qrAccess;
+						$params->{qr_expires_in}  = $expires - time();
+						$params->{mobil_melding}  = _tr($client, 'PLUGIN_TRMMOBILSERVER_MSG_QR_READY');
 					}
 				}
 			}
 		}
 	}
 
-	my $qrMode = ($params->{qr_mode} // '') eq '3483+9000' ? '3483+9000' : '9000';
-	$params->{qr_mode_sel} //= $qrMode;
+	my $qrMode   = ($params->{qr_mode} // '') eq '3483+9000' ? '3483+9000' : '9000';
+	my $qrAccess = ($params->{qr_access} // '') eq 'restricted' ? 'restricted' : 'free';
+	$params->{qr_mode_sel}   //= $qrMode;
+	$params->{qr_access_sel} //= $qrAccess;
+	$params->{qr_group_val}  //= $P->can('_cleanGroup')->($params->{qr_group});
 	$params->{trm_csrf} = $erLan ? $P->can('hentCsrfToken')->() : '';
 
 	my $qrPrefs = $P->can('hentQrPrefs')->();

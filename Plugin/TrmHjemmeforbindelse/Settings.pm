@@ -38,8 +38,14 @@ sub handler {
 	$params->{er_lan_klient} = $erLan;
 	$params->{krever_admin_pin} = $P->can('kreverAdminPin')->();
 
-	# Bare Touch-er (fab4) har Hjemmeforbindelse
-	my @clients = sort { lc($a->name) cmp lc($b->name) } grep { ($_->model // '') eq 'fab4' } Slim::Player::Client::clients();
+	# Squeezebox Touch (fab4) and Squeezebox Radio (baby) support Home Connection
+	my @allClients = Slim::Player::Client::clients();
+	my @clients = sort { lc($a->name) cmp lc($b->name) } grep { ($_->model // '') =~ /^(?:fab4|baby)$/ } @allClients;
+	my $mobilDevs = eval { preferences('plugin.trmmobilserver')->get('devices') } || {};
+	$mobilDevs = {} unless ref($mobilDevs) eq 'HASH';
+	my @otherClients = sort { lc($a->name) cmp lc($b->name) } grep {
+		($_->model // '') !~ /^(?:fab4|baby)$/ && !exists $mobilDevs->{lc($_->id)}
+	} @allClients;
 
 	my $keyAction;
 	for my $c (@clients) {
@@ -79,11 +85,20 @@ sub handler {
 	}
 
 	if ($wantsMutation && $mutationAllowed) {
-		if ($params->{h_form_seen} && $params->{saveSettings}) {
+		if ($params->{h_form_seen} && ($params->{saveSettings} || defined $keyAction)) {
 			for my $c (@clients) {
 				(my $k = lc($c->id)) =~ s/[^0-9a-f]//g;
-				next unless defined $params->{"h_${k}_seen"};
-				$P->can('settAktiv')->(lc($c->id), $params->{"h_${k}_aktiv"} ? 1 : 0);
+				if (defined $params->{"h_${k}_seen"}) {
+					$P->can('settAktiv')->(lc($c->id), $params->{"h_${k}_aktiv"} ? 1 : 0);
+				}
+				if (defined $params->{"h_${k}_gseen"}) {
+					$P->can('settGruppe')->(lc($c->id), $params->{"h_${k}_gruppe"});
+				}
+			}
+			for my $c (@otherClients) {
+				(my $k = lc($c->id)) =~ s/[^0-9a-f]//g;
+				next unless defined $params->{"h_${k}_gseen"};
+				$P->can('settGruppe')->(lc($c->id), $params->{"h_${k}_gruppe"});
 			}
 			$params->{melding} = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_SAVED') unless defined $keyAction;
 		}
@@ -115,11 +130,35 @@ sub handler {
 		elsif (!$c->connected)             { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_NO_CONTACT') }
 		elsif ($ip eq '127.0.0.1')          { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_VIA_TUNNEL') }
 		else                                { $status = _tr($client, 'PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_DIRECT_UNREPORTED') }
-		push @rows, { key => $k, mac => $mac, name => $c->name,
-		              aktiv => $P->can('aktiv')->($mac), status => $status,
-		              ip => $ip, nokkel => $nokler->{$mac} // 'mangler' };
+		push @rows, {
+			key           => $k,
+			mac           => $mac,
+			name          => $c->name,
+			aktiv         => $P->can('aktiv')->($mac),
+			reise_tillatt => $P->can('erReiseTillatt')->($mac),
+			gruppe        => $P->can('gruppeFor')->($mac),
+			status        => $status,
+			ip            => $ip,
+			nokkel        => $nokler->{$mac} // 'mangler',
+		};
 	}
-	$params->{rows} = \@rows;
+	my @otherRows;
+	my $harOtherGruppe = 0;
+	for my $c (@otherClients) {
+		my $mac = lc($c->id);
+		(my $k = $mac) =~ s/[^0-9a-f]//g;
+		my $gr = $P->can('gruppeFor')->($mac);
+		$harOtherGruppe = 1 if length($gr);
+		push @otherRows, {
+			key    => $k,
+			mac    => $mac,
+			name   => $c->name,
+			gruppe => $gr,
+		};
+	}
+	$params->{rows}             = \@rows;
+	$params->{other_rows}       = \@otherRows;
+	$params->{har_other_gruppe} = $harOtherGruppe;
 	return $class->SUPER::handler($client, $params, @rest);
 }
 

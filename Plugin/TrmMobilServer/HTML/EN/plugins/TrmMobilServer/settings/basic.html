@@ -15,6 +15,8 @@
 .trm-badge.ok{background:#dcfce7;color:#166534}
 .trm-badge.sperr{background:#fee2e2;color:#991b1b}
 .trm-badge.modus{background:#dbeafe;color:#1e40af}
+.trm-badge.warn{background:#fef3c7;color:#92400e}
+.trm-grp-input{padding:3px 6px;font-size:12px;width:180px;max-width:100%}
 </style>
 
 [% WRAPPER setting title="PLUGIN_TRMMOBILSERVER_SETTINGS_TITLE" desc="PLUGIN_TRMMOBILSERVER_SETTINGS_DESC" %]
@@ -106,6 +108,13 @@
 				<option value="9000" [% IF qr_mode_sel != '3483+9000' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_MODE_REMOTE_ONLY" | string | html %]</option>
 				<option value="3483+9000" [% IF qr_mode_sel == '3483+9000' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_MODE_REMOTE_PLAYER" | string | html %]</option>
 			</select>
+			<label for="qr_access">[% "PLUGIN_TRMMOBILSERVER_QR_ACCESS_LABEL" | string | html %]</label>
+			<select id="qr_access" name="qr_access">
+				<option value="free" [% IF qr_access_sel != 'restricted' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_ACCESS_FREE_OPT" | string | html %]</option>
+				<option value="restricted" [% IF qr_access_sel == 'restricted' %]selected[% END %]>[% "PLUGIN_TRMMOBILSERVER_ACCESS_RESTRICTED_OPT" | string | html %]</option>
+			</select>
+			<label for="qr_group">[% "PLUGIN_TRMMOBILSERVER_GROUP_LABEL" | string | html %]</label>
+			<input type="text" id="qr_group" class="trm-grp-input" name="qr_group" maxlength="40" value="[% qr_group_val | html %]" placeholder="[% "PLUGIN_TRMMOBILSERVER_GROUP_PLACEHOLDER" | string | html %]">
 			<input type="submit" name="lag_qr" value="[% "PLUGIN_TRMMOBILSERVER_CREATE_QR_BTN" | string | html %]" style="font-weight:bold;padding:6px 14px">
 		</div>
 
@@ -119,6 +128,11 @@
 				<div style="margin-bottom:6px">
 					<b>[% "PLUGIN_TRMMOBILSERVER_ONETIME_QR_TITLE" | string | html %]</b>
 					<span class="trm-badge modus">[% qr_mode_used | html %]</span>
+					[% IF qr_access_used == 'restricted' %]
+					<span class="trm-badge warn">[% "PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_RESTRICTED" | string | html %]</span>
+					[% ELSE %]
+					<span class="trm-badge ok">[% "PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_FREE" | string | html %]</span>
+					[% END %]
 					<span id="trm-qr-timer" class="trm-badge ok" data-sec="[% qr_expires_in | html %]"></span>
 				</div>
 				<div class="trm-gra" style="margin-bottom:6px">[% "PLUGIN_TRMMOBILSERVER_ONETIME_QR_HELP" | string | html %]</div>
@@ -153,8 +167,17 @@
 					[% ELSE %]
 					<span class="trm-badge">[% m.status | html %]</span>
 					[% END %]
+					[% IF m.access == 'restricted' %]
+					<span class="trm-badge warn">[% "PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_RESTRICTED" | string | html %]</span>
+					[% ELSE %]
+					<span class="trm-badge ok">[% "PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_FREE" | string | html %]</span>
+					[% END %]
 				</div>
 				<span class="trm-gra">[% "PLUGIN_TRMMOBILSERVER_VMAC_LABEL" | string | html %] <code>[% m.mac | html %]</code></span>
+			</div>
+			<div class="trm-row" style="margin-top:6px">
+				<input type="hidden" name="m_[% m.key %]_gseen" value="1">
+				<label>[% "PLUGIN_TRMMOBILSERVER_GROUP_LABEL" | string | html %] <input type="text" class="trm-grp-input" name="m_[% m.key %]_group" maxlength="40" value="[% m.group | html %]" placeholder="[% "PLUGIN_TRMMOBILSERVER_GROUP_PLACEHOLDER" | string | html %]"></label>
 			</div>
 			<div class="trm-row" style="margin-top:8px">
 				[% IF m.status == 'sperret' %]
@@ -167,6 +190,12 @@
 				<input type="submit" name="m_[% m.key %]_modus_3483" value="[% "PLUGIN_TRMMOBILSERVER_SWITCH_3483_BTN" | string | html %]">
 				[% ELSE %]
 				<input type="submit" name="m_[% m.key %]_modus_9000" value="[% "PLUGIN_TRMMOBILSERVER_SWITCH_9000_BTN" | string | html %]" data-confirm="[% "PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_PRE" | string | html %] [% m.name | html %] ([% m.sshUser | html %]) [% "PLUGIN_TRMMOBILSERVER_CONFIRM_DOWNGRADE_POST" | string | html %]" onclick="return confirm(this.getAttribute('data-confirm'))">
+				[% END %]
+
+				[% IF m.access == 'restricted' %]
+				<input type="submit" name="m_[% m.key %]_tilgang_fri" value="[% "PLUGIN_TRMMOBILSERVER_BTN_GRANT_FREE" | string | html %]">
+				[% ELSE %]
+				<input type="submit" name="m_[% m.key %]_tilgang_begrenset" value="[% "PLUGIN_TRMMOBILSERVER_BTN_RESTRICT_AWAY" | string | html %]">
 				[% END %]
 
 				<input type="submit" name="m_[% m.key %]_slett" value="[% "PLUGIN_TRMMOBILSERVER_DELETE_DEVICE_BTN" | string | html %]" data-confirm="[% "PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_PRE" | string | html %] [% m.name | html %] ([% m.sshUser | html %]) [% "PLUGIN_TRMMOBILSERVER_CONFIRM_DELETE_POST" | string | html %]" onclick="return confirm(this.getAttribute('data-confirm'))">

@@ -5,6 +5,9 @@
 .trm-row{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:4px 0}
 .trm-row label{white-space:nowrap}
 .trm-gra{color:#777;font-size:12px}
+.trm-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:bold;background:#e5e7eb;color:#111;margin-left:6px}
+.trm-badge.ok{background:#dcfce7;color:#166534}
+.trm-grp-input{padding:3px 6px;font-size:12px;width:190px;max-width:100%}
 </style>
 [% WRAPPER setting title="PLUGIN_TRMHJEMMEFORBINDELSE_TITLE" desc="PLUGIN_TRMHJEMMEFORBINDELSE_HELP" %]
 	<input type="hidden" name="h_form_seen" value="1">
@@ -24,11 +27,16 @@
 	[% END %]
 	[% FOREACH p IN rows %]
 	<div class="trm-card">
-		<h3>[% p.name | html %] <span class="trm-gra">[% p.mac %][% IF p.ip %] &#183; [% p.ip %][% END %]</span></h3>
+		<h3>[% p.name | html %] <span class="trm-gra">[% p.mac %][% IF p.ip %] &#183; [% p.ip %][% END %]</span>[% IF p.reise_tillatt %]<span class="trm-badge ok">[% "PLUGIN_TRMHJEMMEFORBINDELSE_TRAVEL_ACTIVE" | string | html %]</span>[% ELSE %]<span class="trm-badge">[% "PLUGIN_TRMHJEMMEFORBINDELSE_HOME_ONLY" | string | html %]</span>[% END %]</h3>
 		<input type="hidden" name="h_[% p.key %]_seen" value="1">
+		<input type="hidden" name="h_[% p.key %]_gseen" value="1">
 		<div class="trm-row">
 			<label><input type="checkbox" name="h_[% p.key %]_aktiv" value="1" [% IF p.aktiv %]checked[% END %]> [% "PLUGIN_TRMHJEMMEFORBINDELSE_ON_LABEL" | string %]</label>
 			<span>[% "PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_LABEL" | string %] <b>[% p.status | html %]</b></span>
+		</div>
+		<div class="trm-row">
+			<label>[% "PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_LABEL" | string %] <input type="text" class="trm-grp-input" name="h_[% p.key %]_gruppe" value="[% p.gruppe | html %]" maxlength="40" placeholder="[% "PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_PLACEHOLDER" | string | html %]"></label>
+			<span class="trm-gra">[% "PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_HELP" | string %]</span>
 		</div>
 		<div class="trm-row">
 			[% IF p.nokkel == 'aktiv' %]
@@ -41,6 +49,21 @@
 			<span class="trm-gra">[% "PLUGIN_TRMHJEMMEFORBINDELSE_NO_KEY" | string %]</span>
 			[% END %]
 		</div>
+	</div>
+	[% END %]
+	[% IF other_rows.size > 0 %]
+	<div class="trm-card">
+		<details [% IF har_other_gruppe %]open[% END %]>
+			<summary style="cursor:pointer"><b>[% "PLUGIN_TRMHJEMMEFORBINDELSE_OTHER_PLAYERS_SUMMARY" | string | html %]</b></summary>
+			<div class="trm-gra" style="margin:6px 0 8px 0">[% "PLUGIN_TRMHJEMMEFORBINDELSE_OTHER_PLAYERS_HELP" | string | html %]</div>
+			[% FOREACH o IN other_rows %]
+			<div class="trm-row">
+				<input type="hidden" name="h_[% o.key %]_gseen" value="1">
+				<label style="min-width:210px"><b>[% o.name | html %]</b> <span class="trm-gra">[% o.mac %]</span></label>
+				<input type="text" class="trm-grp-input" name="h_[% o.key %]_gruppe" value="[% o.gruppe | html %]" maxlength="40" placeholder="[% "PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_PLACEHOLDER" | string | html %]">
+			</div>
+			[% END %]
+		</details>
 	</div>
 	[% END %]
 	<script>

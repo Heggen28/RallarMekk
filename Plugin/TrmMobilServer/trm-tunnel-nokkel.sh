@@ -14,6 +14,7 @@ umask 077
 #   trm-tunnel-nokkel.sh [--sync-backup] slett <sshUser>
 #   trm-tunnel-nokkel.sh [--sync-backup] touch-sperr <touchMac>
 #   trm-tunnel-nokkel.sh [--sync-backup] touch-tillat <touchMac>
+#   trm-tunnel-nokkel.sh kart
 
 KEYS_DIR="/usr/local/etc/ssh/tunnel/trm_keys"
 TOUCH_KEYS_DIR="/usr/local/etc/ssh/tunnel"
@@ -231,6 +232,212 @@ remove_user_from_etc() {
     fi
 }
 
+print_tunnel_map() {
+    # Read-only inspection of active SSH tunnel worker processes (touchtunnel and trmmob*).
+    # Emits: SESSION\t<pid>\t<user>\t<uid>\t<remote_ip>\t<slim_ports_csv>\t<http_ports_csv>
+    target_users=$(awk -F: -v tu="$TOUCH_USER" '
+        ($1 == tu || $1 ~ /^trmmob[1-9][0-9]*$/) && $3 ~ /^[1-9][0-9]*$/ {
+            printf "%s:%s\n", $3, $1
+        }
+    ' /etc/passwd 2>/dev/null || true)
+    [ -n "$target_users" ] || return 0
+
+    proc_fd_data=""
+    for st in /proc/[0-9]*/status; do
+        [ -r "$st" ] || continue
+        pid=${st#/proc/}
+        pid=${pid%/status}
+        info=$(awk '
+            /^Name:/ { name = $2 }
+            /^PPid:/ { ppid = $2 }
+            /^Uid:/  { uid = $2 }
+            END { if (name != "" && uid != "") printf "%s %s %s\n", name, ppid, uid }
+        ' "$st" 2>/dev/null || true)
+        [ -n "$info" ] || continue
+        set -- $info
+        pname="${1:-}"
+        ppid="${2:-}"
+        puid="${3:-}"
+        case "$pname" in
+            sshd*) ;;
+            *) continue ;;
+        esac
+
+        puser=$(printf '%s\n' "$target_users" | awk -F: -v u="$puid" '$1 == u { print $2; exit }')
+        [ -n "$puser" ] || continue
+
+        proc_fd_data="${proc_fd_data}PROC	${pid}	${puser}	${puid}${NL}"
+
+        if [ -d "/proc/${pid}/fd" ]; then
+            for fd in "/proc/${pid}/fd"/*; do
+                [ -L "$fd" ] || continue
+                tgt=$(readlink "$fd" 2>/dev/null || true)
+                case "$tgt" in
+                    'socket:['*']')
+                        ino=${tgt#'socket:['}
+                        ino=${ino%']'}
+                        proc_fd_data="${proc_fd_data}FD	${pid}	W	${ino}${NL}"
+                        ;;
+                esac
+            done
+        fi
+
+        case "$ppid" in
+            ""|*[!0-9]*|0|1) ;;
+            *)
+                if [ -d "/proc/${ppid}/fd" ]; then
+                    for fd in "/proc/${ppid}/fd"/*; do
+                        [ -L "$fd" ] || continue
+                        tgt=$(readlink "$fd" 2>/dev/null || true)
+                        case "$tgt" in
+                            'socket:['*']')
+                                ino=${tgt#'socket:['}
+                                ino=${ino%']'}
+                                proc_fd_data="${proc_fd_data}FD	${pid}	P	${ino}${NL}"
+                                ;;
+                        esac
+                    done
+                fi
+                ;;
+        esac
+    done
+
+    [ -n "$proc_fd_data" ] || return 0
+
+    {
+        printf '%s' "$proc_fd_data"
+        if [ -r /proc/net/tcp ]; then
+            awk 'NR > 1 && $4 == "01" { printf "TCP4\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp 2>/dev/null || true
+        fi
+        if [ -r /proc/net/tcp6 ]; then
+            awk 'NR > 1 && $4 == "01" { printf "TCP6\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp6 2>/dev/null || true
+        fi
+    } | awk -F'\t' '
+        function hex2dec(s,    i, n, c, d, val) {
+            s = toupper(s)
+            val = 0
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                d = index("0123456789ABCDEF", c) - 1
+                if (d < 0) return -1
+                val = val * 16 + d
+            }
+            return val
+        }
+        function hex2ipv4(h) {
+            if (length(h) != 8) return ""
+            return hex2dec(substr(h, 7, 2)) "." hex2dec(substr(h, 5, 2)) "." hex2dec(substr(h, 3, 2)) "." hex2dec(substr(h, 1, 2))
+        }
+        function decode_ip6(h,    u) {
+            u = toupper(h)
+            if (u ~ /^0000000000000000FFFF0000[0-9A-F]{8}$/) {
+                return hex2ipv4(substr(u, 25, 8))
+            }
+            if (u == "00000000000000000000000001000000" || u == "00000000000000000000000000000001") {
+                return "::1"
+            }
+            return "ipv6:" tolower(u)
+        }
+        function is_lo(ip) {
+            return (ip == "127.0.0.1" || ip == "::1")
+        }
+        $1 == "PROC" {
+            pid = $2
+            pids[++np] = pid
+            p_user[pid] = $3
+            p_uid[pid]  = $4
+            next
+        }
+        $1 == "FD" {
+            pid = $2; role = $3; ino = $4
+            k = pid SUBSEP role SUBSEP ino
+            if (!(k in seen_fd)) {
+                seen_fd[k] = 1
+                if (role == "W") {
+                    w_cnt[pid]++
+                    w_ino[pid, w_cnt[pid]] = ino
+                } else {
+                    p_cnt[pid]++
+                    p_ino[pid, p_cnt[pid]] = ino
+                }
+            }
+            next
+        }
+        $1 == "TCP4" {
+            split($2, la, ":"); split($3, ra, ":")
+            ino = $5
+            s_ok[ino] = 1
+            s_uid[ino] = $4 + 0
+            s_lip[ino] = hex2ipv4(la[1])
+            s_lp[ino]  = hex2dec(la[2])
+            s_rip[ino] = hex2ipv4(ra[1])
+            s_rp[ino]  = hex2dec(ra[2])
+            next
+        }
+        $1 == "TCP6" {
+            split($2, la, ":"); split($3, ra, ":")
+            ino = $5
+            s_ok[ino] = 1
+            s_uid[ino] = $4 + 0
+            s_lip[ino] = decode_ip6(la[1])
+            s_lp[ino]  = hex2dec(la[2])
+            s_rip[ino] = decode_ip6(ra[1])
+            s_rp[ino]  = hex2dec(ra[2])
+            next
+        }
+        END {
+            for (i = 1; i <= np; i++) {
+                pid = pids[i]
+                rem_ip = ""
+                rem_pri = 0
+                slim_csv = ""
+                http_csv = ""
+                delete seen_slim
+                delete seen_http
+
+                for (j = 1; j <= w_cnt[pid]; j++) {
+                    ino = w_ino[pid, j]
+                    if (!(ino in s_ok)) continue
+                    if (is_lo(s_lip[ino]) && is_lo(s_rip[ino]) && (s_rp[ino] == 3483 || s_rp[ino] == 9000)) {
+                        lp = s_lp[ino]
+                        if (s_rp[ino] == 3483 && !(lp in seen_slim)) {
+                            seen_slim[lp] = 1
+                            slim_csv = (slim_csv == "" ? lp : slim_csv "," lp)
+                        } else if (s_rp[ino] == 9000 && !(lp in seen_http)) {
+                            seen_http[lp] = 1
+                            http_csv = (http_csv == "" ? lp : http_csv "," lp)
+                        }
+                    } else if (s_rip[ino] != "") {
+                        pri = (s_uid[ino] == 0 ? 2 : 1)
+                        if (pri > rem_pri) {
+                            rem_pri = pri
+                            rem_ip = s_rip[ino]
+                        }
+                    }
+                }
+
+                if (rem_pri < 2) {
+                    for (j = 1; j <= p_cnt[pid]; j++) {
+                        ino = p_ino[pid, j]
+                        if (!(ino in s_ok)) continue
+                        if (is_lo(s_lip[ino]) && is_lo(s_rip[ino]) && (s_rp[ino] == 3483 || s_rp[ino] == 9000)) continue
+                        if (s_rip[ino] != "") {
+                            pri = (s_uid[ino] == 0 ? 2 : 1)
+                            if (pri > rem_pri) {
+                                rem_pri = pri
+                                rem_ip = s_rip[ino]
+                            }
+                        }
+                    }
+                }
+
+                printf "SESSION\t%s\t%s\t%s\t%s\t%s\t%s\n", pid, p_user[pid], p_uid[pid], rem_ip, slim_csv, http_csv
+            }
+        }
+    '
+}
+
 SYNC_BACKUP=0
 if [ "${1:-}" = "--sync-backup" ]; then
     SYNC_BACKUP=1
@@ -238,8 +445,14 @@ if [ "${1:-}" = "--sync-backup" ]; then
 fi
 
 CMD="${1:-}"
-[ -n "$CMD" ] || die "Mangler underkommando (opprett|sperr|tillat|modus|slett)"
+[ -n "$CMD" ] || die "Mangler underkommando (opprett|sperr|tillat|modus|slett|kart)"
 shift
+
+if [ "$CMD" = "kart" ]; then
+    [ "$#" -eq 0 ] || die "Bruk: kart"
+    print_tunnel_map
+    exit 0
+fi
 
 reject_symlink "$LOCK_DIR"
 install -d -o root -g root -m 0755 "$LOCK_DIR"

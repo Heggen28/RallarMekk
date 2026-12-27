@@ -38,22 +38,32 @@ use constant SPERRET   => '#SPERRET ';
 
 my %meldt;   # mac => { status => ..., tid => ... }
 my $csrfToken = '';
+my %nokkelCache;
+my $nokkelCacheTs    = 0;
+my $nokkelCacheMtime = -1;
 
 sub getDisplayName { 'PLUGIN_TRMHJEMMEFORBINDELSE' }
 
 sub initPlugin {
 	my $class = shift;
-	$prefs->init({ av => {} });
+	$prefs->init({ av => {}, gruppe => {} });
 
 	if (main::WEBUI) {
 		require Plugins::TrmHjemmeforbindelse::Settings;
 		Plugins::TrmHjemmeforbindelse::Settings->new;
 	}
 
+	require Plugins::TrmHjemmeforbindelse::AccessGuard;
+	Plugins::TrmHjemmeforbindelse::AccessGuard::installHooks();
+
 	# trm hjem [status:<tekst>] [aktiv:0|1]  -> aktiv, server_id
 	Slim::Control::Request::addDispatch(['trm', 'hjem'], [1, 0, 1, \&hjemCmd]);
 
 	$class->SUPER::initPlugin(@_);
+}
+
+sub shutdownPlugin {
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::uninstallHooks() };
 }
 
 sub _trim {
@@ -110,6 +120,21 @@ sub verifiserCsrfToken {
 	return _constTimeEq(_trim($cand), $csrfToken);
 }
 
+sub _cleanGroup {
+	my $g = shift // '';
+	$g =~ s/[\x00-\x1f\x7f]+//g;
+	$g =~ s/^\s+|\s+$//g;
+	$g =~ s/\s+/ /g;
+	$g = substr($g, 0, 40) if length($g) > 40;
+	return $g;
+}
+
+sub invalidateNokkelCache {
+	$nokkelCacheTs    = 0;
+	$nokkelCacheMtime = -1;
+	%nokkelCache      = ();
+}
+
 sub aktiv {
 	my $mac = _mac(shift) or return 1;
 	return ($prefs->get('av') || {})->{$mac} ? 0 : 1;
@@ -121,6 +146,32 @@ sub settAktiv {
 	my $av = { %{ $prefs->get('av') || {} } };
 	if ($paa) { delete $av->{$mac} } else { $av->{$mac} = 1 }
 	$prefs->set('av', $av);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
+}
+
+sub gruppeFor {
+	my $mac = _mac(shift) or return '';
+	my $g = ($prefs->get('gruppe') || {})->{$mac};
+	return _cleanGroup($g);
+}
+
+sub settGruppe {
+	my ($mac, $val) = @_;
+	$mac = _mac($mac) or return;
+	my $clean = _cleanGroup($val);
+	my $gr = { %{ $prefs->get('gruppe') || {} } };
+	if (length($clean)) {
+		$gr->{$mac} = $clean;
+	} else {
+		delete $gr->{$mac};
+	}
+	$prefs->set('gruppe', $gr);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
+}
+
+sub erReiseTillatt {
+	my $mac = _mac(shift) or return 0;
+	return ((nokkelStatus()->{$mac} // '') eq 'aktiv' && aktiv($mac) == 1) ? 1 : 0;
 }
 
 sub meldt { my $mac = _mac(shift) or return; return $meldt{$mac} }
@@ -365,13 +416,24 @@ sub hjemCmd {
 
 # mac => 'aktiv' | 'sperret' for nøklene i tunnelens authorized_keys (filen kan leses av alle)
 sub nokkelStatus {
-	my %s;
-	open(my $fh, '<', NOKLER) or return \%s;
-	while (my $l = <$fh>) {
-		my ($sp, $mac) = $l =~ /^(#SPERRET )?.*?\bssh-\S+ \S+ .*?([0-9a-f]{2}(?::[0-9a-f]{2}){5})\s*$/i or next;
-		$s{lc $mac} = $sp ? 'sperret' : 'aktiv';
+	my $now = time();
+	my @st = stat(NOKLER);
+	my $mtime = @st ? ($st[9] // -1) : -1;
+	if ($nokkelCacheTs > 0 && ($now - $nokkelCacheTs) < 2 && $mtime == $nokkelCacheMtime) {
+		return { %nokkelCache };
 	}
-	close $fh;
+
+	my %s;
+	if (open(my $fh, '<', NOKLER)) {
+		while (my $l = <$fh>) {
+			my ($sp, $mac) = $l =~ /^(#SPERRET )?.*?\bssh-\S+ \S+ .*?([0-9a-f]{2}(?::[0-9a-f]{2}){5})\s*$/i or next;
+			$s{lc $mac} = $sp ? 'sperret' : 'aktiv';
+		}
+		close $fh;
+	}
+	%nokkelCache      = %s;
+	$nokkelCacheTs    = $now;
+	$nokkelCacheMtime = $mtime;
 	return \%s;
 }
 
@@ -379,12 +441,15 @@ sub nokkelStatus {
 sub settNokkel {
 	my ($mac, $sperr) = @_;
 	$mac = _mac($mac) or return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_INVALID_MAC');
+	invalidateNokkelCache();
 	my $st = nokkelStatus();
 	return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_NO_KEY') unless exists $st->{$mac};
 	my $subcmd = $sperr ? 'touch-sperr' : 'touch-tillat';
 	my $feil = system('sudo', ROTSKRIPT, $subcmd, $mac);
 	return string('PLUGIN_TRMHJEMMEFORBINDELSE_ERR_SUDO_FAILED') if $feil != 0;
+	invalidateNokkelCache();
 	settAktiv($mac, 0) if $sperr;
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 	$log->warn("Hjemmeforbindelse: nøkkel for $mac " . ($sperr ? 'sperret' : 'tillatt'));
 	return undef;
 }

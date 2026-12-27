@@ -3,16 +3,16 @@ PLUGIN_TRMHJEMMEFORBINDELSE
 	NO	RallarMekk Hjemmeforbindelse
 
 PLUGIN_TRMHJEMMEFORBINDELSE_DESC
-	EN	Home connection per Squeezebox Touch: on/off, status and key block for the tunnel home.
-	NO	Hjemmeforbindelse per Squeezebox Touch: av/på, status og nøkkelsperre for tunnelen hjem.
+	EN	Home connection per Squeezebox Touch/Radio: on/off, status, key block and external tunnel isolation.
+	NO	Hjemmeforbindelse per Squeezebox Touch/Radio: av/på, status, nøkkelsperre og serverlås for eksterne tunneler.
 
 PLUGIN_TRMHJEMMEFORBINDELSE_TITLE
-	EN	Home Connection per Touch
-	NO	Hjemmeforbindelse per Touch
+	EN	Home Connection per Touch / Radio
+	NO	Hjemmeforbindelse per Touch / Radio
 
 PLUGIN_TRMHJEMMEFORBINDELSE_HELP
-	EN	Home Connection lets the Touch find the music server both at home and away (Wi-Fi or mobile hotspot), through a secure tunnel. On/off here reaches the Touch within half a minute, as long as it has contact. If you turn it off while the Touch is away, it loses contact until you turn it back on from the Touch itself (Settings &gt; My Features). Block key shuts the Touch out from the tunnel completely.
-	NO	Hjemmeforbindelsen lar Touch-en finne musikkserveren både hjemme og borte (wifi eller delt internett fra mobilen), gjennom en sikker tunnel. Av/på her når Touch-en innen et halvt minutt, så lenge den har kontakt. Slår du den av mens Touch-en er borte, mister den kontakten til du slår den på igjen på selve Touch-en (Innstillinger &gt; Mine funksjoner). Sperr nøkkel stenger Touch-en ute fra tunnelen helt.
+	EN	Home Connection lets Squeezebox Touch and Radio find the music server both at home and away (Wi-Fi or mobile hotspot) through a secure tunnel. When away from the home LAN, each device can only see and control itself plus travel-enabled players on the same network, in the same Room / group, or synced together. Fixed home players are hidden and blocked from external tunnels.
+	NO	Hjemmeforbindelsen lar Squeezebox Touch og Radio finne musikkserveren både hjemme og borte (wifi eller delt internett fra mobilen) gjennom en sikker tunnel. Utenfor hjemme-LAN ser og styrer hver enhet bare seg selv pluss reisetillatte spillere på samme nettverk, i samme Rom / gruppe eller synkronisert sammen. Faste hjemmespillere skjules og sperres for eksterne tunneler.
 
 PLUGIN_TRMHJEMMEFORBINDELSE_READONLY_TITLE
 	EN	Read-only mode:
@@ -125,3 +125,31 @@ PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_VIA_TUNNEL
 PLUGIN_TRMHJEMMEFORBINDELSE_STATUS_DIRECT_UNREPORTED
 	EN	Direct (not reported)
 	NO	Direkte (ikke meldt)
+
+PLUGIN_TRMHJEMMEFORBINDELSE_TRAVEL_ACTIVE
+	EN	Travel access active
+	NO	Reisetilgang aktiv
+
+PLUGIN_TRMHJEMMEFORBINDELSE_HOME_ONLY
+	EN	Home LAN only
+	NO	Kun hjemme-LAN
+
+PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_LABEL
+	EN	Room / group:
+	NO	Rom / gruppe:
+
+PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_PLACEHOLDER
+	EN	e.g. Cabin (optional)
+	NO	f.eks. Hytta (valgfritt)
+
+PLUGIN_TRMHJEMMEFORBINDELSE_GROUP_HELP
+	EN	Optional group name shared with other players when away from home LAN
+	NO	Valgfritt gruppenavn som deles med andre spillere utenfor hjemme-LAN
+
+PLUGIN_TRMHJEMMEFORBINDELSE_OTHER_PLAYERS_SUMMARY
+	EN	Room / group for other players
+	NO	Rom / gruppe for øvrige spillere
+
+PLUGIN_TRMHJEMMEFORBINDELSE_OTHER_PLAYERS_HELP
+	EN	Other players are normally hidden and blocked from external tunnels. Only fill in a Room / group name if an away device in the same group should be allowed to see and control that player.
+	NO	Øvrige spillere er normalt skjult og sperret fra eksterne tunneler. Fyll bare inn et Rom / gruppe-navn dersom en enhet på reise i samme gruppe skal få lov til å se og styre spilleren.

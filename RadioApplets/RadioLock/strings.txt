@@ -1,0 +1,35 @@
+RADIOLOCK_NRK
+	EN	NRK Radio
+	NO	NRK Radio
+
+RADIOLOCK_RADIONOW
+	EN	Radio Now Playing
+	NO	Radio Now Playing
+
+RADIOLOCK_NOW_PLAYING
+	EN	Now Playing
+	NO	Spiller nå
+
+RADIOLOCK_WIFI
+	EN	Wireless Networks
+	NO	Trådløse nettverk
+
+RADIOLOCK_LOCKED_ON
+	EN	Locked mode ON
+	NO	Låst modus PÅ
+
+RADIOLOCK_UNLOCKED_ON
+	EN	Full menu ON
+	NO	Full meny PÅ
+
+RADIOLOCK_PRESET_PLAYING
+	EN	%d: %s
+	NO	%d: %s
+
+RADIOLOCK_PRESET_LOCKED
+	EN	Presets are locked
+	NO	Forhåndsvalg er låst
+
+RADIOLOCK_WAITING_SERVER
+	EN	Waiting for Lyrion...
+	NO	Venter på Lyrion...
