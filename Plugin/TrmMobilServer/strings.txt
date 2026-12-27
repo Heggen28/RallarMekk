@@ -393,3 +393,51 @@ PLUGIN_TRMMOBILSERVER_JS_COPIED
 PLUGIN_TRMMOBILSERVER_JS_COPY_MANUAL
 	EN	Select the text and copy manually.
 	NO	Merk teksten og kopier manuelt.
+
+PLUGIN_TRMMOBILSERVER_ERR_INVALID_ACCESS
+	EN	Invalid access policy
+	NO	Ugyldig tilgangsvalg
+
+PLUGIN_TRMMOBILSERVER_MSG_ACCESS_FREE
+	EN	%s: changed to free access (all players).
+	NO	%s: endret til fri tilgang (alle spillere).
+
+PLUGIN_TRMMOBILSERVER_MSG_ACCESS_RESTRICTED
+	EN	%s: restricted away from home LAN (own player, same network or room/group only).
+	NO	%s: begrenset utenfor hjemme-LAN (kun egen spiller, samme nettverk eller rom/gruppe).
+
+PLUGIN_TRMMOBILSERVER_QR_ACCESS_LABEL
+	EN	Remote access:
+	NO	Tilgang utefra:
+
+PLUGIN_TRMMOBILSERVER_ACCESS_FREE_OPT
+	EN	Free access (all players)
+	NO	Fri tilgang (alle spillere)
+
+PLUGIN_TRMMOBILSERVER_ACCESS_RESTRICTED_OPT
+	EN	Restricted (own, network or group only)
+	NO	Begrenset (kun egen, nettverk eller gruppe)
+
+PLUGIN_TRMMOBILSERVER_GROUP_LABEL
+	EN	Room / group:
+	NO	Rom / gruppe:
+
+PLUGIN_TRMMOBILSERVER_GROUP_PLACEHOLDER
+	EN	e.g. Cabin (optional)
+	NO	f.eks. Hytta (valgfritt)
+
+PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_FREE
+	EN	Free access
+	NO	Fri tilgang
+
+PLUGIN_TRMMOBILSERVER_BADGE_ACCESS_RESTRICTED
+	EN	Restricted away
+	NO	Begrenset utefra
+
+PLUGIN_TRMMOBILSERVER_BTN_RESTRICT_AWAY
+	EN	Restrict away
+	NO	Begrens utefra
+
+PLUGIN_TRMMOBILSERVER_BTN_GRANT_FREE
+	EN	Grant free access
+	NO	Gi fri tilgang

@@ -135,6 +135,20 @@ sub _validMode {
 	return ($m eq '9000' || $m eq '3483+9000') ? 1 : 0;
 }
 
+sub _validAccess {
+	my $a = shift // '';
+	return ($a eq 'free' || $a eq 'restricted') ? 1 : 0;
+}
+
+sub _cleanGroup {
+	my $g = shift // '';
+	$g =~ s/[\x00-\x1f\x7f]+//g;
+	$g =~ s/^\s+|\s+$//g;
+	$g =~ s/\s+/ /g;
+	$g = substr($g, 0, 40) if length($g) > 40;
+	return $g;
+}
+
 sub _trim {
 	my $s = shift // '';
 	$s =~ s/^\s+|\s+$//g;
@@ -320,15 +334,19 @@ sub fjernAdminPin {
 }
 
 sub opprettQrToken {
-	my ($mode) = @_;
+	my ($mode, $access, $group) = @_;
 	_ryddTokens();
-	$mode = _validMode($mode) ? $mode : '9000';
+	$mode   = _validMode($mode) ? $mode : '9000';
+	$access = _validAccess($access) ? $access : 'free';
+	$group  = _cleanGroup($group);
 	my $token = _randHex16();
 	my $expires = time() + TOKEN_TTL;
 	$pairTokens{$token} = {
 		expires => $expires,
 		fails   => 0,
 		mode    => $mode,
+		access  => $access,
+		group   => $group,
 		used    => 0,
 	};
 	return wantarray ? ($token, $expires) : $token;
@@ -714,15 +732,26 @@ sub _doRegistrer {
 		return { ok => 0, error => _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_CREATE_USER') };
 	}
 
+	my $prevDev = ref($devices->{$mac}) eq 'HASH' ? $devices->{$mac} : undef;
+	my $grantedAccess = _validAccess($tok->{access})
+		? $tok->{access}
+		: (($prevDev && _validAccess($prevDev->{access})) ? $prevDev->{access} : 'free');
+	my $grantedGroup = length(_cleanGroup($tok->{group}))
+		? _cleanGroup($tok->{group})
+		: ($prevDev ? _cleanGroup($prevDev->{group}) : '');
+
 	$devices->{$mac} = {
 		sshUser      => $sshUser,
 		mac          => $mac,
 		name         => $name,
 		mode         => $grantedMode,
+		access       => $grantedAccess,
+		group        => $grantedGroup,
 		pubkey       => $pubkey,
 		registeredAt => time(),
 	};
 	$prefs->set('devices', $devices);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 
 	my $proxied = { %{ $prefs->get('proxied_macs') || {} } };
 	$proxied->{$mac} = 1;
@@ -866,6 +895,8 @@ sub mobilEnheter {
 			name         => ($d->{name} || $sshUser || $mac),
 			sshUser      => $sshUser,
 			mode         => ($ks->{mode} || $d->{mode} || '9000'),
+			access       => (($d->{access} // 'free') eq 'restricted' ? 'restricted' : 'free'),
+			group        => _cleanGroup($d->{group}),
 			status       => $ks->{status},
 			registeredAt => ($d->{registeredAt} || 0),
 			_num         => $num,
@@ -873,6 +904,60 @@ sub mobilEnheter {
 	}
 	@out = sort { $a->{_num} <=> $b->{_num} || $a->{mac} cmp $b->{mac} } @out;
 	return \@out;
+}
+
+sub mobilEnhetForBruker {
+	my ($sshUser) = @_;
+	return undef unless defined($sshUser) && $sshUser =~ /^trmmob[1-9][0-9]*$/;
+	my $devices = $prefs->get('devices') || {};
+	for my $mac (keys %$devices) {
+		my $d = $devices->{$mac};
+		next unless ref($d) eq 'HASH';
+		if (($d->{sshUser} // '') eq $sshUser) {
+			return {
+				%$d,
+				mac    => lc($mac),
+				access => (($d->{access} // 'free') eq 'restricted' ? 'restricted' : 'free'),
+				group  => _cleanGroup($d->{group}),
+			};
+		}
+	}
+	return undef;
+}
+
+sub byttMobilTilgang {
+	my ($mac, $newAccess) = @_;
+	$mac = _virtMac($mac) or return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_VMAC');
+	return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_INVALID_ACCESS') unless _validAccess($newAccess);
+	my $devices = { %{ $prefs->get('devices') || {} } };
+	my $d = $devices->{$mac};
+	return _tr(undef, 'PLUGIN_TRMMOBILSERVER_ERR_DEVICE_NOT_FOUND') unless ref($d) eq 'HASH';
+	$devices->{$mac} = { %$d, access => $newAccess };
+	$prefs->set('devices', $devices);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
+	$log->warn("TrmMobilServer: endret tilgang for " . ($d->{sshUser} // $mac) . " ($mac) til $newAccess");
+	return undef;
+}
+
+sub lagreMobilGrupper {
+	my ($groupMap) = @_;
+	return unless ref($groupMap) eq 'HASH' && %$groupMap;
+	my $devices = { %{ $prefs->get('devices') || {} } };
+	my $changed = 0;
+	for my $rawMac (keys %$groupMap) {
+		my $mac = _virtMac($rawMac) or next;
+		my $d = $devices->{$mac};
+		next unless ref($d) eq 'HASH';
+		my $clean = _cleanGroup($groupMap->{$rawMac});
+		if (($d->{group} // '') ne $clean) {
+			$devices->{$mac} = { %$d, group => $clean };
+			$changed = 1;
+		}
+	}
+	if ($changed) {
+		$prefs->set('devices', $devices);
+		eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
+	}
 }
 
 sub _runRootForMac {
@@ -891,6 +976,7 @@ sub sperrMobil {
 	my ($mac) = @_;
 	my ($d, $err) = _runRootForMac($mac, 'sperr');
 	return $err if $err;
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 	$log->warn("TrmMobilServer: sperret mobilnøkkel for $d->{sshUser} ($mac)");
 	return undef;
 }
@@ -899,6 +985,7 @@ sub tillatMobil {
 	my ($mac) = @_;
 	my ($d, $err) = _runRootForMac($mac, 'tillat');
 	return $err if $err;
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 	$log->warn("TrmMobilServer: tillot mobilnøkkel for $d->{sshUser} ($mac)");
 	return undef;
 }
@@ -911,6 +998,7 @@ sub byttMobilModus {
 	my $devices = { %{ $prefs->get('devices') || {} } };
 	$devices->{$mac} = { %$d, mode => $newMode };
 	$prefs->set('devices', $devices);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 	$log->warn("TrmMobilServer: endret modus for $d->{sshUser} ($mac) til $newMode");
 	return undef;
 }
@@ -926,6 +1014,7 @@ sub slettMobil {
 	my $proxied = { %{ $prefs->get('proxied_macs') || {} } };
 	delete $proxied->{$mac};
 	$prefs->set('proxied_macs', $proxied);
+	eval { Plugins::TrmHjemmeforbindelse::AccessGuard::invalidateCache() };
 	$log->warn("TrmMobilServer: slettet enhet $d->{sshUser} ($mac)");
 	return undef;
 }
