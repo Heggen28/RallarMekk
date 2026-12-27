@@ -68,6 +68,10 @@ type Callbacks struct {
 	OnVolumeChanged  func(level float64, muted bool)
 	OnTLSStateChange func(active bool)
 	OnConnectError   func(err error)
+	// OnMultizone reports multizone membership messages on group connections.
+	// When full is true, members is the complete deviceId list from MULTIZONE_STATUS.
+	// Otherwise added or removed carries a single deviceId from DEVICE_ADDED, DEVICE_UPDATED, or DEVICE_REMOVED.
+	OnMultizone func(full bool, members []string, added, removed string)
 }
 
 // Client manages an on-demand CastV2 TLS connection with clean idle teardown
@@ -235,7 +239,25 @@ func (c *Client) EnsureConnected(ctx context.Context) error {
 	go c.readLoop(tlsConn, stopCh)
 	go c.heartbeatLoop(tlsConn, stopCh)
 	c.resetIdleTimerLocked(false)
+	if c.cb.OnMultizone != nil {
+		go c.askMultizone(tlsConn)
+	}
 	return nil
+}
+
+// askMultizone requests the member list of a Google Cast group after CONNECT and readLoop are up.
+// Any error or missing reply is ignored so playback is never delayed or interrupted.
+func (c *Client) askMultizone(conn *tls.Conn) {
+	c.mu.Lock()
+	same := c.connected && c.conn == conn
+	c.mu.Unlock()
+	if !same {
+		return
+	}
+	_ = c.sendJSON(DefaultReceiverID, NamespaceMultizone, map[string]any{
+		"type":      "GET_STATUS",
+		"requestId": c.nextReqID(),
+	})
 }
 
 // Disconnect cleanly sends Cast CLOSE messages and TLS CloseNotify.
@@ -497,6 +519,9 @@ func (c *Client) handleMessage(msg *CastMessage) {
 		if env.Type == "MEDIA_STATUS" {
 			c.handleMediaStatus(msg.PayloadUTF8, env.RequestID)
 		}
+	case NamespaceMultizone:
+		c.handleMultizone(msg.PayloadUTF8, env.Type)
+		return
 	}
 
 	if env.RequestID > 0 {
@@ -574,6 +599,66 @@ func (c *Client) handleReceiverStatus(raw string) {
 
 	if parsed.Status.Volume != nil && c.cb.OnVolumeChanged != nil {
 		c.cb.OnVolumeChanged(parsed.Status.Volume.Level, parsed.Status.Volume.Muted)
+	}
+}
+
+func (c *Client) handleMultizone(raw, msgType string) {
+	if c.cb.OnMultizone == nil {
+		return
+	}
+	switch msgType {
+	case "MULTIZONE_STATUS":
+		var parsed struct {
+			Status struct {
+				Devices []struct {
+					DeviceID string `json:"deviceId"`
+				} `json:"devices"`
+			} `json:"status"`
+		}
+		if json.Unmarshal([]byte(raw), &parsed) != nil {
+			return
+		}
+		ids := make([]string, 0, len(parsed.Status.Devices))
+		for _, d := range parsed.Status.Devices {
+			if d.DeviceID != "" {
+				ids = append(ids, d.DeviceID)
+			}
+		}
+		c.cb.OnMultizone(true, ids, "", "")
+	case "DEVICE_ADDED", "DEVICE_UPDATED":
+		var parsed struct {
+			DeviceID string `json:"deviceId"`
+			Device   struct {
+				DeviceID string `json:"deviceId"`
+			} `json:"device"`
+		}
+		if json.Unmarshal([]byte(raw), &parsed) != nil {
+			return
+		}
+		id := parsed.Device.DeviceID
+		if id == "" {
+			id = parsed.DeviceID
+		}
+		if id != "" {
+			c.cb.OnMultizone(false, nil, id, "")
+		}
+	case "DEVICE_REMOVED":
+		var parsed struct {
+			DeviceID string `json:"deviceId"`
+			Device   struct {
+				DeviceID string `json:"deviceId"`
+			} `json:"device"`
+		}
+		if json.Unmarshal([]byte(raw), &parsed) != nil {
+			return
+		}
+		id := parsed.DeviceID
+		if id == "" {
+			id = parsed.Device.DeviceID
+		}
+		if id != "" {
+			c.cb.OnMultizone(false, nil, "", id)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -228,7 +229,8 @@ func (m *Manager) updateScreens(ctx context.Context) {
 		s := m.screens[norm]
 		if s == nil {
 			screenNorm := norm
-			s = bridge.NewScreen(ctx, dev, d.Model, m.proxy, m.config, func() bool { return m.roomActive(screenNorm) }, func(h mdns.HealthResult) { m.setDeviceHealth(screenNorm, h) })
+			s = bridge.NewScreen(ctx, dev, d.Model, m.proxy, m.config, func() bool { return m.screenInUse(screenNorm) }, func(h mdns.HealthResult) { m.setDeviceHealth(screenNorm, h) })
+			s.SetGroups(m.groupsFor)
 			m.screens[norm] = s
 		}
 		s.UpdateEndpoint(d.IP, d.Port)
@@ -248,11 +250,73 @@ func (m *Manager) config() *config.Config {
 	return m.cfg
 }
 
-func (m *Manager) roomActive(norm string) bool {
+// groupsFor returns the Lyrion MACs of Cast groups whose known members include the device
+// identified by followMAC. m.mu is released before querying any Player.
+func (m *Manager) groupsFor(followMAC string) []string {
+	if followMAC == "" {
+		return nil
+	}
+	type candidate struct {
+		mac    string
+		player *bridge.Player
+	}
 	m.mu.Lock()
-	p := m.players[norm]
+	var targetNorm string
+	for _, dev := range m.cfg.Devices {
+		if strings.EqualFold(dev.MAC, followMAC) {
+			targetNorm = config.NormalizeUDN(dev.UDN)
+			break
+		}
+	}
+	if targetNorm == "" {
+		for norm, d := range m.discovered {
+			if strings.EqualFold(config.DeterministicMAC(d.UDN), followMAC) {
+				targetNorm = norm
+				break
+			}
+		}
+	}
+	var cands []candidate
+	if targetNorm != "" {
+		for norm, p := range m.players {
+			if norm != targetNorm {
+				cands = append(cands, candidate{mac: p.MAC(), player: p})
+			}
+		}
+	}
 	m.mu.Unlock()
-	return p != nil && p.Active()
+
+	var out []string
+	for _, c := range cands {
+		if c.player.HasMember(targetNorm) {
+			out = append(out, strings.ToLower(c.mac))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// screenInUse reports whether the screen device is currently playing for its own room or as part
+// of an active Cast group. m.mu is released before querying any Player.
+func (m *Manager) screenInUse(norm string) bool {
+	m.mu.Lock()
+	own := m.players[norm]
+	others := make([]*bridge.Player, 0, len(m.players))
+	for pNorm, p := range m.players {
+		if pNorm != norm {
+			others = append(others, p)
+		}
+	}
+	m.mu.Unlock()
+	if own != nil && own.Active() {
+		return true
+	}
+	for _, p := range others {
+		if p.Active() && p.HasMember(norm) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkHealth updates device liveness without ever opening idle TCP connections to Cast port 8009.

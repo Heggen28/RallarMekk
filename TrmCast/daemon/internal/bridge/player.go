@@ -139,7 +139,8 @@ type Player struct {
 	linkLost       time.Time
 	resuming       bool // play after a pause, until runUnpause knows whether the device still has the track
 
-	awaitsStart bool // Lyrion starts the track itself when every room in the group is ready
+	awaitsStart bool            // Lyrion starts the track itself when every room in the group is ready
+	members     map[string]bool // normalized member UDNs reported by a Google Cast group
 
 	cast *castv2.Client
 	slim *slimproto.Client
@@ -182,17 +183,63 @@ func NewPlayer(cfg *config.Config, dev config.DeviceConfig, proxy *stream.Proxy)
 		stallLimit:   defaultStallLimit,
 		addressSet:   make(chan struct{}),
 		health:       mdns.HealthResult{HealthState: "offline"},
+		members:      make(map[string]bool),
 	}
 
 	idle := time.Duration(cfg.IdleDisconnectSec) * time.Second
-	p.cast = castv2.NewClient(p.host, p.port, idle, castv2.Callbacks{
+	cb := castv2.Callbacks{
 		OnMediaStatus:    p.onCastMediaStatus,
 		OnVolumeChanged:  p.onCastVolumeChanged,
 		OnTLSStateChange: p.onCastTLSState,
 		OnConnectError:   p.onCastConnectError,
-	})
+	}
+	if isCastGroupModel(dev.Model) {
+		selfNorm := config.NormalizeUDN(dev.UDN)
+		cb.OnMultizone = func(full bool, members []string, added, removed string) {
+			p.onMultizone(selfNorm, full, members, added, removed)
+		}
+	}
+	p.cast = castv2.NewClient(p.host, p.port, idle, cb)
 	p.slim = slimproto.NewClient(cfg.LMSHost, cfg.LMSSlimprotoPort, macBytes, uuid, dev.AudioMode, dev.MaxSampleRate, p)
 	return p, nil
+}
+
+func isCastGroupModel(model string) bool {
+	return strings.Contains(strings.ToLower(model), "group")
+}
+
+func (p *Player) onMultizone(selfNorm string, full bool, members []string, added, removed string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if full {
+		clear(p.members)
+		for _, id := range members {
+			if norm := config.NormalizeUDN(id); norm != "" && norm != selfNorm {
+				p.members[norm] = true
+			}
+		}
+	}
+	if norm := config.NormalizeUDN(added); norm != "" && norm != selfNorm {
+		p.members[norm] = true
+	}
+	if norm := config.NormalizeUDN(removed); norm != "" {
+		delete(p.members, norm)
+	}
+}
+
+// MAC returns the Lyrion player MAC assigned to this device.
+func (p *Player) MAC() string {
+	return p.dev.MAC
+}
+
+// HasMember reports whether the given normalized UDN is currently known to belong to this Cast group.
+func (p *Player) HasMember(normUDN string) bool {
+	if normUDN == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.members[normUDN]
 }
 
 func (p *Player) AudioMode() string {

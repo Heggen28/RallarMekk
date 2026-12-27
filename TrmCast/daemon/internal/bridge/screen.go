@@ -64,6 +64,7 @@ type Screen struct {
 	host     string
 	port     int
 	follow   string // MAC of the player
+	groups   func(string) []string
 	onHealth func(mdns.HealthResult)
 }
 
@@ -145,6 +146,13 @@ func (s *Screen) Follow(mac string) {
 	s.mu.Unlock()
 }
 
+// SetGroups configures the lookup that returns Cast group MACs containing a followed player MAC.
+func (s *Screen) SetGroups(fn func(string) []string) {
+	s.mu.Lock()
+	s.groups = fn
+	s.mu.Unlock()
+}
+
 // Close closes the player on the screen and stops.
 func (s *Screen) Close() {
 	s.cancel()
@@ -185,6 +193,7 @@ func (s *Screen) run(ctx context.Context) {
 type screenView struct {
 	*Screen
 	followed string
+	active   string               // MAC currently driving the screen (followed, or a Cast group containing it)
 	meta     castv2.MediaMetadata // the track on the screen, or the one waiting for it
 	shown    bool                 // the player is on the screen as far as we know
 	nextTry  time.Time            // zero: nothing to do before the next track
@@ -235,13 +244,33 @@ func (v *screenView) setPosition(pos float64) {
 	v.pos, v.posAt = pos, time.Now()
 }
 
+func (v *screenView) isGroup() bool {
+	return v.active != "" && v.active != v.followed
+}
+
+// switchActive changes the active Lyrion player driving the screen and discards any prior press or
+// pause state until the screen has answered the new display.
+func (v *screenView) switchActive(mac string) {
+	if mac == v.active {
+		return
+	}
+	v.active = mac
+	v.tag++
+	v.meta = castv2.MediaMetadata{}
+	v.shown, v.held, v.played, v.resumed = false, false, false, false
+	v.agreed, v.touched, v.pauses = false, false, 0
+	v.answered, v.quiet, v.nextTry = time.Time{}, time.Time{}, time.Time{}
+}
+
 func (v *screenView) clear(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, screenTimeout)
 	defer cancel()
 	if err := v.cast.ClosePlayer(ctx); err != nil && ctx.Err() == nil {
 		log.Printf("[screen %s] clear: %v", v.name, err)
 	}
-	v.meta, v.shown, v.held, v.agreed, v.nextTry = castv2.MediaMetadata{}, false, false, false, time.Time{}
+	v.active = v.followed
+	v.meta, v.shown, v.held, v.agreed, v.touched = castv2.MediaMetadata{}, false, false, false, false
+	v.answered, v.nextTry = time.Time{}, time.Time{}
 }
 
 // onStatus handles what happens on the screen itself. A status that came before the screen had answered
@@ -259,7 +288,11 @@ func (v *screenView) onStatus(ctx context.Context, st screenStatus) {
 		case !v.held:
 			v.played = true
 		case v.agreed && v.agreedOn == st.link && fresh && (v.touched || settled):
-			v.playPressed()
+			if v.isGroup() {
+				v.pauseAgain(ctx)
+			} else {
+				v.playPressed()
+			}
 		default:
 			v.agreed = false // Late news from before the pause, or a pause that got lost. update finds out.
 		}
@@ -300,11 +333,15 @@ func (v *screenView) answer(err error) {
 	}
 }
 
-// playPressed starts the followed player again. Whoever presses play on the screen has asked for it.
+// playPressed starts the active player again. Whoever presses play on the screen has asked for it.
+// A Cast group is never started from a screen.
 func (v *screenView) playPressed() {
+	if v.isGroup() || v.active == "" {
+		return
+	}
 	log.Printf("[screen %s] Play pressed on the screen", v.name)
 	// A Lyrion that hangs would carry out the command when it wakes up, long after it was pressed.
-	now, err := playerStatus(v.http, v.conf(), v.followed, "", "-")
+	now, err := playerStatus(v.http, v.conf(), v.active, "", "-")
 	if err != nil {
 		log.Printf("[screen %s] play: %v", v.name, err)
 		v.agreed = false
@@ -319,8 +356,11 @@ func (v *screenView) playPressed() {
 }
 
 func (v *screenView) tellLyrion(command ...any) {
+	if v.active == "" {
+		return
+	}
 	var reply struct{}
-	if err := queryLyrion(v.http, v.conf(), v.followed, &reply, command...); err != nil {
+	if err := queryLyrion(v.http, v.conf(), v.active, &reply, command...); err != nil {
 		log.Printf("[screen %s] %v: %v", v.name, command[0], err)
 	}
 }
@@ -386,32 +426,84 @@ func (v *screenView) resume(ctx context.Context) {
 	}
 }
 
-// update asks Lyrion what the followed player does, and brings the screen in line.
+// update asks Lyrion what the followed player (or a Cast group containing it) does, and brings the screen in line.
 func (v *screenView) update(ctx context.Context) {
 	v.mu.Lock()
-	mac, host := v.follow, v.host
+	mac, host, groupsFn := v.follow, v.host, v.groups
 	v.mu.Unlock()
 	if mac != v.followed {
+		v.followed = mac
 		v.clear(ctx)
-		v.followed, v.quiet = mac, time.Time{}
+		v.quiet = time.Time{}
 	}
 	if mac == "" || host == "" {
 		return
+	}
+	if v.active == "" {
+		v.active = mac
 	}
 	cfg := v.conf()
 	advIP := cfg.BindIP
 	if advIP == "" {
 		advIP = config.DetectOutboundIPForPeer(host, cfg.LMSHost)
 	}
-	now, err := playerStatus(v.http, cfg, mac, advIP, "-")
+	ownNow, err := playerStatus(v.http, cfg, mac, advIP, "-")
 	if err != nil {
 		return // Lyrion is restarting. Leave the screen as it is.
+	}
+	chosenMAC := mac
+	now := ownNow
+	if ownNow.mode != "play" {
+		var groupMACs []string
+		if groupsFn != nil {
+			groupMACs = groupsFn(mac)
+		}
+		var playingMAC string
+		var playingNow playerNow
+		var activeGroupNow playerNow
+		hasActiveGroup := false
+		for _, gMAC := range groupMACs {
+			gNow, gErr := playerStatus(v.http, cfg, gMAC, advIP, "-")
+			if gErr != nil {
+				return // Lyrion did not answer about a group. Leave the screen as it is.
+			}
+			if gNow.mode == "play" && playingMAC == "" {
+				playingMAC = gMAC
+				playingNow = gNow
+			}
+			if gMAC == v.active {
+				activeGroupNow = gNow
+				hasActiveGroup = true
+			}
+		}
+		switch {
+		case playingMAC != "":
+			chosenMAC = playingMAC
+			now = playingNow
+		case v.active != mac && hasActiveGroup:
+			chosenMAC = v.active
+			now = activeGroupNow
+		case v.active != mac && !hasActiveGroup:
+			v.clear(ctx)
+			v.quiet = time.Time{}
+			chosenMAC = mac
+			now = ownNow
+		default:
+			chosenMAC = mac
+			now = ownNow
+		}
+	}
+	if chosenMAC != v.active {
+		v.switchActive(chosenMAC)
 	}
 	v.cast.OwnMedia = fmt.Sprintf("http://%s:%d%s", advIP, v.proxy.Port(), stream.SilenceRoot)
 	if v.shown {
 		v.searches = screenLeftovers
 	}
 	if now.mode != "play" {
+		if v.meta == (castv2.MediaMetadata{}) && !v.shown {
+			v.active = v.followed
+		}
 		if v.searches < screenLeftovers && time.Now().After(v.nextTry) && !v.inUse() {
 			v.closeLeftover(ctx)
 			return

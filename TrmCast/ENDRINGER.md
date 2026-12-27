@@ -1,3 +1,15 @@
+# TrmCast 0.2.2.c13
+
+Based on 0.2.2.c12. Only "Show info from" has changed. `Silence.pm` and playback/volume in the Cast rooms themselves are unchanged.
+
+- **Cast speaker groups in "Show info from":** When the followed Cast player is silent, and a Google Cast group containing it is playing in Lyrion, the screen shows what the group plays (cover, title, artist, progress bar, and time of day for radio), just as when the followed player plays alone.
+- Group membership is read from the group's existing CastV2 TLS connection (`urn:x-cast:com.google.cast.multizone`: `MULTIZONE_STATUS`, `DEVICE_ADDED`, `DEVICE_UPDATED`, `DEVICE_REMOVED`) without opening idle connections and without extending the idle timeout.
+- While a group is shown, the screen can pause the group, but cannot start it: pressing play on the screen pauses the screen again. Switching between a group and the followed player discards any earlier screen press until the screen has answered the new display.
+
+**Norsk:** Når spilleren i «Vis info fra» står stille mens en Google Cast-gruppe den tilhører spiller i Lyrion, viser skjermen det gruppen spiller (omslag, tittel, artist, fremdriftslinje og klokkeslett for radio), akkurat som når spilleren spiller alene. Gruppemedlemmer leses over gruppens eksisterende TLS-forbindelse uten tomgangskoblinger og uten å forlenge tomgangstiden. Mens en gruppe vises, kan skjermen pause gruppen, men ikke starte den: trykkes spill, settes skjermen på pause igjen.
+
+---
+
 # TrmCast 0.2.2.c12
 
 Based on 0.2.2.c11. Only "Show info from" has changed. `Silence.pm` and playback in the Cast rooms themselves are unchanged.
