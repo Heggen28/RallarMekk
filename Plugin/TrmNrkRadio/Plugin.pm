@@ -58,6 +58,8 @@ my $ME = 'TrmNrkRadio';
 # (.../p2_mp3_h), og Lyrion bytter til den. Begge får samme nøkkel, så metadata finnes også etter byttet.
 sub _nokkel {
 	my $u = shift // '';
+	my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($u);
+	return "ice:$chId" if $chId;
 	return "ice:$1" if $u =~ m{/(?:nrk_radio_)?([a-z0-9_]+_mp3_h)\b};
 	return $u;
 }
@@ -173,6 +175,9 @@ sub _sessionMatchesCurrentTrack {
 	return 1 if !$sess->{url};
 	return 1 if $cur_url eq $sess->{url};
 	return 1 if $sess->{redirect_url} && $cur_url eq $sess->{redirect_url};
+	# Another NRK channel, for example started from a Lyrion favourite
+	my $cur_ch = Plugins::TrmNrkRadio::Api::channel_for_url($cur_url);
+	return _nokkel($sess->{url}) eq _nokkel($cur_url) ? 1 : 0 if $cur_ch;
 	# NRK direkte (Icecast) sendes videre fra lyd.nrk.no til NRKs CDN
 	if (($sess->{source} || '') eq 'nrk_live'
 		&& $cur_url =~ m{^https?://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/}) {
@@ -193,6 +198,52 @@ sub _sessionMatchesCurrentTrack {
 sub _startSession {
 	my ($client, $sess) = @_;
 	$sessions{ $client->id } = $sess;
+}
+
+# Sessions are only kept in memory. A live channel that is started again from Lyrion's own queue,
+# for example after Lyrion has been restarted, or from a favourite, gets a new session here.
+# Otherwise nobody would fetch the programme and its picture, and Lyrion would show its radio mast.
+sub _onNewSong {
+	my $request = shift;
+	my $client  = $request->client or return;
+	Slim::Utils::Timers::killTimers($client, \&_resumeLive);
+	return unless Plugins::TrmNrkRadio::Api::channel_for_url(eval { Slim::Player::Playlist::url($client) });
+	# Wait, so that a start from the plugin itself can set up its session first
+	Slim::Utils::Timers::setTimer($client, time() + 2, \&_resumeLive);
+}
+
+sub _resumeLive {
+	my ($client) = @_;
+	my $url  = eval { Slim::Player::Playlist::url($client) };
+	my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($url) or return;
+	return unless $client->isPlaying || $client->isPaused;
+	my $known = $sessions{ $client->id };
+	if (_sessionMatchesCurrentTrack($client, $known)) {
+		# Back on the channel after something else: the programme is not followed any more
+		_oppdaterProgram($client, $known, $known->{channel}, $known->{url}, 0) if $known->{channel};
+		return;
+	}
+	my $name = Plugins::TrmNrkRadio::Api::channel_name($chId);
+	_rememberUrlMeta($url, {
+		title  => $name,
+		artist => $name,
+		album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
+	}) unless $urlMeta{ _nokkel($url) };
+	my $sess = {
+		source     => 'nrk_live',
+		started_at => time(),
+		is_live    => 1,
+		channel    => $chId,
+		lag        => 0,
+		url        => $url,
+		title      => $name,
+		subtitle   => _tr($client, 'PLUGIN_TRMNRKRADIO_LIVE_BROADCAST'),
+		badge      => _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_LIVE'),
+		duration   => 0,
+		chapters   => [],
+	};
+	_startSession($client, $sess);
+	_oppdaterProgram($client, $sess, $chId, $url, 0);
 }
 
 sub initPlugin {
@@ -229,6 +280,7 @@ sub initPlugin {
 	# Felles signal mellom TRM-pluginene: hvem startet sist noe på en spiller
 	Slim::Control::Request::addDispatch(['trm', 'playbegin'], [1, 0, 1, \&_noop]);
 	Slim::Control::Request::subscribe(\&_onPlayBegin, [['trm'], ['playbegin']]);
+	Slim::Control::Request::subscribe(\&_onNewSong, [['playlist'], ['newsong']]);
 	Slim::Control::Request::subscribe(\&_onStopCommand, [['stop', 'pause', 'mode', 'power', 'clear']]);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
@@ -240,6 +292,7 @@ sub initPlugin {
 
 sub shutdownPlugin {
 	Slim::Control::Request::unsubscribe(\&_onPlayBegin);
+	Slim::Control::Request::unsubscribe(\&_onNewSong);
 	Slim::Control::Request::unsubscribe(\&_onStopCommand);
 }
 
@@ -385,8 +438,7 @@ sub _playNrkLiveInternal {
 		$request->addResult('lag',     $d->{lag} || 0);
 		$request->setStatusDone();
 
-		# Programtittel og bilde hentes etter at lyden har startet, og på nytt hvert minutt så
-		# programnavnet følger med når et nytt program begynner (før ble det hentet bare én gang)
+		# The programme, the song and the picture are fetched after the sound has started, and again every 15 seconds
 		if ($d->{meta_at}) {
 			_oppdaterProgram($client, $sessions{ $client->id }, $chId, $d->{url}, time() - $d->{meta_at});
 		}
@@ -396,32 +448,75 @@ sub _oppdaterProgram {
 	my ($client, $sess, $chId, $url, $lag) = @_;
 	Slim::Utils::Timers::killTimers($client, \&_programTimer);
 	return unless $client && $sess && $url;
-	my $k = _nokkel($url);
-	Plugins::TrmNrkRadio::Api::program_at($chId, time() - ($lag || 0), sub {
+	Slim::Utils::Timers::killTimers($client, \&_showNow);
+	# Show the programme and the song in one go. If one of the answers is late, show what is known.
+	Slim::Utils::Timers::setTimer($client, time() + 4, \&_showNow, $sess, $url);
+	my $left = 2;
+	my $show = sub {
+		return if --$left || ($sessions{ $client->id } || {}) != $sess;
+		Slim::Utils::Timers::killTimers($client, \&_showNow);
+		_showNow($client, $sess, $url);
+	};
+	my $at = time() - ($lag || 0);
+	Plugins::TrmNrkRadio::Api::program_at($chId, $at, sub {
 		my $np = shift || {};
-		return unless ($sessions{ $client->id } || {}) == $sess;
-		my $endret = 0;
-		if ($urlMeta{$k} && $np->{program} && ($urlMeta{$k}{title} || '') ne $np->{program}) {
-			$urlMeta{$k}{title} = $np->{program};
-			$endret = 1;
-		}
-		if ($urlMeta{$k} && $np->{raw_cover} && ($urlMeta{$k}{cover} || '') ne $np->{raw_cover}) {
-			$urlMeta{$k}{cover} = $np->{raw_cover};
-			$urlMeta{$k}{icon}  = $np->{raw_cover};
-			$endret = 1;
-		}
-		$sess->{subtitle} = $np->{program} if $np->{program};
-		$sess->{image} = Slim::Web::ImageProxy::proxiedImage($np->{raw_cover}) if $np->{raw_cover};
-		Slim::Control::Request::notifyFromArray($client, ['newmetadata']) if $endret;
+		$sess->{program} = { title => $np->{program}, cover => $np->{raw_cover} } if $np->{program} || $np->{raw_cover};
+		$show->();
 	});
-	# Ny runde om et minutt, så lenge den samme direktesendingen spiller
-	Slim::Utils::Timers::setTimer($client, time() + 60, \&_programTimer, $sess, $chId, $url, $lag);
+	if (($sess->{song_wait} || 0) > time()) {
+		$show->();
+	} else {
+		Plugins::TrmNrkRadio::Api::song_at($chId, $at, sub {
+			my $song = shift;
+			# Some channels have no songs at all, so ask them less often
+			if (!$song) {
+				$sess->{song_wait} = time() + 60;
+				$song = $sess->{song} if ($sess->{song} || {})->{end} && $sess->{song}{end} > $at;
+			}
+			$sess->{song} = $song || {};
+			$show->();
+		});
+	}
+	# Again in 15 seconds, as long as the same live channel plays. The programme itself is cached for a minute.
+	Slim::Utils::Timers::setTimer($client, time() + 15, \&_programTimer, $sess, $chId, $url, $lag);
+}
+
+# The song while music plays, otherwise the programme. The picture is always the one of the programme.
+# Covers of songs are left out on purpose, they may not suit a family room.
+sub _showNow {
+	my ($client, $sess, $url) = @_;
+	return unless ($sessions{ $client->id } || {}) == $sess;
+	return if $client->isPaused;   # leave the picture alone, the next round after the pause takes it
+	my $meta = $urlMeta{ _nokkel($url) } or return;
+	my $prog = $sess->{program} || {};
+	my $song = $sess->{song}    || {};
+	return unless $song->{title} || $prog->{title} || $prog->{cover};
+	# A programme without a picture gets the NRK icon, not the picture of the previous programme
+	my $raw   = $prog->{cover};
+	my $cover = $raw || 'plugins/TrmNrkRadio/html/images/icon.png';
+	my $live  = _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE');
+	my %new = $song->{title}
+		? (title => $song->{title}, artist => $song->{artist} || $sess->{title}, album => $sess->{title})
+		: (title => $prog->{title} || $sess->{title}, artist => $sess->{title}, album => $live);
+	@new{qw(cover icon)} = ($cover, $cover);
+	$sess->{subtitle} = $song->{title} ? join(', ', grep { $_ } $song->{title}, $song->{artist}) : $prog->{title} || $sess->{subtitle};
+	$sess->{image}    = $raw ? Slim::Web::ImageProxy::proxiedImage($raw) : $cover;
+	@$meta{keys %new} = values %new;
+	# Rooms on the same channel share the text, but each of them must be told
+	my $shown = join("\n", @new{qw(title artist album cover)});
+	return if ($sess->{shown} // '') eq $shown;
+	$sess->{shown} = $shown;
+	Slim::Control::Request::notifyFromArray($client, ['newmetadata']);
 }
 
 sub _programTimer {
 	my ($c, $sess, $chId, $url, $lag) = @_;
 	return unless ($sessions{ $c->id } || {}) == $sess;
 	return unless _sessionMatchesCurrentTrack($c, $sess);
+	if (!$c->isPlaying) {
+		Slim::Utils::Timers::setTimer($c, time() + 15, \&_programTimer, $sess, $chId, $url, $lag);
+		return;
+	}
 	_oppdaterProgram($c, $sess, $chId, $url, $lag);
 }
 

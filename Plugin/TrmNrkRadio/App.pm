@@ -333,7 +333,7 @@ sub resolve {
 			whenSongPlays($client, $song, sub {
 				_p('_beginPlay', $client);
 				_p('_startSession', $client, $sess);
-				# Programtittel og bilde, oppdatert hvert minutt (som fra Touch-appen)
+				# Programme, song and picture, kept up to date (as from the Touch app)
 				_p('_oppdaterProgram', $client, $sess, $chId, $d->{url}, time() - $d->{meta_at}) if $d->{meta_at};
 			});
 			$ok->($d->{url});
