@@ -214,6 +214,30 @@ sub channel_now_playing {
 	}, sub { $ok->({}) });
 }
 
+# The song on the air at a given time: { title, artist, cover, end }. Empty when nobody plays music,
+# undef when NRK does not answer. NRK announces a song up to about 20 seconds after it has started,
+# so the last one is kept that long. Otherwise the programme would flash by between two songs.
+sub song_at {
+	my ($chId, $epoch, $ok) = @_;
+	_get("/channels/$chId/liveelements", 10, sub {
+		my $arr = shift;
+		my ($hit, $start);
+		for my $e (ref($arr) eq 'ARRAY' ? @$arr : ()) {
+			next unless ref($e) eq 'HASH' && ($e->{type} || '') eq 'Music' && $e->{title};
+			my $st = parse_nrk_date($e->{startTime}) or next;
+			my $en = $st + (parse_iso_duration($e->{duration}) || 240) + 20;
+			next if $st > $epoch || $en <= $epoch || ($start && $st < $start);
+			my ($title, $artist) = ($e->{title}, $e->{description} || '');
+			# NRK Klassisk has the performer as title and the work as description
+			($title, $artist) = ($artist, $title) if $chId eq 'klassisk' && $artist;
+			$artist =~ s/ \+ /, /g;
+			$start = $st;
+			$hit = { title => $title, artist => $artist, cover => $e->{imageUrl}, end => $en };
+		}
+		$ok->($hit || {});
+	}, sub { $ok->(undef) });
+}
+
 # Programtittel og bilde for et gitt tidspunkt (EPG), med liveelements som reserve.
 # Brukes i bakgrunnen ETTER at lyden har startet.
 sub program_at {
