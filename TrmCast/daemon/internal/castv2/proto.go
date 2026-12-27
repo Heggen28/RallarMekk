@@ -18,6 +18,7 @@ const (
 	NamespaceHeartbeat  = "urn:x-cast:com.google.cast.tp.heartbeat"
 	NamespaceReceiver   = "urn:x-cast:com.google.cast.receiver"
 	NamespaceMedia      = "urn:x-cast:com.google.cast.media"
+	NamespaceMultizone  = "urn:x-cast:com.google.cast.multizone"
 
 	DefaultMediaReceiverAppID = "CC1AD845"
 	DefaultSenderID           = "sender-0"

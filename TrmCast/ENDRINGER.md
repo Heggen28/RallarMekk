@@ -1,3 +1,57 @@
+# TrmCast 0.2.2.c13
+
+Based on 0.2.2.c12. Only "Show info from" has changed. `Silence.pm` and playback/volume in the Cast rooms themselves are unchanged.
+
+- **Cast speaker groups in "Show info from":** When the followed Cast player is silent, and a Google Cast group containing it is playing in Lyrion, the screen shows what the group plays (cover, title, artist, progress bar, and time of day for radio), just as when the followed player plays alone.
+- Group membership is read from the group's existing CastV2 TLS connection (`urn:x-cast:com.google.cast.multizone`: `MULTIZONE_STATUS`, `DEVICE_ADDED`, `DEVICE_UPDATED`, `DEVICE_REMOVED`) without opening idle connections and without extending the idle timeout.
+- While a group is shown, the screen can pause the group, but cannot start it: pressing play on the screen pauses the screen again. Switching between a group and the followed player discards any earlier screen press until the screen has answered the new display.
+
+**Norsk:** Når spilleren i «Vis info fra» står stille mens en Google Cast-gruppe den tilhører spiller i Lyrion, viser skjermen det gruppen spiller (omslag, tittel, artist, fremdriftslinje og klokkeslett for radio), akkurat som når spilleren spiller alene. Gruppemedlemmer leses over gruppens eksisterende TLS-forbindelse uten tomgangskoblinger og uten å forlenge tomgangstiden. Mens en gruppe vises, kan skjermen pause gruppen, men ikke starte den: trykkes spill, settes skjermen på pause igjen.
+
+---
+
+# TrmCast 0.2.2.c12
+
+Based on 0.2.2.c11. Only "Show info from" has changed. `Silence.pm` and playback in the Cast rooms themselves are unchanged.
+
+- **A radio station shows the time of day** on the screen, for example 13:20:05, instead of how long it has played. LIVE and the pause button are as before. Tracks, podcasts and audiobooks still show the time played.
+- The time is the local time of the Lyrion server. After a pause, at midnight and when the clocks change, the screen loads its silent file again to show the right time. After a pause shorter than about 5 seconds the clock may be that much behind.
+- Anything that Lyrion gives no length for counts as radio.
+- Known limit, also in c10 and c11: for 5 minutes after a pause the player stays on the screen. If the device itself goes from paused to playing in that time, without anybody touching it and with the connection intact, the room starts. TrmCast cannot tell that from a press on the button. It has not been seen on a real device.
+
+**Norsk:** Når radio spiller, viser skjermen klokkeslettet, for eksempel 13:20:05, i stedet for spilletiden. LIVE og pauseknappen er som før. Låter, podkaster og lydbøker viser fortsatt spilletid. Klokken er tiden på Lyrion-serveren, og den stilles på nytt etter pause, ved midnatt og når sommertiden begynner eller slutter. Alt Lyrion ikke oppgir lengden på, regnes som radio. Kjent grense, også i c10 og c11: går skjermen av seg selv fra pause til spill i løpet av de fem minuttene etter en pause, starter rommet.
+
+---
+
+# TrmCast 0.2.2.c11
+
+Based on 0.2.2.c10, which must not be installed. Everything about c10 below also applies to c11. Only "Show info from" has changed.
+
+- **A slow screen no longer starts the room by itself.** When the screen needed 3 seconds or more to answer, c10 could take old news from it for somebody pressing pause or play. Now a press counts only when it comes after the screen has answered the last command.
+- **Play pressed while Lyrion hangs is dropped**, so that Lyrion does not carry it out when it wakes up.
+- **After a crash** the next TrmCast recognises the player that was left on the screen, and closes it or takes it over. To find out, it asks each such screen once after the start.
+- The same track was sometimes shown again for a moment as it ended.
+
+**Norsk:** En treg skjerm kan ikke lenger starte rommet av seg selv. I c10 kunne gamle meldinger fra skjermen bli tatt for et trykk. Trykk på spill mens Lyrion henger, blir ikke utført i ettertid. Etter et krasj rydder TrmCast opp i spilleren som ble stående på skjermen.
+
+---
+
+# TrmCast 0.2.2.c10
+
+Based on 0.2.2.c9. `Silence.pm` is unchanged. Playback in the Cast rooms themselves is unchanged.
+
+- **"Show info from" uses the player screen of the device.** The screen plays a silent file with the title, artist, cover and length of the track, instead of showing a picture drawn by TrmCast. The device then shows its own player with a progress bar, as it does for its own music.
+- **The button on that screen pauses and starts the player in Lyrion.** Play counts only when the screen has been seen paused and has stayed connected since. A screen that starts playing for any other reason is paused again and does not start the room.
+- **Nest Hub:** it says that it is in standby even while it shows something. c9 took that as "switched off" and stopped refreshing the picture.
+- **No longer there:** the drawn picture, with the album name. The heading "Default Media Receiver" comes from the device and cannot be removed without a receiver of our own registered with Google.
+- The screen closes its player 45 seconds after a stop and 5 minutes after a pause, as before. After that there is no button, so nothing on the screen can start the room.
+- The title and cover on a screen cannot be changed without loading the silent file again, so the picture may blink when the track or radio programme changes. The sound in the room is not touched.
+- The rooms' own Cast cards, for example in Google Home, have not changed: play on a paused room is still refused, and a radio station keeps the title and cover it had when it started.
+
+**Norsk:** «Vis info fra» bruker nå skjermens egen spillerskjerm med omslag, tittel, artist og fremdriftslinje. Knappen på skjermen setter spilleren i Lyrion på pause og starter den igjen. Spill teller bare når skjermen har stått på pause og har vært tilkoblet hele tiden siden. Begynner skjermen å spille av andre grunner, settes den på pause igjen, og rommet starter ikke. Det tegnede bildet med albumnavn er borte.
+
+---
+
 # TrmCast 0.2.2.c9
 
 Bygger på 0.2.2.c8, med én endring. Programmet og `Silence.pm` er ellers som i c8.

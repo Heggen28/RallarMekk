@@ -3,6 +3,7 @@ package bridge
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -50,12 +51,19 @@ func (v lyrionValue) seconds() float64 {
 	return n
 }
 
-// playerStatus returns what a player does ("play", "pause", "stop") and what entry number index in
-// its playlist is. Index "-" is the current entry. Without such an entry the metadata is empty.
-func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index any) (mode string, meta castv2.MediaMetadata, err error) {
+// playerNow is what a player in Lyrion does.
+type playerNow struct {
+	mode string  // "play", "pause" or "stop"
+	at   float64 // seconds into the current track
+	meta castv2.MediaMetadata
+}
+
+// playerStatus returns what a player does, and what entry number index in its playlist is. Index "-" is the current entry. Without such an entry the metadata is empty.
+func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index any) (now playerNow, err error) {
 	var parsed struct {
 		Result struct {
 			Mode         string      `json:"mode"`
+			Time         lyrionValue `json:"time"`
 			Duration     lyrionValue `json:"duration"`
 			CurIndex     lyrionValue `json:"playlist_cur_index"`
 			PlaylistLoop []struct {
@@ -69,23 +77,41 @@ func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index
 		} `json:"result"`
 	}
 	if err := queryLyrion(cli, cfg, mac, &parsed, "status", index, 1, "tags:alKudc"); err != nil {
-		return "", meta, err
+		return now, err
 	}
+	now.mode, now.at = parsed.Result.Mode, parsed.Result.Time.seconds()
 	if len(parsed.Result.PlaylistLoop) == 0 {
-		return parsed.Result.Mode, meta, nil
+		return now, nil
 	}
 	tr := parsed.Result.PlaylistLoop[0]
 	dur := tr.Duration.seconds()
 	if dur <= 0 && (index == "-" || fmt.Sprint(index) == string(parsed.Result.CurIndex)) {
 		dur = parsed.Result.Duration.seconds() // belongs to the current entry
 	}
-	return parsed.Result.Mode, castv2.MediaMetadata{
+	now.meta = castv2.MediaMetadata{
 		Title:    string(tr.Title),
 		Artist:   string(tr.Artist),
 		Album:    string(tr.Album),
 		CoverURL: coverURL(fmt.Sprintf("http://%s:%d", advIP, cfg.LMSHTTPPort), string(tr.ArtworkURL), string(tr.CoverID)),
 		Duration: dur,
-	}, nil
+	}
+	return now, nil
+}
+
+// timeOfDay asks Lyrion for the local time, in seconds since midnight.
+func timeOfDay(cli *http.Client, cfg *config.Config) (float64, error) {
+	var parsed struct {
+		Result struct {
+			Seconds lyrionValue `json:"seconds"`
+		} `json:"result"`
+	}
+	if err := queryLyrion(cli, cfg, "", &parsed, "trmcast", "clock"); err != nil {
+		return 0, err
+	}
+	if parsed.Result.Seconds == "" {
+		return 0, errors.New("bridge: Lyrion did not tell the time")
+	}
+	return parsed.Result.Seconds.seconds(), nil
 }
 
 // canContinue reports whether Lyrion can send the current track again with "time +0": it can seek in
