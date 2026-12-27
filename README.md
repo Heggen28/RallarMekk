@@ -30,7 +30,8 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 | :--- | :--- |
 | **Squeezebox Touch** | Everything: server plugins, tile boards, alarm screen, weather, photo frame and night dimming. Tested with firmware 9.0.1 |
 | **Squeezebox Duet controller** | Kids lock only, installed manually over SSH. Tested with firmware 9.0.1 |
-| Squeezebox Radio, Classic, Boom, Transporter and Duet receiver | Not tested. Audio and menus from the server plugins should work. **The applets do not work** |
+| **Squeezebox Radio** | Travel tunnel (`Hjemmeforbindelse`), locked travel menu (`RadioApplets/RadioLock`), and Wi-Fi `RadioApplets/ForgetNetwork`, installed manually over SSH. Tested with firmware 9.0.1. Touch tile boards and screensavers do not work on Radio |
+| Squeezebox Classic, Boom, Transporter and Duet receiver | Not tested. Audio and menus from the server plugins should work. **The applets do not work** |
 | Squeezelite, piCorePlayer players and WiiM | Audio and the rules per player. **The applets do not work**, not even on a piCorePlayer with a touchscreen (Jivelite) |
 
 ### Features with extra requirements
@@ -98,15 +99,15 @@ Each plugin works on its own. If you switch one off, the others keep working, an
 | Plugin | Name in Lyrion | What it does |
 | :--- | :--- | :--- |
 | `TrmTouchBoard` (`2.2.6`) | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets (`0.9.0-beta.7`) for the Applet Installer |
-| `TrmNrkRadio` | RallarMekk NRK Radio | Live channels, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
+| `TrmNrkRadio` (`2.2.10`) | RallarMekk NRK Radio | Live channels with live song/artist info and persistent programme art, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
 | `TrmPocketCasts` (`2.2.8`) | RallarMekk Pocket Casts | Full Pocket Casts client per account: search, Discover, podcast pages & subscribe/unsubscribe, full episode archives, Up Next queue, episode status, show notes, chapters, Plus folders, smart filters, starred & history, and two-way sync |
 | `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
 | `TrmVekker` | RallarMekk Alarm Restore | Puts back the music that was playing before the alarm |
 | `YrVaer` | RallarMekk Weather | Weather forecast for the Touch screensaver, stored on the server |
-| `TrmCast` | RallarMekk Cast Bridge | Plays from Lyrion to Chromecast, Nest and Google TV devices, and shows cover art on Cast screens. The [TrmCast notes](TrmCast/README.md) (in Norwegian) list which systems it has been tested on |
+| `TrmCast` (`0.2.2.c13`) | RallarMekk Cast Bridge | Plays from Lyrion to Chromecast, Nest and Google TV devices, with a follow player screen (pause/play, radio clock, and Cast speaker group support). The [TrmCast notes](TrmCast/README.md) (in Norwegian) list which systems it has been tested on |
 | `Bilderamme` | RallarMekk Photo Frame | Photos from shared Google Photos albums for the Touch screensaver |
-| `TrmMobilServer` | RallarMekk Mobile Server | QR pairing and SSH keys for RallarMekk Mobil. The tunnel requires piCorePlayer |
-| `TrmHjemmeforbindelse` | RallarMekk Home Connection | Status and key blocking for a Touch that connects home. Requires piCorePlayer |
+| `TrmMobilServer` (`1.1.0`) | RallarMekk Mobile Server | QR pairing, SSH keys and optional tunnel isolation for RallarMekk Mobil. The tunnel requires piCorePlayer |
+| `TrmHjemmeforbindelse` (`1.1.0`) | RallarMekk Home Connection | Status, key blocking and per-player/network/group tunnel isolation (`AccessGuard`) for Touch and Radio players connecting home. Requires piCorePlayer |
 
 Folder names and internal names start with `Trm`. They are kept as they are so that settings and paired devices survive updates.
 
@@ -165,8 +166,10 @@ The Touch downloads the package from your own Lyrion server over HTTP, because i
 | `YrWeather` | Screensaver with clock and weather forecast |
 | `Bilderamme` | Screensaver with photos and a small clock |
 | `MineFunksjoner` | One menu for all of the above, under Settings |
-| `Hjemmeforbindelse` | The travel tunnel. Not part of the Applet Installer package, because it needs keys and addresses for your own home |
+| `Hjemmeforbindelse` | The travel tunnel for Touch and Radio. Not part of the Applet Installer package, because it needs keys and addresses for your own home |
 | `DuetApplets/KidsLock` | Kids lock for the Squeezebox Duet controller. Installed manually |
+| `RadioApplets/RadioLock` | Locked travel home menu with 6 presets and 24-hour clock for Squeezebox Radio. Installed manually |
+| `RadioApplets/ForgetNetwork` | Adds "Forget Network" / "Glem nettverk" (single or all saved Wi-Fi networks) to Squeezebox Radio without factory reset. Installed manually |
 
 ---
 

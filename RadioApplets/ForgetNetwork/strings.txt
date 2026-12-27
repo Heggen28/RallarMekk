@@ -1,0 +1,71 @@
+#
+# ISO 639-1 language strings for ForgetNetwork (v1.0.1)
+#
+
+FORGET_NETWORK_TITLE
+	EN	Forget Network
+	NO	Glem nettverk
+
+FORGET_NETWORK_HELP
+	EN	Select a saved Wi-Fi network to remove its stored settings and password from this radio.
+	NO	Velg et lagret trådløst nettverk for å slette oppsett og passord fra radioen.
+
+FORGET_NETWORK_NONE
+	EN	No saved Wi-Fi networks found.
+	NO	Ingen lagrede trådløse nettverk funnet.
+
+FORGET_NETWORK_ACTIVE
+	EN	%s (active)
+	NO	%s (aktivt)
+
+FORGET_NETWORK_ALL
+	EN	Forget all saved networks
+	NO	Glem alle lagrede nettverk
+
+FORGET_NETWORK_CONFIRM_ONE_TITLE
+	EN	Forget Network?
+	NO	Glem nettverk?
+
+FORGET_NETWORK_CONFIRM_ONE_BODY
+	EN	Remove saved settings and password for "%s"?
+	NO	Slette lagret oppsett og passord for «%s»?
+
+FORGET_NETWORK_CONFIRM_ACTIVE_BODY
+	EN	"%s" is currently active. Forgetting it will disconnect Wi-Fi until you choose a network again.
+	NO	«%s» er i bruk nå. Hvis du glemmer det, kobles Wi-Fi fra til du velger nettverk på nytt.
+
+FORGET_NETWORK_CONFIRM_ALL_TITLE
+	EN	Forget All Networks?
+	NO	Glem alle nettverk?
+
+FORGET_NETWORK_CONFIRM_ALL_BODY
+	EN	Remove all %s saved Wi-Fi networks and passwords from this radio?
+	NO	Slette alle %s lagrede trådløse nettverk og passord fra radioen?
+
+FORGET_NETWORK_ACTION_ONE
+	EN	Forget network
+	NO	Glem nettverk
+
+FORGET_NETWORK_ACTION_ALL
+	EN	Forget all networks
+	NO	Glem alle nettverk
+
+FORGET_NETWORK_CANCEL
+	EN	Cancel
+	NO	Avbryt
+
+FORGET_NETWORK_WORKING
+	EN	Removing...
+	NO	Sletter ...
+
+FORGET_NETWORK_DONE_ONE
+	EN	Forgot %s
+	NO	Glemte %s
+
+FORGET_NETWORK_DONE_ALL
+	EN	All Wi-Fi networks forgotten
+	NO	Alle Wi-Fi-nettverk er glemt
+
+FORGET_NETWORK_CHOOSE_NEW
+	EN	Choose Network
+	NO	Velg nettverk
