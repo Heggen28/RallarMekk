@@ -481,7 +481,8 @@ sub _oppdaterProgram {
 	Slim::Utils::Timers::setTimer($client, time() + 15, \&_programTimer, $sess, $chId, $url, $lag);
 }
 
-# The song while music plays, otherwise the programme
+# The song while music plays, otherwise the programme. The picture is always the one of the programme.
+# Covers of songs are left out on purpose, they may not suit a family room.
 sub _showNow {
 	my ($client, $sess, $url) = @_;
 	return unless ($sessions{ $client->id } || {}) == $sess;
@@ -491,7 +492,7 @@ sub _showNow {
 	my $song = $sess->{song}    || {};
 	return unless $song->{title} || $prog->{title} || $prog->{cover};
 	# A programme without a picture gets the NRK icon, not the picture of the previous programme
-	my $raw   = $song->{title} && $song->{cover} || $prog->{cover};
+	my $raw   = $prog->{cover};
 	my $cover = $raw || 'plugins/TrmNrkRadio/html/images/icon.png';
 	my $live  = _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE');
 	my %new = $song->{title}

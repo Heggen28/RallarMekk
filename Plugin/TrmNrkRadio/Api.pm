@@ -207,14 +207,15 @@ sub channel_now_playing {
 				if (($present->{type} || '') eq 'Music') {
 					$song = join(' – ', grep { $_ } ($present->{description}, $present->{title}));
 				}
-				$img = $present->{imageUrl};
+				# The cover of a song is never shown, it may not suit a family room
+				$img = $present->{imageUrl} unless ($present->{type} || '') eq 'Music';
 			}
 		}
 		$ok->({ program => $prog, song => $song, raw_cover => $img });
 	}, sub { $ok->({}) });
 }
 
-# The song on the air at a given time: { title, artist, cover, end }. Empty when nobody plays music,
+# The song on the air at a given time: { title, artist, end }. Empty when nobody plays music,
 # undef when NRK does not answer. NRK announces a song up to about 20 seconds after it has started,
 # so the last one is kept that long. Otherwise the programme would flash by between two songs.
 sub song_at {
@@ -232,7 +233,7 @@ sub song_at {
 			($title, $artist) = ($artist, $title) if $chId eq 'klassisk' && $artist;
 			$artist =~ s/ \+ /, /g;
 			$start = $st;
-			$hit = { title => $title, artist => $artist, cover => $e->{imageUrl}, end => $en };
+			$hit = { title => $title, artist => $artist, end => $en };
 		}
 		$ok->($hit || {});
 	}, sub { $ok->(undef) });
