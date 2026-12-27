@@ -58,6 +58,8 @@ my $ME = 'TrmNrkRadio';
 # (.../p2_mp3_h), og Lyrion bytter til den. Begge får samme nøkkel, så metadata finnes også etter byttet.
 sub _nokkel {
 	my $u = shift // '';
+	my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($u);
+	return "ice:$chId" if $chId;
 	return "ice:$1" if $u =~ m{/(?:nrk_radio_)?([a-z0-9_]+_mp3_h)\b};
 	return $u;
 }
@@ -173,6 +175,9 @@ sub _sessionMatchesCurrentTrack {
 	return 1 if !$sess->{url};
 	return 1 if $cur_url eq $sess->{url};
 	return 1 if $sess->{redirect_url} && $cur_url eq $sess->{redirect_url};
+	# Another NRK channel, for example started from a Lyrion favourite
+	my $cur_ch = Plugins::TrmNrkRadio::Api::channel_for_url($cur_url);
+	return _nokkel($sess->{url}) eq _nokkel($cur_url) ? 1 : 0 if $cur_ch;
 	# NRK direkte (Icecast) sendes videre fra lyd.nrk.no til NRKs CDN
 	if (($sess->{source} || '') eq 'nrk_live'
 		&& $cur_url =~ m{^https?://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/}) {
@@ -193,6 +198,52 @@ sub _sessionMatchesCurrentTrack {
 sub _startSession {
 	my ($client, $sess) = @_;
 	$sessions{ $client->id } = $sess;
+}
+
+# Sessions are only kept in memory. A live channel that is started again from Lyrion's own queue,
+# for example after Lyrion has been restarted, or from a favourite, gets a new session here.
+# Otherwise nobody would fetch the programme and its picture, and Lyrion would show its radio mast.
+sub _onNewSong {
+	my $request = shift;
+	my $client  = $request->client or return;
+	Slim::Utils::Timers::killTimers($client, \&_resumeLive);
+	return unless Plugins::TrmNrkRadio::Api::channel_for_url(eval { Slim::Player::Playlist::url($client) });
+	# Wait, so that a start from the plugin itself can set up its session first
+	Slim::Utils::Timers::setTimer($client, time() + 2, \&_resumeLive);
+}
+
+sub _resumeLive {
+	my ($client) = @_;
+	my $url  = eval { Slim::Player::Playlist::url($client) };
+	my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($url) or return;
+	return unless $client->isPlaying;
+	my $known = $sessions{ $client->id };
+	if (_sessionMatchesCurrentTrack($client, $known)) {
+		# Back on the channel after something else: the programme is not followed any more
+		_oppdaterProgram($client, $known, $known->{channel}, $known->{url}, 0) if $known->{channel};
+		return;
+	}
+	my $name = Plugins::TrmNrkRadio::Api::channel_name($chId);
+	_rememberUrlMeta($url, {
+		title  => $name,
+		artist => $name,
+		album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
+	}) unless $urlMeta{ _nokkel($url) };
+	my $sess = {
+		source     => 'nrk_live',
+		started_at => time(),
+		is_live    => 1,
+		channel    => $chId,
+		lag        => 0,
+		url        => $url,
+		title      => $name,
+		subtitle   => _tr($client, 'PLUGIN_TRMNRKRADIO_LIVE_BROADCAST'),
+		badge      => _tr($client, 'PLUGIN_TRMNRKRADIO_BADGE_LIVE'),
+		duration   => 0,
+		chapters   => [],
+	};
+	_startSession($client, $sess);
+	_oppdaterProgram($client, $sess, $chId, $url, 0);
 }
 
 sub initPlugin {
@@ -229,6 +280,7 @@ sub initPlugin {
 	# Felles signal mellom TRM-pluginene: hvem startet sist noe på en spiller
 	Slim::Control::Request::addDispatch(['trm', 'playbegin'], [1, 0, 1, \&_noop]);
 	Slim::Control::Request::subscribe(\&_onPlayBegin, [['trm'], ['playbegin']]);
+	Slim::Control::Request::subscribe(\&_onNewSong, [['playlist'], ['newsong']]);
 	Slim::Control::Request::subscribe(\&_onStopCommand, [['stop', 'pause', 'mode', 'power', 'clear']]);
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
@@ -240,6 +292,7 @@ sub initPlugin {
 
 sub shutdownPlugin {
 	Slim::Control::Request::unsubscribe(\&_onPlayBegin);
+	Slim::Control::Request::unsubscribe(\&_onNewSong);
 	Slim::Control::Request::unsubscribe(\&_onStopCommand);
 }
 
@@ -401,17 +454,19 @@ sub _oppdaterProgram {
 		my $np = shift || {};
 		return unless ($sessions{ $client->id } || {}) == $sess;
 		my $endret = 0;
+		# A programme without a picture gets the NRK icon, not the picture of the previous programme
+		my $cover = $np->{raw_cover} || ($np->{program} ? 'plugins/TrmNrkRadio/html/images/icon.png' : undef);
 		if ($urlMeta{$k} && $np->{program} && ($urlMeta{$k}{title} || '') ne $np->{program}) {
 			$urlMeta{$k}{title} = $np->{program};
 			$endret = 1;
 		}
-		if ($urlMeta{$k} && $np->{raw_cover} && ($urlMeta{$k}{cover} || '') ne $np->{raw_cover}) {
-			$urlMeta{$k}{cover} = $np->{raw_cover};
-			$urlMeta{$k}{icon}  = $np->{raw_cover};
+		if ($urlMeta{$k} && $cover && ($urlMeta{$k}{cover} || '') ne $cover) {
+			$urlMeta{$k}{cover} = $cover;
+			$urlMeta{$k}{icon}  = $cover;
 			$endret = 1;
 		}
 		$sess->{subtitle} = $np->{program} if $np->{program};
-		$sess->{image} = Slim::Web::ImageProxy::proxiedImage($np->{raw_cover}) if $np->{raw_cover};
+		$sess->{image} = $np->{raw_cover} ? Slim::Web::ImageProxy::proxiedImage($np->{raw_cover}) : $cover if $cover;
 		Slim::Control::Request::notifyFromArray($client, ['newmetadata']) if $endret;
 	});
 	# Ny runde om et minutt, så lenge den samme direktesendingen spiller

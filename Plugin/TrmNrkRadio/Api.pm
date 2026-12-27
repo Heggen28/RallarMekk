@@ -89,6 +89,42 @@ sub icecast_url {
 	return "http://lyd.nrk.no/${n}_mp3_h";
 }
 
+# The CDN that lyd.nrk.no redirects to uses other names for some channels, for example
+# p1_dk13_mp3_h for nrk_radio_p1_buskerud_mp3_h. Read from the redirects on 27 December 2026.
+my %CDN_NAME = (
+	p1                   => 'p1',
+	alltid_nyheter       => 'nyheter',
+	radio_super          => 'radio_super',
+	sapmi                => 'sapmi',
+	p1_finnmark          => 'p1_dk2',
+	p1_troms             => 'p1_dk3',
+	p1_nordland          => 'p1_dk4',
+	p1_trondelag         => 'p1_dk5',
+	p1_hordaland         => 'p1_dk8',
+	p1_rogaland          => 'p1_dk9',
+	p1_sorlandet         => 'p1_dk10',
+	p1_vestfold_telemark => 'p1_dk12',
+	p1_buskerud          => 'p1_dk13',
+	p1_innlandet         => 'p1_dk14',
+	p1_ostfold           => 'p1_dk15',
+);
+
+my %CHANNEL_OF = map { $ICECAST{$_} => $_ } sort { $b cmp $a } keys %ICECAST;
+$CHANNEL_OF{ $CDN_NAME{$_} } = $_ for keys %CDN_NAME;
+
+# The channel that a live MP3 address from NRK belongs to, before or after the redirect.
+sub channel_for_url {
+	my ($url) = @_;
+	my ($name) = ($url || '') =~ m{^https?://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/(\w+)_mp3_h\b} or return undef;
+	return $CHANNEL_OF{$name} || $CHANNEL_OF{"nrk_radio_$name"};
+}
+
+sub channel_name {
+	my ($chId) = @_;
+	my ($ch) = grep { $_->{id} eq $chId } @CHANNELS;
+	return ($ch && $ch->{name}) || uc($chId);
+}
+
 sub _trim_cache {
 	return if scalar(keys %cache) < 250;
 	my $now = time();
@@ -127,10 +163,11 @@ sub _get {
 }
 
 sub _pick_image {
-	my ($arr) = @_;
+	my ($arr, $min) = @_;
+	$min ||= 300;
 	$arr = $arr->{webImages} if ref($arr) eq 'HASH';   # EPG: { webImages => [ { imageUrl, pixelWidth } ] }
 	return undef unless ref($arr) eq 'ARRAY' && @$arr;
-	my ($best) = grep { (($_->{width} || $_->{pixelWidth} || 0) >= 300) && (($_->{width} || $_->{pixelWidth} || 0) <= 600) } @$arr;
+	my ($best) = grep { (($_->{width} || $_->{pixelWidth} || 0) >= $min) && (($_->{width} || $_->{pixelWidth} || 0) <= 600) } @$arr;
 	$best ||= $arr->[0];
 	my $u = $best->{url} || $best->{uri} || $best->{imageUrl} or return undef;
 	return $u;
@@ -196,7 +233,7 @@ sub program_at {
 			$treff = $e if !$treff || $st >= (parse_nrk_date($treff->{actualStart} || $treff->{plannedStart}) || 0);
 		}
 		if ($treff) {
-			my $img = _pick_image($treff->{image});
+			my $img = _pick_image($treff->{image}, 600);   # 300 is too coarse for a large screen
 			return $ok->({ program => $treff->{title}, raw_cover => $img });
 		}
 		channel_now_playing($chId, $ok);
@@ -209,8 +246,7 @@ sub resolve_live_channel {
 	my ($chId, $opts, $ok, $fail) = @_;
 	$opts ||= {};
 
-	my ($ch_meta) = grep { $_->{id} eq $chId } @CHANNELS;
-	my $ch_name = ($ch_meta && $ch_meta->{name}) || uc($chId);
+	my $ch_name = channel_name($chId);
 
 	my $want_lag = int($opts->{offset_back} || 0);
 	$want_lag = $MAX_LAG if $want_lag > $MAX_LAG;
