@@ -38,6 +38,8 @@ our $TEST_KART_LINES_FN;
 our $TEST_IS_LAN_PEER_FN;
 our $TEST_HAS_EXPOSURE_FN;
 our $TEST_CLOSE_SOCK_FN;
+our $TEST_PROC_NET_TCP_PATH;
+our $TEST_PROC_NET_TCP6_PATH;
 
 my $hooksInstalled = 0;
 my $origJsonRpcHandleURI;
@@ -208,14 +210,21 @@ sub _lookupLoopbackSocketUid {
 
 	my $lportHex = sprintf('%04X', $peerPort);
 	my $rportHex = sprintf('%04X', $serverPort);
+	my $tcpPath  = defined($TEST_PROC_NET_TCP_PATH)  ? $TEST_PROC_NET_TCP_PATH  : '/proc/net/tcp';
+	my $tcp6Path = defined($TEST_PROC_NET_TCP6_PATH) ? $TEST_PROC_NET_TCP6_PATH : '/proc/net/tcp6';
 
-	if (open(my $fh, '<', '/proc/net/tcp')) {
+	if (open(my $fh, '<', $tcpPath)) {
 		my $first = 1;
 		while (my $line = <$fh>) {
 			if ($first) { $first = 0; next; }
 			$line =~ s/^\s+//;
 			my @cols = split(/\s+/, $line);
-			next unless @cols >= 8 && ($cols[3] // '') eq '01';
+			next unless @cols >= 10;
+			my $st = uc($cols[3] // '');
+			my $ino = ($cols[9] // '') =~ /^\d+$/ ? int($cols[9]) : 0;
+			# Accept ESTABLISHED (01), and half-closed FIN_WAIT1/FIN_WAIT2 (04/05) only while a live
+			# process still owns the socket fd (inode > 0); reject orphan sockets (uid=0, inode=0) and TIME_WAIT (06).
+			next unless $st eq '01' || (($st eq '04' || $st eq '05') && $ino > 0);
 			if ($cols[1] eq "0100007F:$lportHex" && $cols[2] eq "0100007F:$rportHex") {
 				close $fh;
 				return int($cols[7]);
@@ -224,13 +233,18 @@ sub _lookupLoopbackSocketUid {
 		close $fh;
 	}
 
-	if (open(my $fh6, '<', '/proc/net/tcp6')) {
+	if (open(my $fh6, '<', $tcp6Path)) {
 		my $first = 1;
 		while (my $line = <$fh6>) {
 			if ($first) { $first = 0; next; }
 			$line =~ s/^\s+//;
 			my @cols = split(/\s+/, $line);
-			next unless @cols >= 8 && ($cols[3] // '') eq '01';
+			next unless @cols >= 10;
+			my $st = uc($cols[3] // '');
+			my $ino = ($cols[9] // '') =~ /^\d+$/ ? int($cols[9]) : 0;
+			# Accept ESTABLISHED (01), and half-closed FIN_WAIT1/FIN_WAIT2 (04/05) only while a live
+			# process still owns the socket fd (inode > 0); reject orphan sockets (uid=0, inode=0) and TIME_WAIT (06).
+			next unless $st eq '01' || (($st eq '04' || $st eq '05') && $ino > 0);
 			my ($lip, $lp) = split(/:/, $cols[1], 2);
 			my ($rip, $rp) = split(/:/, $cols[2], 2);
 			next unless defined($lp) && defined($rp) && uc($lp) eq $lportHex && uc($rp) eq $rportHex;
@@ -1016,6 +1030,7 @@ sub onClientConnect {
 sub installHooks {
 	return if $hooksInstalled;
 
+	eval { require Slim::Web::Pages };
 	eval { require Slim::Web::JSONRPC };
 	eval { require Slim::Web::Cometd };
 
@@ -1043,12 +1058,23 @@ sub installHooks {
 		}
 	}
 
+	# Lyrion registers these raw handlers before plugins load, caching coderefs in Slim::Web::Pages
+	if (eval { Slim::Web::Pages->can('addRawFunction') }) {
+		Slim::Web::Pages->addRawFunction('jsonrpc.js', \&_wrappedJsonRpcHandleURI) if $origJsonRpcHandleURI;
+		Slim::Web::Pages->addRawFunction('/cometd', \&_wrappedCometdWebHandler) if $origCometdWebHandler;
+	}
+
 	Slim::Control::Request::subscribe(\&onClientConnect, [['client'], ['new', 'reconnect']]);
 	$hooksInstalled = 1;
 }
 
 sub uninstallHooks {
 	return unless $hooksInstalled;
+
+	if (eval { Slim::Web::Pages->can('addRawFunction') }) {
+		Slim::Web::Pages->addRawFunction('jsonrpc.js', $origJsonRpcHandleURI) if $origJsonRpcHandleURI;
+		Slim::Web::Pages->addRawFunction('/cometd', $origCometdWebHandler) if $origCometdWebHandler;
+	}
 
 	{
 		no warnings 'redefine';

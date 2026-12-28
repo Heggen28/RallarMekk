@@ -307,10 +307,10 @@ print_tunnel_map() {
     {
         printf '%s' "$proc_fd_data"
         if [ -r /proc/net/tcp ]; then
-            awk 'NR > 1 && $4 == "01" { printf "TCP4\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp 2>/dev/null || true
+            awk 'NR > 1 && ($4 == "01" || (($4 == "04" || $4 == "05") && ($10 + 0) > 0)) { printf "TCP4\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp 2>/dev/null || true
         fi
         if [ -r /proc/net/tcp6 ]; then
-            awk 'NR > 1 && $4 == "01" { printf "TCP6\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp6 2>/dev/null || true
+            awk 'NR > 1 && ($4 == "01" || (($4 == "04" || $4 == "05") && ($10 + 0) > 0)) { printf "TCP6\t%s\t%s\t%s\t%s\n", $2, $3, $8, $10 }' /proc/net/tcp6 2>/dev/null || true
         fi
     } | awk -F'\t' '
         function hex2dec(s,    i, n, c, d, val) {
