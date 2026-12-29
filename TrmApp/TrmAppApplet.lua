@@ -323,59 +323,46 @@ function _loadNpArtwork(self, imgUrl)
 	pcall(function() s:fetchArtwork(path, holder, "92x92") end)
 end
 
-function openNowPlaying(self)
+local function _trmHasPlayableTrack(player)
+	if not player then return false end
+	local okL, lineIn = pcall(appletManager.callService, appletManager, "isLineInActive")
+	if okL and lineIn then return true end
+	local sz = player.getPlaylistSize and player:getPlaylistSize()
+	return (tonumber(sz) or 0) > 0
+end
+
+-- Delegate to Squeezebox Touch's built-in NowPlaying screen so Back (<) returns to the caller
+function openNowPlaying(self, waitNewTrack)
+	if self._npOpenTimer then
+		self._npOpenTimer:stop()
+		self._npOpenTimer = nil
+	end
 	if self.npWindow and Framework:isWindowInStack(self.npWindow) then
 		self.npWindow:hide(Window.transitionNone)
 	end
-
-	local w = Window("trm_np")
-	w:setShowFrameworkWidgets(false)
-	self.npWindow = w
-
-	local bBack  = { x = 6,   y = 4, w = 74, h = 32 }
-	local bSleep = { x = 418, y = 4, w = 56, h = 32 }
-	local bUndo  = { x = 114, y = 112, w = 220, h = 24 }
-	local bBar   = { x = 12,  y = 142, w = 456, h = 44 }
-
-	local canvas = Canvas("np_canvas", function(screen)
-		local ok, err = pcall(self._renderNowPlaying, self, screen, bBack, bSleep, bUndo, bBar)
-		if not ok then log:error("TrmApp renderNP: ", tostring(err)) end
-	end)
-	w:addWidget(canvas)
-
-	local tick = Timer(1000, function()
-		if self.sess.mode == "play" and not self.sess.is_live then
-			if self.sess.duration > 0 then
-				self.sess.pos = math.min(self.sess.duration, (self.sess.pos or 0) + 1)
-			else
-				self.sess.pos = (self.sess.pos or 0) + 1
-			end
-			w:reDraw()
+	local waitTrack = (waitNewTrack == true)
+	local p = self:_player()
+	if not waitTrack then
+		if _trmHasPlayableTrack(p) then
+			pcall(appletManager.callService, appletManager, "goNowPlaying", Window.transitionPushLeft, false)
+		else
+			pcall(appletManager.callService, appletManager, "showPlaylist")
+		end
+		return nil
+	end
+	local tries = 0
+	self._npOpenTimer = Timer(200, function()
+		tries = tries + 1
+		local curP = self:_player()
+		if _trmHasPlayableTrack(curP) then
+			if self._npOpenTimer then self._npOpenTimer:stop(); self._npOpenTimer = nil end
+			pcall(appletManager.callService, appletManager, "goNowPlaying", Window.transitionPushLeft, false)
+		elseif tries >= 25 then
+			if self._npOpenTimer then self._npOpenTimer:stop(); self._npOpenTimer = nil end
 		end
 	end)
-	local syncPoll = Timer(5000, function() self:_refreshNowPlayingData() end)
-
-	w:addListener(EVENT_WINDOW_ACTIVE, function()
-		self:_refreshNowPlayingData()
-		tick:start()
-		syncPoll:start()
-		return EVENT_UNUSED
-	end)
-	w:addListener(EVENT_WINDOW_INACTIVE, function()
-		tick:stop()
-		syncPoll:stop()
-		return EVENT_UNUSED
-	end)
-
-	w:addListener(EVENT_MOUSE_PRESS, function(event)
-		local x, y = event:getMouse()
-		self:_onNowPlayingTap(x, y, bBack, bSleep, bUndo, bBar)
-		return EVENT_CONSUME
-	end)
-
-	self:tieAndShowWindow(w)
-	self:_refreshNowPlayingData()
-	return w
+	self._npOpenTimer:start()
+	return nil
 end
 
 function _npButtons(self)
@@ -882,7 +869,7 @@ function openStorytelShelf(self, accOverride)
 							self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(perr)))
 						else
 							self.undoPos = nil
-							self:openNowPlaying()
+							self:openNowPlaying(true)
 						end
 					end, true)
 					return EVENT_CONSUME
@@ -1565,7 +1552,7 @@ function _openPocketEpChapters(self, ep, acc)
 			_pa(items, _fmtHMS(st) .. " " .. ct, function()
 				w:hide()
 				if self.sess.active and self.sess.source == "pocket" and self._pcLastPlayedUuid == _s(ep.uuid) then
-					self:_rpc({ "trm", "seek", "pos:" .. st }, function() self:_toast(_T(self, "TRMAPP_TOAST_JUMPED_TO", _fmtHMS(st))); self:openNowPlaying() end, true)
+					self:_rpc({ "trm", "seek", "pos:" .. st }, function() self:_toast(_T(self, "TRMAPP_TOAST_JUMPED_TO", _fmtHMS(st))); self:openNowPlaying(true) end, true)
 				else self:_playPocketEp(ep, acc, st) end
 			end)
 		end
@@ -1655,7 +1642,7 @@ function _playPocketEp(self, ep, acc, startPos)
 	if ep.url and ep.url ~= "" then _ins(cmd, "url:" .. _s(ep.url)) end
 	self:_rpc(cmd, function(_, err)
 		if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", _s(err)))
-		else self._pcLastPlayedUuid = _s(ep.uuid); self.undoPos = nil; self:openNowPlaying() end
+		else self._pcLastPlayedUuid = _s(ep.uuid); self.undoPos = nil; self:openNowPlaying(true) end
 	end, true)
 end
 
@@ -1711,7 +1698,7 @@ function _openNrkFavs(self)
 						self:_toast(_T(self, "TRMAPP_STARTING", navn))
 						self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(f.ref) }, function(_, e)
 							if e then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(e)))
-							else self:openNowPlaying() end
+							else self:openNowPlaying(true) end
 						end, true)
 						return EVENT_CONSUME
 					end,
@@ -1748,7 +1735,7 @@ function _openNrkLiveList(self)
 					self:_toast(_T(self, "TRMAPP_STARTING", tostring(c.name)))
 					self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(c.id) }, function(_, err)
 						if err then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(err)))
-						else self:openNowPlaying() end
+						else self:openNowPlaying(true) end
 					end, true)
 					return EVENT_CONSUME
 				end,
@@ -1839,7 +1826,7 @@ function _openNrkSeries(self, seriesOrPodId, title)
 						if perr then self:_toast(_T(self, "TRMAPP_ERR_PREFIX", tostring(perr)))
 						else
 							self.undoPos = nil
-							self:openNowPlaying()
+							self:openNowPlaying(true)
 						end
 					end, true)
 					return EVENT_CONSUME
@@ -1890,9 +1877,9 @@ function _runNrkSearchResults(self, q, menu)
 				sound = "WINDOWSHOW",
 				callback = function()
 					if h.kind == "channel" then
-						self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(h.id) }, function() self:openNowPlaying() end, true)
+						self:_rpc({ "trm", "nrk_play_live", "id:" .. tostring(h.id) }, function() self:openNowPlaying(true) end, true)
 					elseif h.kind == "episode" then
-						self:_rpc({ "trm", "nrk_play_ep", "id:" .. tostring(h.id) }, function() self:openNowPlaying() end, true)
+						self:_rpc({ "trm", "nrk_play_ep", "id:" .. tostring(h.id) }, function() self:openNowPlaying(true) end, true)
 					elseif h.kind == "series" then
 						self:_openNrkSeries("serie:" .. tostring(h.id), h.title)
 					else

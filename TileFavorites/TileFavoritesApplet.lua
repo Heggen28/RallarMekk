@@ -237,6 +237,7 @@ function free(self)
 	if self.pollTimer then self.pollTimer:stop() end
 	if self.favTimer then self.favTimer:stop() end
 	if self.barnTimer then self.barnTimer:stop() end
+	if self.npOpenTimer then self.npOpenTimer:stop(); self.npOpenTimer = nil end
 	if self.brettIgjen then self.brettIgjen:stop(); self.brettIgjen = nil end
 	_frigjorEgneFlisFlater(self.allTiles)
 	self.allTiles, self.tiles = {}, {}
@@ -417,11 +418,18 @@ end
 function openScreensaver(self)
 	appletManager:callService("deactivateScreensaver")
 	appletManager:callService("restartScreenSaverTimer")
-	if not Player:getCurrentPlayer() then return false end
+	local p = Player:getCurrentPlayer()
+	if not p then return false end
 	if self.window and Framework:isCurrentWindow(self.window) then return false end
-	-- Står TRM sin «Spilles nå» (åpnet fra en flis) øverst, blir den stående
+	-- Keep NowPlaying on top while playing or paused when opened from a tile
 	local topp = Framework.windowStack and Framework.windowStack[1]
-	if topp and topp.getStyle and (topp:getStyle() == "trm_np" or topp:getStyle() == "trm_seek") then return false end
+	local pst = p.getPlayerStatus and p:getPlayerStatus()
+	local pmode = (pst and pst.mode) or (self.status and self.status.mode)
+	local npInst = appletManager:getAppletInstance("NowPlaying")
+	local toppStyle = (topp and topp.getStyle and tostring(topp:getStyle() or "")) or ""
+	if topp and (pmode == "play" or pmode == "pause") and ((npInst and npInst.window == topp) or string.find(toppStyle, "^nowplaying") ~= nil or toppStyle == "trm_np" or toppStyle == "trm_seek") then
+		return false
+	end
 	if self.window and Framework:isWindowInStack(self.window) then
 		self.window:hide(Window.transitionNone)
 	end
@@ -453,9 +461,8 @@ function showGrid(self)
 
 	local window = Window("tilefav")
 	window:setShowFrameworkWidgets(false)
-	window:setAllowScreensaver(function()
-		return (self.status or {}).mode ~= "play" or _nattskjermNaa()
-	end)
+	-- Allow Touch's configured ScreenSavers (whenPlaying, whenStopped, whenOff) and night dimming
+	window:setAllowScreensaver(true)
 	self.window = window
 
 	self.canvas = Canvas("debug_canvas", function(screen)
@@ -467,13 +474,13 @@ function showGrid(self)
 	self:_addListeners(window)
 
 	self.pollTimer = Timer(POLL_MS, function()
-		if self.status.mode == "play" and not _nattskjermNaa() then self:_restartScreensaverTimer() end
 		self:_requestStatus()
 	end)
 	self.favTimer = Timer(BOARD_RELOAD_MS, function() self:_loadBoardOrFavorites() end)
 
 	-- Rettighetene hentes også når flisbrettet ikke vises (skjult Innstillinger gjelder hjem-menyen)
 	self:_brukSkjulInnstillinger()
+	self:_ensureLockHomeGuard()
 	-- Timeren ligger på jiveMain og lever videre når appleten frigjøres; den henter appleten på nytt
 	if jiveMain._trmRettTimer then jiveMain._trmRettTimer:stop() end
 	jiveMain._trmRettTimer = Timer(RIGHTS_MS, function()
@@ -663,7 +670,41 @@ function _flipPage(self, delta)
 	self:_redraw()
 end
 
+-- Prevent hold-back (go_home) on stock NowPlaying from escaping to the unlocked Home menu on locked profiles
+function _ensureLockHomeGuard(self)
+	if not (jiveMain and Framework and Framework.addActionListener) then return end
+	if jiveMain._trmLockHomeGuard then return end
+	jiveMain._trmLockHomeGuard = true
+	for _, act in ipairs({ "go_home", "go_home_or_now_playing" }) do
+		pcall(function()
+			Framework:addActionListener(act, self, function()
+				local ok, locked = pcall(function()
+					local tf = appletManager:loadApplet("TileFavorites")
+					return tf and tf:_isLocked()
+				end)
+				if ok and locked then
+					pcall(function()
+						local tf = appletManager:loadApplet("TileFavorites")
+						if tf.window and Framework:isWindowInStack(tf.window) then
+							tf.window:moveToTop()
+							local np = appletManager:getAppletInstance("NowPlaying")
+							if np and np.window and Framework:isWindowInStack(np.window) then
+								np.window:hide(Window.transitionNone)
+							end
+						else
+							tf:showGrid()
+						end
+					end)
+					return EVENT_CONSUME
+				end
+				return EVENT_UNUSED
+			end, -10)
+		end)
+	end
+end
+
 function _goHome(self)
+	self:_cancelNpOpen()
 	if jiveMain and jiveMain.goHome then
 		jiveMain:goHome()
 	elseif self.window then
@@ -1068,6 +1109,7 @@ function _refreshAfter(self, ...)
 end
 
 function _openAlarm(self)
+	self:_cancelNpOpen()
 	if self:_isLocked() then
 		self:_setStatusText(_T(self, "TILEFAV_LOCKED_PROFILE"))
 		return
@@ -1101,6 +1143,52 @@ function _rettEtterSkjermsparer(self)
 	return t and (Framework:getTicks() - t) < SPERRE_ETTER_SS_MS
 end
 
+function _cancelNpOpen(self)
+	if self.npOpenTimer then
+		self.npOpenTimer:stop()
+		self.npOpenTimer = nil
+	end
+end
+
+local function _hasPlayableTrack(player)
+	if not player then return false end
+	local okL, lineIn = pcall(appletManager.callService, appletManager, "isLineInActive")
+	if okL and lineIn then return true end
+	local sz = player.getPlaylistSize and player:getPlaylistSize()
+	return (tonumber(sz) or 0) > 0
+end
+
+-- Open Touch's stock NowPlaying window above TileFavorites so Back (<) returns to the tiles
+function _openOriginalNowPlaying(self, waitNewTrack)
+	self:_cancelNpOpen()
+	local function showNow()
+		if self.window and not Framework:isWindowInStack(self.window) then return end
+		pcall(appletManager.callService, appletManager, "goNowPlaying", Window.transitionPushLeft, false)
+	end
+	local p = Player:getCurrentPlayer() or self.player
+	if waitNewTrack ~= true and _hasPlayableTrack(p) then
+		showNow()
+		return
+	end
+	local tries = 0
+	self.npOpenTimer = Timer(200, function()
+		tries = tries + 1
+		local top = Framework.windowStack and Framework.windowStack[1]
+		if not self.window or (top and top ~= self.window and not top.transient and not top.alwaysOnTop) then
+			self:_cancelNpOpen()
+			return
+		end
+		local curP = Player:getCurrentPlayer() or self.player
+		if _hasPlayableTrack(curP) then
+			self:_cancelNpOpen()
+			showNow()
+		elseif tries >= 25 then
+			self:_cancelNpOpen()
+		end
+	end)
+	self.npOpenTimer:start()
+end
+
 function _onTap(self, x, y)
 	if self:_rettEtterSkjermsparer() then return end
 	local pb = self:_pageBtnRect()
@@ -1117,8 +1205,8 @@ function _onTap(self, x, y)
 	elseif self:_stopVisible() and _inside(self.btnStop, x, y) then
 		if not self:_tooSoon() then self:_stop() end
 	elseif self:_inStatusArea(x, y) and self:_stopVisible() then
-		-- Kort trykk på statuslinja mens noe spiller = åpne TRM Spiller nå (med spoling/kapitler/tidsskift!)
-		self:_openTrmApp("openNowPlaying")
+		-- Tap status bar while playing/paused -> open Touch's stock NowPlaying screen
+		self:_openOriginalNowPlaying(false)
 	else
 		local i = self:_hitTile(x, y)
 		if i and self.tiles[i] and not self:_tooSoon() then
@@ -1140,6 +1228,7 @@ function _markStarting(self, i, tile)
 end
 
 function _tileTapped(self, i)
+	self:_cancelNpOpen()
 	local tile = self.tiles[i]
 	local kind = tile.kind or "lms_fav"
 
@@ -1168,13 +1257,9 @@ function _tileTapped(self, i)
 		return
 	end
 
-	-- Hvis en lydflis allerede spiller: åpne TRM Spiller nå for spoling/tidsskift (eller stopp på vanlig musikk)
+	-- If an audio tile is already playing, open Touch's stock NowPlaying screen (Stop is on btnStop)
 	if self.playingIdx == i and self.status.mode == "play" then
-		if kind == "lms_fav" then
-			self:_stop()
-		else
-			self:_openTrmApp("openNowPlaying")
-		end
+		self:_openOriginalNowPlaying(false)
 		return
 	end
 
@@ -1186,28 +1271,33 @@ function _tileTapped(self, i)
 
 	if kind == "resume_st" then
 		server:userRequest(function(_, err)
-			if not err then self:_openTrmApp("openNowPlaying") end
+			if not err then self:_openOriginalNowPlaying(true) end
 		end, pid, { "trm", "st_play", "resume:1", "mac:" .. tostring(_egenMac() or pid) })
 	elseif kind == "st_book" then
 		local cmd = { "trm", "st_play", "id:" .. tostring(tile.ref) }
 		if tile.acc and tile.acc ~= "" then table.insert(cmd, "acc:" .. tile.acc) end
 		server:userRequest(function(_, err)
-			if not err then self:_openTrmApp("openNowPlaying") end
+			if not err then self:_openOriginalNowPlaying(true) end
 		end, pid, cmd)
 	elseif kind == "resume_pc" then
 		server:userRequest(function(_, err)
-			if not err then self:_openTrmApp("openNowPlaying") end
+			if not err then self:_openOriginalNowPlaying(true) end
 		end, pid, { "trm", "pc_play", "resume:1" })
 	elseif kind == "nrk_live" then
-		server:userRequest(function() self:_refreshAfter(1200) end, pid, { "trm", "nrk_play_live", "id:" .. tostring(tile.ref) })
+		server:userRequest(function(_, err)
+			self:_refreshAfter(1200)
+			if not err then self:_openOriginalNowPlaying(true) end
+		end, pid, { "trm", "nrk_play_live", "id:" .. tostring(tile.ref) })
 	elseif kind == "nrk_pod" then
 		server:userRequest(function(_, err)
-			if not err then self:_openTrmApp("openNowPlaying") end
+			if not err then self:_openOriginalNowPlaying(true) end
 		end, pid, { "trm", "nrk_play_ep", "pod:" .. tostring(tile.ref), "latest:1" })
 	elseif tile.url and tile.url ~= "" then
 		self.player:send({ "playlist", "play", tile.url, tile.name })
+		self:_openOriginalNowPlaying(true)
 	elseif tile.id then
 		self.player:send({ "favorites", "playlist", "play", "item_id:" .. tile.id })
+		self:_openOriginalNowPlaying(true)
 	end
 end
 
@@ -1218,6 +1308,7 @@ function _restartScreensaverTimer(self)
 end
 
 function _stop(self)
+	self:_cancelNpOpen()
 	if not self.player then return end
 	local server = self:_server()
 	if server and self.trmActive then
