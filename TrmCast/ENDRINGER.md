@@ -1,3 +1,15 @@
+# TrmCast 0.2.2.c14
+
+Based on 0.2.2.c13. Only "Show info from" and the `trmcast live` query in `Plugin.pm` have changed. `Silence.pm` and playback/volume in the Cast rooms themselves are unchanged.
+
+- **Reliable live radio detection (`trmcast live`):** Live radio streams show the time of day (`LIVE`) even when another plugin (such as RadioNowPlaying) reports a non-zero song duration on the stream. Podcasts, audiobooks, and streaming/local tracks keep their buffered progress bar and elapsed time.
+- **No song covers on live radio:** When live radio plays, the screen always uses the station or programme picture from `trmcast live` (never a song cover injected by another plugin, including non-NRK stations such as P4).
+- **Fewer reloads and load logging:** Pure duration jitter no longer reloads the screen, an initial NRK live load waits briefly while the first programme/song metadata is fetched, and each screen load logs its duration and time until `PLAYING`.
+
+**Norsk:** Direkte radio viser nå klokkeslett (`LIVE`) og kanal-/programbilde (aldri låtcover) også når en annen plugin som RadioNowPlaying oppgir låtlengde eller låtcover, blant annet for kanaler utenfor NRK som P4. Podkaster, lydbøker og vanlige låter beholder spilletid og fremdriftslinje som før. Rene lengdeendringer laster ikke lenger skjermen på nytt, og hver innlasting logges med varighet til `PLAYING`.
+
+---
+
 # TrmCast 0.2.2.c13
 
 Based on 0.2.2.c12. Only "Show info from" has changed. `Silence.pm` and playback/volume in the Cast rooms themselves are unchanged.

@@ -100,29 +100,61 @@ my %CDN_NAME = (
 	p1_troms             => 'p1_dk3',
 	p1_nordland          => 'p1_dk4',
 	p1_trondelag         => 'p1_dk5',
+	p1_more_og_romsdal   => 'p1_dk6',
+	p1_sogn_og_fjordane  => 'p1_dk7',
 	p1_hordaland         => 'p1_dk8',
 	p1_rogaland          => 'p1_dk9',
 	p1_sorlandet         => 'p1_dk10',
+	p1_telemark          => 'p1_dk11',
 	p1_vestfold_telemark => 'p1_dk12',
 	p1_buskerud          => 'p1_dk13',
 	p1_innlandet         => 'p1_dk14',
 	p1_ostfold           => 'p1_dk15',
 );
 
-my %CHANNEL_OF = map { $ICECAST{$_} => $_ } sort { $b cmp $a } keys %ICECAST;
-$CHANNEL_OF{ $CDN_NAME{$_} } = $_ for keys %CDN_NAME;
+# Extra NRK live channels that may be played from external favourites (HLS or Icecast)
+my %EXTRA_CHANNELS = (
+	p3musikk           => 'NRK P3 Musikk',
+	folkemusikk        => 'NRK Folkemusikk',
+	p1_more_og_romsdal => 'NRK P1 Møre og Romsdal',
+	p1_sogn_og_fjordane => 'NRK P1 Sogn og Fjordane',
+	p1_telemark        => 'NRK P1 Telemark',
+	p1_vestfold        => 'NRK P1 Vestfold',
+);
 
-# The channel that a live MP3 address from NRK belongs to, before or after the redirect.
+my %CHANNEL_OF = map { $ICECAST{$_} => $_ } sort { $b cmp $a } keys %ICECAST;
+$CHANNEL_OF{ $_->{id} }              = $_->{id} for @CHANNELS;
+$CHANNEL_OF{ $_ }                    = $_       for keys %EXTRA_CHANNELS;
+$CHANNEL_OF{ "nrk_radio_$_" }      ||= $_       for keys %EXTRA_CHANNELS;
+$CHANNEL_OF{ $CDN_NAME{$_} }         = $_       for keys %CDN_NAME;
+
+# NRK split p1_vestfold_telemark into p1_vestfold and p1_telemark in psapi.nrk.no.
+sub _api_channel_id {
+	my ($chId) = @_;
+	return 'p1_vestfold' if ($chId || '') eq 'p1_vestfold_telemark';
+	return $chId;
+}
+
+# The channel that a live Icecast or HLS address from NRK belongs to, before or after redirect.
+# Returns undef for on-demand podcasts and non-NRK streams.
 sub channel_for_url {
 	my ($url) = @_;
-	my ($name) = ($url || '') =~ m{^https?://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/(\w+)_mp3_h\b} or return undef;
+	return undef unless $url;
+	my $name;
+	if ($url =~ m{^(?:https?|hlsplays?)://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/(?:.*/)?(\w+)_(?:mp3|aac)_[hml]\b}i) {
+		$name = lc($1);
+	} elsif ($url =~ m{^(?:https?|hlsplays?)://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/(?:.*/)?([a-z0-9_]+)/(?:muxed\.m3u8|sc-[\w-]+/\w+_index\.m3u8)\b}i) {
+		$name = lc($1);
+	} else {
+		return undef;
+	}
 	return $CHANNEL_OF{$name} || $CHANNEL_OF{"nrk_radio_$name"};
 }
 
 sub channel_name {
 	my ($chId) = @_;
 	my ($ch) = grep { $_->{id} eq $chId } @CHANNELS;
-	return ($ch && $ch->{name}) || uc($chId);
+	return ($ch && $ch->{name}) || $EXTRA_CHANNELS{$chId} || uc($chId);
 }
 
 sub _trim_cache {
@@ -196,7 +228,8 @@ sub live_channels_with_now {
 
 sub channel_now_playing {
 	my ($chId, $ok) = @_;
-	_get("/channels/$chId/liveelements", 20, sub {
+	my $apiCh = _api_channel_id($chId);
+	_get("/channels/$apiCh/liveelements", 20, sub {
 		my $arr = shift;
 		my ($prog, $song, $img);
 		if (ref($arr) eq 'ARRAY') {
@@ -220,7 +253,8 @@ sub channel_now_playing {
 # so the last one is kept that long. Otherwise the programme would flash by between two songs.
 sub song_at {
 	my ($chId, $epoch, $ok) = @_;
-	_get("/channels/$chId/liveelements", 10, sub {
+	my $apiCh = _api_channel_id($chId);
+	_get("/channels/$apiCh/liveelements", 10, sub {
 		my $arr = shift;
 		my ($hit, $start);
 		for my $e (ref($arr) eq 'ARRAY' ? @$arr : ()) {
@@ -244,7 +278,8 @@ sub song_at {
 sub program_at {
 	my ($chId, $epoch, $ok) = @_;
 	$epoch ||= time();
-	_get("/epg/$chId", 60, sub {
+	my $apiCh = _api_channel_id($chId);
+	_get("/epg/$apiCh", 60, sub {
 		my $epg = shift;
 		my $entries = (ref($epg) eq 'ARRAY' && $epg->[0]) ? ($epg->[0]{entries} || []) : [];
 		# NRK oppgir ofte ingen sluttid. Da varer et program til neste begynner,
@@ -288,7 +323,8 @@ sub resolve_live_channel {
 		});
 	}
 
-	_get("/playback/manifest/channel/$chId", 120, sub {
+	my $apiCh = _api_channel_id($chId);
+	_get("/playback/manifest/channel/$apiCh", 120, sub {
 		my $man = shift;
 		my $hls = eval { $man->{playable}{assets}[0]{url} };
 		return $fail->(sprintf(string('PLUGIN_TRMNRKRADIO_ERR_NO_LIVE_AUDIO'), $chId)) unless $hls;
@@ -321,7 +357,7 @@ sub resolve_live_channel {
 
 		if ($opts->{from_start}) {
 			# Finn pågående program i EPG
-			return _get("/epg/$chId", 60, sub {
+			return _get("/epg/$apiCh", 60, sub {
 				my $epg = shift;
 				my $now = time();
 				my ($best_start, $best_title, $best_img);
@@ -338,7 +374,7 @@ sub resolve_live_channel {
 				}
 				# Fallback hvis EPG-feltet har et annet format: spol 30 min tilbake eller sjekk liveelements
 				if (!$best_start) {
-					return _get("/channels/$chId/liveelements", 15, sub {
+					return _get("/channels/$apiCh/liveelements", 15, sub {
 						my $le = shift;
 						if (ref($le) eq 'ARRAY' && @$le) {
 							my $st = parse_nrk_date($le->[0]{startTime});

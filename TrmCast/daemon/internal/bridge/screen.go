@@ -195,12 +195,14 @@ type screenView struct {
 	followed string
 	active   string               // MAC currently driving the screen (followed, or a Cast group containing it)
 	meta     castv2.MediaMetadata // the track on the screen, or the one waiting for it
+	live     bool                 // whether meta is a live radio broadcast
 	shown    bool                 // the player is on the screen as far as we know
 	nextTry  time.Time            // zero: nothing to do before the next track
 	quiet    time.Time            // since when the followed player has been silent
 	lastErr  string
 	awake    time.Time // the last update
 	searches int       // for a player left behind
+	loadAt   time.Time // when the latest ShowPlayer load completed, for black-screen measurement
 
 	tag      uint64
 	played   bool      // the screen has started
@@ -248,6 +250,11 @@ func (v *screenView) isGroup() bool {
 	return v.active != "" && v.active != v.followed
 }
 
+// sameDisplay reports whether two metadata snapshots display the exact same text and artwork.
+func sameDisplay(a, b castv2.MediaMetadata) bool {
+	return a.Title == b.Title && a.Artist == b.Artist && a.Album == b.Album && a.CoverURL == b.CoverURL
+}
+
 // switchActive changes the active Lyrion player driving the screen and discards any prior press or
 // pause state until the screen has answered the new display.
 func (v *screenView) switchActive(mac string) {
@@ -256,10 +263,10 @@ func (v *screenView) switchActive(mac string) {
 	}
 	v.active = mac
 	v.tag++
-	v.meta = castv2.MediaMetadata{}
+	v.meta, v.live = castv2.MediaMetadata{}, false
 	v.shown, v.held, v.played, v.resumed = false, false, false, false
 	v.agreed, v.touched, v.pauses = false, false, 0
-	v.answered, v.quiet, v.nextTry = time.Time{}, time.Time{}, time.Time{}
+	v.answered, v.quiet, v.nextTry, v.loadAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
 }
 
 func (v *screenView) clear(ctx context.Context) {
@@ -269,8 +276,8 @@ func (v *screenView) clear(ctx context.Context) {
 		log.Printf("[screen %s] clear: %v", v.name, err)
 	}
 	v.active = v.followed
-	v.meta, v.shown, v.held, v.agreed, v.touched = castv2.MediaMetadata{}, false, false, false, false
-	v.answered, v.nextTry = time.Time{}, time.Time{}
+	v.meta, v.live, v.shown, v.held, v.agreed, v.touched = castv2.MediaMetadata{}, false, false, false, false, false
+	v.answered, v.nextTry, v.loadAt = time.Time{}, time.Time{}, time.Time{}
 }
 
 // onStatus handles what happens on the screen itself. A status that came before the screen had answered
@@ -286,6 +293,10 @@ func (v *screenView) onStatus(ctx context.Context, st screenStatus) {
 	case "PLAYING":
 		switch {
 		case !v.held:
+			if !v.played && !v.loadAt.IsZero() {
+				log.Printf("[screen %s] Playing %q (%dms after load)", v.name, v.meta.Title, time.Since(v.loadAt).Milliseconds())
+				v.loadAt = time.Time{}
+			}
 			v.played = true
 		case v.agreed && v.agreedOn == st.link && fresh && (v.touched || settled):
 			if v.isGroup() {
@@ -315,7 +326,7 @@ func (v *screenView) onStatus(ctx context.Context, st screenStatus) {
 	case "IDLE":
 		if st.IdleReason == "FINISHED" {
 			v.shown, v.nextTry = false, time.Time{} // The next track is on its way.
-			if v.meta.Duration <= 0 {
+			if v.live || v.meta.Duration <= 0 {
 				v.nextTry = time.Now()
 			}
 			return
@@ -535,20 +546,28 @@ func (v *screenView) update(ctx context.Context) {
 	if now.meta.Title == "" {
 		return
 	}
+	// Wait briefly while an NRK live channel fetches its first programme/song so the screen
+	// loads directly with the real title and programme picture instead of flashing a placeholder.
+	if now.pending && !v.shown {
+		return
+	}
 	at := math.Max(0, now.at-screenBehind)
 	moving := now.at != v.at // it stands still until the followed player has got going
 	v.at = now.at
 	settled := time.Since(v.changed) > screenSettle
 	stay := v.held // a paused screen goes on from where it is,
-	if now.meta.Duration <= 0 {
+	isLive := now.live || now.meta.Duration <= 0
+	if isLive {
+		now.meta.Duration = 0
 		stay = v.held && !settled // but the clock has not stood still
 		if at, moving = v.clock(); !moving {
 			at = 0
 		}
 	}
+	metaChanged := !sameDisplay(now.meta, v.meta) || isLive != v.live || (!isLive && math.Abs(now.meta.Duration-v.meta.Duration) > 2)
 	switch {
-	case now.meta != v.meta, moving && !stay && math.Abs(at-v.position()) > screenDrift:
-		v.meta, v.shown, v.nextTry = now.meta, false, time.Now()
+	case metaChanged, moving && !stay && math.Abs(at-v.position()) > screenDrift:
+		v.meta, v.live, v.shown, v.nextTry = now.meta, isLive, false, time.Now()
 		v.setPosition(at) // also when the screen is busy, so that this is done once
 	case v.held && settled:
 		if v.shown {
@@ -601,6 +620,7 @@ func (v *screenView) show(ctx context.Context, advIP string, at float64) error {
 	v.tag++
 	v.played, v.resumed, v.held, v.agreed, v.touched, v.pauses = false, false, false, false, false, 0
 	v.setPosition(at)
+	started := time.Now()
 	err := v.cast.ShowPlayer(ctx, castv2.LoadRequest{
 		ContentID:   fmt.Sprintf("http://%s:%d%s", advIP, v.proxy.Port(), stream.SilencePath(v.meta.Duration)),
 		ContentType: "audio/mpeg",
@@ -609,6 +629,14 @@ func (v *screenView) show(ctx context.Context, advIP string, at float64) error {
 		StartAt:     at,
 		Tag:         v.tag,
 	})
+	if err == nil {
+		v.loadAt = time.Now()
+		streamType := "BUFFERED"
+		if v.live || v.meta.Duration <= 0 {
+			streamType = "LIVE"
+		}
+		log.Printf("[screen %s] Show %q (%s, %s, load %dms)", v.name, v.meta.Title, v.meta.Artist, streamType, time.Since(started).Milliseconds())
+	}
 	v.answer(err)
 	return err
 }

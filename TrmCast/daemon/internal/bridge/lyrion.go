@@ -53,9 +53,42 @@ func (v lyrionValue) seconds() float64 {
 
 // playerNow is what a player in Lyrion does.
 type playerNow struct {
-	mode string  // "play", "pause" or "stop"
-	at   float64 // seconds into the current track
-	meta castv2.MediaMetadata
+	mode    string  // "play", "pause" or "stop"
+	at      float64 // seconds into the current track
+	live    bool    // true for live radio broadcasts, even if another plugin reports a track length
+	pending bool    // true while an NRK live session is waiting for its first programme/song fetch
+	meta    castv2.MediaMetadata
+}
+
+type liveStatus struct {
+	known      bool
+	live       bool
+	pending    bool
+	artworkURL string
+}
+
+// liveInfo asks the TrmCast Lyrion plugin whether the current remote stream is live radio,
+// and fetches a safe station/programme picture (never a song cover) when it is.
+func liveInfo(cli *http.Client, cfg *config.Config, mac string) liveStatus {
+	var parsed struct {
+		Result struct {
+			Live       lyrionValue `json:"live"`
+			Pending    lyrionValue `json:"pending"`
+			ArtworkURL lyrionValue `json:"artwork_url"`
+		} `json:"result"`
+	}
+	if err := queryLyrion(cli, cfg, mac, &parsed, "trmcast", "live"); err != nil {
+		return liveStatus{}
+	}
+	if parsed.Result.Live == "" {
+		return liveStatus{}
+	}
+	return liveStatus{
+		known:      true,
+		live:       parsed.Result.Live.seconds() > 0,
+		pending:    parsed.Result.Pending.seconds() > 0,
+		artworkURL: string(parsed.Result.ArtworkURL),
+	}
 }
 
 // playerStatus returns what a player does, and what entry number index in its playlist is. Index "-" is the current entry. Without such an entry the metadata is empty.
@@ -73,10 +106,11 @@ func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index
 				Duration   lyrionValue `json:"duration"`
 				CoverID    lyrionValue `json:"coverid"`
 				ArtworkURL lyrionValue `json:"artwork_url"`
+				Remote     lyrionValue `json:"remote"`
 			} `json:"playlist_loop"`
 		} `json:"result"`
 	}
-	if err := queryLyrion(cli, cfg, mac, &parsed, "status", index, 1, "tags:alKudc"); err != nil {
+	if err := queryLyrion(cli, cfg, mac, &parsed, "status", index, 1, "tags:alKudcx"); err != nil {
 		return now, err
 	}
 	now.mode, now.at = parsed.Result.Mode, parsed.Result.Time.seconds()
@@ -88,12 +122,26 @@ func playerStatus(cli *http.Client, cfg *config.Config, mac, advIP string, index
 	if dur <= 0 && (index == "-" || fmt.Sprint(index) == string(parsed.Result.CurIndex)) {
 		dur = parsed.Result.Duration.seconds() // belongs to the current entry
 	}
+	server := fmt.Sprintf("http://%s:%d", advIP, cfg.LMSHTTPPort)
 	now.meta = castv2.MediaMetadata{
 		Title:    string(tr.Title),
 		Artist:   string(tr.Artist),
 		Album:    string(tr.Album),
-		CoverURL: coverURL(fmt.Sprintf("http://%s:%d", advIP, cfg.LMSHTTPPort), string(tr.ArtworkURL), string(tr.CoverID)),
+		CoverURL: coverURL(server, string(tr.ArtworkURL), string(tr.CoverID)),
 		Duration: dur,
+	}
+	now.live = dur <= 0
+	if index == "-" && now.mode != "stop" && advIP != "" && tr.Remote.seconds() > 0 {
+		if info := liveInfo(cli, cfg, mac); info.known {
+			now.live = info.live
+			now.pending = info.pending
+			if info.live {
+				now.meta.Duration = 0
+				if info.artworkURL != "" {
+					now.meta.CoverURL = coverURL(server, info.artworkURL, "")
+				}
+			}
+		}
 	}
 	return now, nil
 }

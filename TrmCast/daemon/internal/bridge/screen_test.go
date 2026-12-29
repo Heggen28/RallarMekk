@@ -23,18 +23,25 @@ import (
 
 // screenLyrion is a Lyrion with one player that a screen follows.
 type screenLyrion struct {
-	mu       sync.Mutex
-	mode     string
-	title    string
-	duration float64
-	pos      float64
-	posAt    time.Time
-	stuck    bool      // the player has not got going
-	deaf     bool      // commands have no effect
-	hang     time.Time // no answer until then
-	noClock  bool
-	zone     time.Duration
-	commands []string
+	mu          sync.Mutex
+	mode        string
+	title       string
+	artist      string
+	duration    float64
+	artwork     string
+	remote      int
+	liveKnown   bool
+	live        bool
+	pending     bool
+	liveArtwork string
+	pos         float64
+	posAt       time.Time
+	stuck       bool      // the player has not got going
+	deaf        bool      // commands have no effect
+	hang        time.Time // no answer until then
+	noClock     bool
+	zone        time.Duration
+	commands    []string
 }
 
 func (l *screenLyrion) positionLocked() float64 {
@@ -93,6 +100,28 @@ func (l *screenLyrion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.mu.Unlock()
 	time.Sleep(time.Until(hang))
 	if words[0] == "trmcast" {
+		if len(words) > 1 && words[1] == "live" {
+			l.mu.Lock()
+			known, live, pending, art := l.liveKnown, l.live, l.pending, l.liveArtwork
+			l.mu.Unlock()
+			if !known {
+				_, _ = io.WriteString(w, `{"result":{}}`)
+				return
+			}
+			liveInt, pendInt := 0, 0
+			if live {
+				liveInt = 1
+			}
+			if pending {
+				pendInt = 1
+			}
+			res := map[string]any{"live": liveInt, "pending": pendInt}
+			if art != "" {
+				res["artwork_url"] = art
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": res})
+			return
+		}
 		if l.noClock {
 			_, _ = io.WriteString(w, `{"result":{}}`)
 			return
@@ -120,9 +149,21 @@ func (l *screenLyrion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	art := l.artwork
+	if art == "" {
+		art = "/imageproxy/x/image.png"
+	}
+	artist := l.artist
+	if artist == "" {
+		artist = "Artist"
+	}
+	entry := map[string]any{"title": l.title, "artist": artist, "duration": l.duration, "artwork_url": art}
+	if l.remote != 0 {
+		entry["remote"] = l.remote
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{
 		"mode": l.mode, "time": l.positionLocked(), "duration": l.duration,
-		"playlist_loop": []any{map[string]any{"title": l.title, "artist": "Artist", "duration": l.duration, "artwork_url": "/imageproxy/x/image.png"}},
+		"playlist_loop": []any{entry},
 	}})
 }
 
@@ -697,4 +738,81 @@ func TestScreenStandby(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Live radio keeps LIVE + time-of-day clock + station/programme artwork even when another plugin
+// injects a song duration and song cover, and pure duration jitter causes no reload.
+func TestScreenLiveOverridesDurationAndCover(t *testing.T) {
+	inScreenRig(t, "Google Nest Hub", func(t *testing.T, r *screenRig) {
+		r.lyrion.zone = 15*time.Hour + 14*time.Minute
+		r.lyrion.mu.Lock()
+		r.lyrion.remote = 1
+		r.lyrion.liveKnown = true
+		r.lyrion.live = true
+		r.lyrion.artwork = "/imageproxy/song-cover/image.png"
+		r.lyrion.liveArtwork = "/imageproxy/p4-station-logo/image.png"
+		r.lyrion.mu.Unlock()
+		r.lyrion.set("play", "Pink Cadillac", 262, 40)
+
+		l := r.waitLoads(t, 1, 8*time.Second)
+		r.expectClock(t, l)
+		if !strings.HasSuffix(l.Media.ContentID, "/silence/86400.mp3") {
+			t.Errorf("want 24h live silence, got %s", l.Media.ContentID)
+		}
+		if len(l.Media.Metadata.Images) != 1 || !strings.HasSuffix(l.Media.Metadata.Images[0].URL, "/imageproxy/p4-station-logo/image.png") {
+			t.Errorf("want station logo, got %+v", l.Media.Metadata.Images)
+		}
+
+		// Changing only the reported song duration must not reload the screen.
+		r.lyrion.set("play", "Pink Cadillac", 245, 55)
+		time.Sleep(30 * time.Second)
+		r.expect(t, 1)
+
+		// Switching to a remote podcast (live=0) restores BUFFERED mode and podcast artwork.
+		r.lyrion.mu.Lock()
+		r.lyrion.live = false
+		r.lyrion.artwork = "/imageproxy/podcast-ep/image.png"
+		r.lyrion.liveArtwork = ""
+		r.lyrion.mu.Unlock()
+		r.lyrion.set("play", "Episode 1", 1800, 120)
+		l2 := r.waitLoads(t, 2, 6*time.Second)
+		if l2.Media.StreamType != "BUFFERED" || l2.Media.Duration != 1800 ||
+			len(l2.Media.Metadata.Images) != 1 || !strings.HasSuffix(l2.Media.Metadata.Images[0].URL, "/imageproxy/podcast-ep/image.png") {
+			t.Errorf("podcast load wrong: %+v", l2)
+		}
+	})
+}
+
+// While a brand-new NRK live session is fetching its first programme/song (pending=1), the screen
+// waits instead of flashing a placeholder load.
+func TestScreenPendingDefersFirstLoad(t *testing.T) {
+	inScreenRig(t, "Google Nest Hub", func(t *testing.T, r *screenRig) {
+		r.lyrion.zone = 15*time.Hour + 14*time.Minute
+		r.lyrion.mu.Lock()
+		r.lyrion.remote = 1
+		r.lyrion.liveKnown = true
+		r.lyrion.live = true
+		r.lyrion.pending = true
+		r.lyrion.liveArtwork = "plugins/TrmNrkRadio/html/images/icon.png"
+		r.lyrion.mu.Unlock()
+		r.lyrion.set("play", "NRK P1 Buskerud", 0, 0)
+
+		time.Sleep(1500 * time.Millisecond)
+		r.expect(t, 0)
+
+		r.lyrion.mu.Lock()
+		r.lyrion.pending = false
+		r.lyrion.artist = "Irene Cara"
+		r.lyrion.liveArtwork = "/imageproxy/sondag-i-nrk-p1/image.png"
+		r.lyrion.mu.Unlock()
+		r.lyrion.set("play", "Fame", 0, 2)
+
+		l := r.waitLoads(t, 1, 6*time.Second)
+		if l.Media.Metadata.Title != "Fame" || l.Media.Metadata.Artist != "Irene Cara" ||
+			len(l.Media.Metadata.Images) != 1 || !strings.HasSuffix(l.Media.Metadata.Images[0].URL, "/imageproxy/sondag-i-nrk-p1/image.png") {
+			t.Errorf("unexpected first load: %+v", l)
+		}
+		time.Sleep(10 * time.Second)
+		r.expect(t, 1)
+	})
 }

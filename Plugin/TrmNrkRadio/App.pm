@@ -310,11 +310,13 @@ sub resolve {
 		my $chId = $rest[0] or return $fail->(_tr($client, 'PLUGIN_TRMNRKRADIO_MISSING_CHANNEL'));
 		return Plugins::TrmNrkRadio::Api::resolve_live_channel($chId, {}, sub {
 			my $d = shift;
+			my $initCover = $d->{raw_cover} || 'plugins/TrmNrkRadio/html/images/icon.png';
 			_p('_rememberUrlMeta', $d->{url}, {
 				title  => $d->{program} || $d->{name},
 				artist => $d->{name},
 				album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
-				($d->{raw_cover} ? (cover => $d->{raw_cover}, icon => $d->{raw_cover}) : ()),
+				cover  => $initCover,
+				icon   => $initCover,
 			});
 			my $sess = {
 				source     => 'nrk_live',
@@ -383,9 +385,9 @@ sub whenSongPlays {
 		return $code->();
 	}
 	my $inQueue = eval { grep { $_ == $song } @{ $client->controller()->songqueue() || [] } };
-	return if $tries > 3 && !$inQueue;
-	return if $tries > 21600;
-	Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + 0.5, sub {
+	return if $tries > 15 && !$inQueue;
+	return if $tries > 108000;
+	Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + 0.1, sub {
 		whenSongPlays($client, $song, $code, $tries + 1);
 	});
 }

@@ -119,6 +119,134 @@ sub _clockQuery {
 	$request->setStatusDone();
 }
 
+sub _trmSession {
+	my ($client, $sub) = @_;
+	return undef unless $client && $sub;
+	my $can = eval { Slim::Control::Request::executeRequest(undef, ['can', 'trm', $sub, '?']) };
+	return undef unless $can && $can->getResult('_can');
+	my $r = eval { Slim::Control::Request::executeRequest($client, ['trm', $sub]) };
+	return undef unless $r && $r->getResult('active');
+	return $r->getResults();
+}
+
+sub _proxiedArtwork {
+	my ($url) = @_;
+	return '' unless $url;
+	if ($url =~ m{^https?://}i) {
+		my $proxied = eval { require Slim::Web::ImageProxy; Slim::Web::ImageProxy::proxiedImage($url) };
+		return $proxied if $proxied;
+	}
+	return $url;
+}
+
+# Station or programme picture for live radio, never a song cover.
+sub _liveArtwork {
+	my ($client, $song, $nrk) = @_;
+	if ($nrk && $nrk->{is_live} && $nrk->{image}) {
+		return $nrk->{image};
+	}
+	my $track   = eval { $song->track() };
+	my $baseUrl = ($track && eval { $track->url }) || eval { $song->streamUrl() } || '';
+	$baseUrl =~ s/^hlsplays?:/https:/i;
+
+	my $baseHandler = $baseUrl ? eval {
+		require Slim::Player::ProtocolHandlers;
+		Slim::Player::ProtocolHandlers->handlerForURL($baseUrl);
+	} : undef;
+
+	my $meta = ($baseHandler && $baseHandler->can('getMetadataFor'))
+		? eval { $baseHandler->getMetadataFor($client, $baseUrl, 'full') }
+		: undef;
+
+	if (ref($meta) eq 'HASH') {
+		my $icon = $meta->{icon} || '';
+		if ($icon && $icon !~ m{(?:^|/)html/images/radio\.png$}) {
+			return _proxiedArtwork($icon);
+		}
+		my $cover = $meta->{cover} || '';
+		my $hasDynamic = eval { $song->pluginData('httpCover') || $song->pluginData('wmaMeta') };
+		if ($cover && !$hasDynamic) {
+			return _proxiedArtwork($cover);
+		}
+	}
+
+	if ($baseHandler && $baseHandler->can('getIcon')) {
+		my $icon = eval { $baseHandler->getIcon($baseUrl) };
+		return _proxiedArtwork($icon) if $icon;
+	}
+	return 'html/images/radio.png';
+}
+
+# Ground-truth live broadcast classification for "Show info from".
+# Live radio shows the time of day and station/programme art even if another plugin
+# (e.g. RadioNowPlaying) injects a song duration or song cover on the playing song.
+sub _liveQuery {
+	my $request = shift;
+	my $client  = $request->client();
+	my $song    = $client && eval { $client->playingSong() };
+	if (!$song) {
+		$request->addResult('live', 0);
+		$request->addResult('pending', 0);
+		$request->setStatusDone();
+		return;
+	}
+
+	my ($live, $pending) = (0, 0);
+	my $nrk = _trmSession($client, 'nrk_session');
+	if ($nrk) {
+		if ($nrk->{is_live}) {
+			$live    = 1;
+			$pending = (!$nrk->{ready} && (time() - ($nrk->{started_at} || 0)) <= 2) ? 1 : 0;
+		} else {
+			$live = 0;
+		}
+	} elsif (_trmSession($client, 'pc_session') || _trmSession($client, 'st_session')) {
+		$live = 0;
+	} elsif (!eval { $song->isRemote() }) {
+		$live = 0;
+	} else {
+		my $track     = eval { $song->track() };
+		my $trackUrl  = ($track && eval { $track->url }) || '';
+		my $streamUrl = eval { $song->streamUrl() } || $trackUrl;
+		my $handler   = eval { $song->currentTrackHandler() } || '';
+
+		if ($handler =~ /HLSPLAY/i || $streamUrl =~ /^hlsplays?:/i || $trackUrl =~ /\.m3u8(?:$|\?)/i) {
+			my $hls = eval { $client->pluginData('hls_scandata') };
+			if (ref($hls) eq 'HASH' && defined $hls->{endlist}) {
+				$live = $hls->{endlist} ? 0 : 1;
+			} else {
+				my $secs  = ($track && eval { $track->secs }) || 0;
+				my $fsize = ($track && eval { $track->filesize }) || 0;
+				$live = ($secs > 0 || $fsize > 0) ? 0 : 1;
+			}
+		} elsif ($handler =~ /^Slim::Player::Protocols::(?:HTTP|HTTPS|MMS)$/i
+			|| (!$handler && $trackUrl =~ m{^(?:https?|mms)://}i)) {
+			# RadioNowPlaying sets $song->duration, never $track->secs/filesize/audio_size.
+			my $secs  = ($track && eval { $track->secs }) || 0;
+			my $fsize = ($track && eval { $track->filesize }) || 0;
+			my $asize = ($track && eval { $track->audio_size }) || 0;
+			$live = ($secs > 0 || $fsize > 0 || $asize > 0) ? 0 : 1;
+		} else {
+			my $canSeek   = eval { $handler->can('canSeek') ? $handler->canSeek($client, $song) : 0 } ? 1 : 0;
+			my $repeating = eval { $handler->can('isRepeatingStream') ? $handler->isRepeatingStream($song) : 0 } ? 1 : 0;
+			my $scrob     = eval { $handler->can('audioScrobblerSource') ? $handler->audioScrobblerSource($client, $song) : '' } || '';
+			if ($scrob eq 'P' || $canSeek) {
+				$live = 0;
+			} elsif ($repeating) {
+				$live = 1;
+			} else {
+				my $secs = ($track && eval { $track->secs }) || 0;
+				$live = ($secs > 0 || ((eval { $song->duration() } || 0) > 0)) ? 0 : 1;
+			}
+		}
+	}
+
+	$request->addResult('live',    $live ? 1 : 0);
+	$request->addResult('pending', $pending ? 1 : 0);
+	$request->addResult('artwork_url', _liveArtwork($client, $song, $nrk)) if $live;
+	$request->setStatusDone();
+}
+
 sub initPlugin {
 	my $class = shift;
 
@@ -142,6 +270,7 @@ sub initPlugin {
 
 	Slim::Control::Request::addDispatch(['trmcast', 'streaming'], [1, 1, 0, \&_streamingQuery]);
 	Slim::Control::Request::addDispatch(['trmcast', 'clock'], [0, 1, 0, \&_clockQuery]);
+	Slim::Control::Request::addDispatch(['trmcast', 'live'], [1, 1, 0, \&_liveQuery]);
 
 	require Plugins::TrmCast::Daemon;
 	Slim::Control::Request::subscribe(\&_onClientConnected, [['client'], ['new', 'reconnect']]);

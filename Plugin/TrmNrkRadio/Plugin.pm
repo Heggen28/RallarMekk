@@ -51,25 +51,93 @@ my %begun;      # client_id => siste løpenummer som er meldt med «trm playbegi
 my %stopped;    # client_id => løpenumre til og med dette er avbrutt av stopp, pause eller av
 my %lastBegin;  # client_id => hvilken TRM-plugin som sist startet avspilling (fra «trm playbegin»)
 my $ME = 'TrmNrkRadio';
+my $NRK_ICON = 'plugins/TrmNrkRadio/html/images/icon.png';
+my $metaRegistered = 0;
 
-# Lyrion slår opp metadata med Tie::RegexpHash, der første treff vinner. Dette mønsteret
-# treffer bare URL-er som denne pluginen selv har startet, så ingen andre plugins skygges.
-# NRKs Icecast-adresse (lyd.nrk.no/nrk_radio_p2_mp3_h) sender videre (301) til CDN-adressen
-# (.../p2_mp3_h), og Lyrion bytter til den. Begge får samme nøkkel, så metadata finnes også etter byttet.
+# Lyrion looks up metadata with Tie::RegexpHash, where the first match wins. This pattern
+# matches URLs started by this plugin as well as any live NRK Icecast/HLS address so
+# TrmNrkRadio always wins over RadioNowPlaying even when started from an external favourite.
+# NRK's Icecast redirect and HLS URL for the same channel share one key, except timeshift
+# URLs (?start=...) which keep a separate key.
 sub _nokkel {
 	my $u = shift // '';
 	my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($u);
-	return "ice:$chId" if $chId;
+	if ($chId) {
+		return "ice:$chId:$1" if $u =~ /[?&]start=(\d+)/;
+		return "ice:$chId";
+	}
 	return "ice:$1" if $u =~ m{/(?:nrk_radio_)?([a-z0-9_]+_mp3_h)\b};
 	return $u;
 }
-my $META_RE = eval { no warnings 'regexp'; use re 'eval'; qr{(?#TrmNrkRadio)\A(?(?{ exists $urlMeta{ _nokkel($_) } })|(*FAIL))} };
+my $META_RE = eval {
+	no warnings 'regexp';
+	use re 'eval';
+	qr{(?#TrmNrkRadio)\A(?(?{ exists $urlMeta{ _nokkel($_) } || defined Plugins::TrmNrkRadio::Api::channel_for_url($_) })|(*FAIL))}
+};
+
+# Suppress ICY StreamTitle / external parsers on live NRK streams so talk topics never
+# leak into current_title.
+sub _metaParser {
+	my ($client, $url) = @_;
+	return 0 unless $url;
+	return defined Plugins::TrmNrkRadio::Api::channel_for_url($url) ? 1 : 0;
+}
 
 sub _metaProvider {
 	my ($client, $url) = @_;
+	return undef unless $url;
 	my $k = _nokkel($url);
-	return undef unless $url && $urlMeta{$k};
+	if (!$urlMeta{$k}) {
+		my $chId = Plugins::TrmNrkRadio::Api::channel_for_url($url) or return undef;
+		my $name = Plugins::TrmNrkRadio::Api::channel_name($chId);
+		_rememberUrlMeta($url, {
+			title  => $name,
+			artist => $name,
+			album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
+			cover  => $NRK_ICON,
+			icon   => $NRK_ICON,
+		});
+	}
+	if ($client && defined Plugins::TrmNrkRadio::Api::channel_for_url($url)) {
+		my $curUrl = eval { Slim::Player::Playlist::url($client) } || '';
+		if ($curUrl && _nokkel($curUrl) eq $k) {
+			# Ensure no other plugin leaves a finite track duration on a live NRK stream
+			my $song = eval { $client->playingSong() };
+			if ($song && ($song->duration() || 0) > 0) {
+				$song->duration(0);
+			}
+			my $known = $sessions{ $client->id };
+			if (!$known || !_sessionMatchesCurrentTrack($client, $known)) {
+				Slim::Utils::Timers::killTimers($client, \&_resumeLive);
+				Slim::Utils::Timers::setTimer($client, Time::HiRes::time() + 0.1, \&_resumeLive);
+			}
+		}
+	}
 	return { %{ $urlMeta{$k} } };
+}
+
+sub _registerRemoteMetadata {
+	return if $metaRegistered;
+	$metaRegistered = 1;
+	my $metaOk = $META_RE && eval {
+		Slim::Formats::RemoteMetadata->registerProvider(match => $META_RE, func => \&_metaProvider);
+		Slim::Formats::RemoteMetadata->registerParser(match => $META_RE, func => \&_metaParser);
+		1;
+	};
+	if (!$metaOk) {
+		$log->warn("TRM: failed to register RemoteMetadata pattern on this Perl version: " . ($@ || 'unknown'));
+		if (Slim::Formats::RemoteMetadata->can('registerDefaultProvider')) {
+			eval { Slim::Formats::RemoteMetadata->registerDefaultProvider(\&_metaProvider) };
+		}
+	}
+}
+
+sub preinitPlugin {
+	my $class = shift;
+	# Register before initPlugin so TrmNrkRadio precedes RadioNowPlaying in Tie::RegexpHash
+	# deterministically across restarts.
+	_registerRemoteMetadata();
+	return $class->SUPER::preinitPlugin(@_) if $class->can('SUPER::preinitPlugin');
 }
 
 sub _rememberUrlMeta {
@@ -173,20 +241,24 @@ sub _sessionMatchesCurrentTrack {
 	my $cur_url = eval { Slim::Player::Playlist::url($client) } || '';
 	return 0 if !$cur_url;
 	return 1 if !$sess->{url};
-	return 1 if $cur_url eq $sess->{url};
+	(my $norm_cur  = $cur_url)     =~ s/^hlsplays?:/https:/i;
+	(my $norm_sess = $sess->{url}) =~ s/^hlsplays?:/https:/i;
+	return 1 if $cur_url eq $sess->{url} || $norm_cur eq $norm_sess;
 	return 1 if $sess->{redirect_url} && $cur_url eq $sess->{redirect_url};
-	# Another NRK channel, for example started from a Lyrion favourite
+	# Another NRK live channel, or the same live channel after Icecast/HLS redirect
 	my $cur_ch = Plugins::TrmNrkRadio::Api::channel_for_url($cur_url);
-	return _nokkel($sess->{url}) eq _nokkel($cur_url) ? 1 : 0 if $cur_ch;
-	# NRK direkte (Icecast) sendes videre fra lyd.nrk.no til NRKs CDN
-	if (($sess->{source} || '') eq 'nrk_live'
-		&& $cur_url =~ m{^https?://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net)/}) {
-		$sess->{redirect_url} = $cur_url;
-		$urlMeta{ _nokkel($cur_url) } = $urlMeta{ _nokkel($sess->{url}) } if $urlMeta{ _nokkel($sess->{url}) };
-		return 1;
+	if ($cur_ch) {
+		return 0 unless ($sess->{source} || '') eq 'nrk_live';
+		if (_nokkel($sess->{url}) eq _nokkel($cur_url)) {
+			$sess->{redirect_url} = $cur_url;
+			return 1;
+		}
+		return 0;
 	}
-	# Omdirigering til CDN de første sekundene, men bare hvis ingen annen TRM-plugin har startet noe siden
-	if ((time() - ($sess->{started_at} || 0)) <= 12 && $cur_url =~ m{^https?://}
+	return 0 if ($sess->{source} || '') eq 'nrk_live';
+	# On-demand episode redirect to NRK's CDN during the first seconds
+	if ((time() - ($sess->{started_at} || 0)) <= 12
+		&& $cur_url =~ m{^(?:https?|hlsplays?)://[^/]*(?:nrk\.no|contentdelivery\.net|akamaized\.net|telenorcdn\.net|podtrac\.com)/}i
 		&& (($lastBegin{ $client->id } || $ME) eq $ME)) {
 		$sess->{redirect_url} = $cur_url;
 		$urlMeta{ _nokkel($cur_url) } = $urlMeta{ _nokkel($sess->{url}) } if $urlMeta{ _nokkel($sess->{url}) };
@@ -208,8 +280,8 @@ sub _onNewSong {
 	my $client  = $request->client or return;
 	Slim::Utils::Timers::killTimers($client, \&_resumeLive);
 	return unless Plugins::TrmNrkRadio::Api::channel_for_url(eval { Slim::Player::Playlist::url($client) });
-	# Wait, so that a start from the plugin itself can set up its session first
-	Slim::Utils::Timers::setTimer($client, time() + 2, \&_resumeLive);
+	# Wait briefly so that a start from the plugin itself can set up its session first
+	Slim::Utils::Timers::setTimer($client, Time::HiRes::time() + 0.2, \&_resumeLive);
 }
 
 sub _resumeLive {
@@ -228,6 +300,8 @@ sub _resumeLive {
 		title  => $name,
 		artist => $name,
 		album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
+		cover  => $NRK_ICON,
+		icon   => $NRK_ICON,
 	}) unless $urlMeta{ _nokkel($url) };
 	my $sess = {
 		source     => 'nrk_live',
@@ -266,16 +340,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch(['trm', 'nrk_search'], [0, 1, 1, \&nrkSearchQuery]);
 	Slim::Control::Request::addDispatch(['trm', 'nrk_favs'], [0, 1, 0, \&favsQuery]);
 
-	my $metaOk = $META_RE && eval {
-		Slim::Formats::RemoteMetadata->registerProvider(match => $META_RE, func => \&_metaProvider);
-		1;
-	};
-	if (!$metaOk) {
-		$log->warn("TRM: kunne ikke registrere RemoteMetadata-mønster på denne Perl-versjonen: " . ($@ || 'ukjent'));
-		if (Slim::Formats::RemoteMetadata->can('registerDefaultProvider')) {
-			eval { Slim::Formats::RemoteMetadata->registerDefaultProvider(\&_metaProvider) };
-		}
-	}
+	_registerRemoteMetadata();
 
 	# Felles signal mellom TRM-pluginene: hvem startet sist noe på en spiller
 	Slim::Control::Request::addDispatch(['trm', 'playbegin'], [1, 0, 1, \&_noop]);
@@ -319,6 +384,7 @@ sub sessionQuery {
 	$request->addResult('pos',        $pos);
 	$request->addResult('duration',   $dur);
 	$request->addResult('is_live',    $sess->{is_live} ? 1 : 0);
+	$request->addResult('ready',      $sess->{shown} ? 1 : 0);
 	$request->addResult('channel',    $sess->{channel} || '');
 	$request->addResult('lag',        int($sess->{lag} || 0));
 	$request->addResult('book_id',    $sess->{book_id} || '');
@@ -408,11 +474,13 @@ sub _playNrkLiveInternal {
 	Plugins::TrmNrkRadio::Api::resolve_live_channel($chId, $opts, sub {
 		my $d = shift;
 		return _superseded($request) unless _isCurrentPlay($client, $seq);
+		my $initCover = $d->{raw_cover} || $NRK_ICON;
 		_rememberUrlMeta($d->{url}, {
 			title  => $d->{program} || $d->{name},
 			artist => $d->{name},
 			album  => _tr($client, 'PLUGIN_TRMNRKRADIO_ALBUM_LIVE'),
-			($d->{raw_cover} ? (cover => $d->{raw_cover}, icon => $d->{raw_cover}) : ()),
+			cover  => $initCover,
+			icon   => $initCover,
 		});
 
 		_startSession($client, {
