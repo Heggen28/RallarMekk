@@ -1132,6 +1132,8 @@ sub fetch_tab {
 							author    => $p->{author} || '',
 							raw_cover => $raw_img,
 							image     => $raw_img ? Slim::Web::ImageProxy::proxiedImage($raw_img) : undef,
+							# Place from drag and drop in the Pocket Casts app, left out when missing.
+							(defined $p->{sortPosition} && $p->{sortPosition} =~ /^-?\d+$/ ? (sort_position => int($p->{sortPosition})) : ()),
 						};
 					}
 					return $fOk->(\@items);

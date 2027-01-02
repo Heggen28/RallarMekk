@@ -1072,7 +1072,7 @@ sub pcListQuery {
 
 		my $i = 0;
 		for my $it (@slice) {
-			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published)) {
+			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published sort_position)) {
 				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
 			}
 			if ($it->{state_known}) {
@@ -1698,6 +1698,7 @@ sub pcFoldersQuery {
 			for my $k (qw(uuid title author image)) {
 				$request->addResultLoop('root_podcasts_loop', $ri, $k, $p->{$k}) if defined $p->{$k};
 			}
+			$request->addResultLoop('root_podcasts_loop', $ri, 'sort_position', int($p->{sort_position})) if defined $p->{sort_position};
 			$ri++;
 		}
 		$request->addResult('root_count', $ri);
