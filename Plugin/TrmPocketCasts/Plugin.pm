@@ -174,6 +174,16 @@ sub _sessionMatchesCurrentTrack {
 	return 1 if !$sess->{url};
 	return 1 if $cur_url eq $sess->{url};
 	return 1 if $sess->{redirect_url} && $cur_url eq $sess->{redirect_url};
+
+	# Lyrion replaces a redirected track with a new one and keeps the address we started in «redir».
+	# This is exact, so it holds for slow redirects and when something else was playing before.
+	my $track = eval { Slim::Player::Playlist::track($client) };
+	my $redir = (ref($track) && eval { $track->can('redir') }) ? (eval { $track->redir } || '') : '';
+	if ($redir && $redir eq $sess->{url}) {
+		$sess->{redirect_url} = $cur_url;
+		_rememberUrlMeta($cur_url, $urlMeta{ $sess->{url} }) if $urlMeta{ $sess->{url} };
+		return 1;
+	}
 	
 	# Omdirigering til CDN de første sekundene, men bare hvis ingen annen TRM-plugin har startet noe siden
 	if (!$sess->{stopped} && (time() - ($sess->{started_at} || 0)) <= 12 && $cur_url =~ m{^https?://}
