@@ -98,7 +98,7 @@ Each plugin works on its own. If you switch one off, the others keep working, an
 
 | Plugin | Name in Lyrion | What it does |
 | :--- | :--- | :--- |
-| `TrmTouchBoard` (`2.2.6`) | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets (`0.9.0-beta.7`) for the Applet Installer |
+| `TrmTouchBoard` (`2.2.7`) | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets (`0.9.0-beta.7`) for the Applet Installer |
 | `TrmNrkRadio` (`2.2.10`) | RallarMekk NRK Radio | Live channels with live song/artist info and persistent programme art, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
 | `TrmPocketCasts` (`2.2.11`) | RallarMekk Pocket Casts | Full Pocket Casts client per account: search, Discover, podcast pages & subscribe/unsubscribe, full episode archives, Up Next queue, episode status, show notes, chapters, Plus folders, smart filters, starred & history, and two-way sync |
 | `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
@@ -131,7 +131,7 @@ Pocket Casts works consistently across **Lyrion OPML menus**, **Squeezebox Touch
 
 ## Install on a Squeezebox Touch
 
-You need **RallarMekk Touch Board** (`2.2.6`) on the server. SSH is not needed.
+You need **RallarMekk Touch Board** (`2.2.7`) on the server. SSH is not needed.
 
 1. On the Touch, open **Settings → Advanced → Applet Installer**.
 2. Choose **RallarMekk** (`0.9.0-beta.7`), then **Install**. The Touch restarts.

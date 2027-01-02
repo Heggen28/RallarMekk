@@ -47,7 +47,7 @@ my $log = Slim::Utils::Log->addLogCategory({
 
 my $prefs = preferences('plugin.trmtouchboard');
 
-my @SERVICES = (['nrk', 'nrk_live'], ['st', 'st_books'], ['pc', 'pc_list']);
+my @SERVICES = (['nrk', 'nrk_live'], ['st', 'st_books'], ['pc', 'pc_list'], ['pod', 'pod_list']);
 
 sub getDisplayName { 'PLUGIN_TRMTOUCHBOARD' }
 
