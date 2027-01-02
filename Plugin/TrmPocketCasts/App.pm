@@ -552,19 +552,6 @@ sub _tabFeed {
 		my ($client, $cb) = @_;
 		Plugins::TrmPocketCasts::Api::fetch_tab($acc, $tab, 0, sub {
 			my ($items) = @_;
-			if ($tab eq 'subs') {
-				return $cb->({ items => [ map {
-					my $p = $_;
-					{
-						name  => $p->{title},
-						line1 => $p->{title},
-						line2 => $p->{author},
-						type  => 'link',
-						image => $p->{image},
-						url   => _podFeed($acc, $p->{uuid}),
-					}
-				} @$items ] });
-			}
 			return $cb->({ items => [ { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_NO_EPISODES_HERE'), type => 'text' } ] }) unless @$items;
 			my @out = map { _epItem($client, $acc, $_, 1) } @$items;
 			if ($tab eq 'up_next') {
@@ -1360,34 +1347,63 @@ sub handleFeed {
 	my $resume = _url($acc, 'resume');
 	_remember($resume, { title => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_PODCAST'), artist => 'Pocket Casts' });
 
-	my $emitMenu = sub {
-		my ($hasPlus) = @_;
-		my @items = (
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF'), type => 'audio', url => $resume, play => $resume, on_select => 'play' },
-			{ name => 'Up Next',         type => 'link', url => _tabFeed($acc, 'up_next') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_IN_PROGRESS'),   type => 'link', url => _tabFeed($acc, 'in_progress') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_NEW_EPISODES'),  type => 'link', url => _tabFeed($acc, 'new_releases') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_SUBSCRIPTIONS'), type => 'link', url => _tabFeed($acc, 'subs') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_FILTERS'),       type => 'link', url => _playlistsFeed($acc) },
-		);
-		if ($hasPlus) {
-			push @items, { name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_FOLDERS'), type => 'link', url => _foldersFeed($acc) };
-		}
-		push @items, (
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_STARRED'),       type => 'link', url => _tabFeed($acc, 'starred') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_TAB_HISTORY'),       type => 'link', url => _tabFeed($acc, 'history') },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_SEARCH'),       type => 'search', url => _searchFeed($acc) },
-			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER'),     type => 'link',   url => _discoverFeed($acc) },
-		);
-		$cb->({ items => \@items });
-	};
-
-	Plugins::TrmPocketCasts::Api::subscription_status($acc, 0, sub {
-		my $st = shift || {};
-		$emitMenu->($st->{has_plus} ? 1 : 0);
+	# The podcasts are in the first menu. What is used less is under Find and More.
+	my $link = sub { my ($tok, $feed) = @_; return { name => _tr($client, "PLUGIN_TRMPOCKETCASTS_$tok"), type => 'link', url => $feed } };
+	my @top = (
+		{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_RESUME_WHERE_LEFT_OFF'), type => 'audio', url => $resume, play => $resume, on_select => 'play' },
+		$link->('TAB_NEW_EPISODES', _tabFeed($acc, 'new_releases')),
+		{ name => 'Up Next', type => 'link', url => _tabFeed($acc, 'up_next') },
+		$link->('MENU_FIND', _findFeed($acc)),
+		$link->('MENU_MORE', _moreFeed($acc)),
+	);
+	Plugins::TrmPocketCasts::Api::fetch_tab($acc, 'subs', 0, sub {
+		$cb->({ items => [ @top, map { _podItem($client, $acc, $_) } @{ _accountOrder($_[0]) } ] });
 	}, sub {
-		$emitMenu->(0);
+		# The rest of the menu works even when the podcasts cannot be fetched.
+		$cb->({ items => [ @top, @{ _errItems($client, $_[0])->{items} } ] });
 	});
+}
+
+# The order from drag and drop in the Pocket Casts app, when there is one.
+sub _accountOrder {
+	my ($subs) = @_;
+	my @subs = @{ $subs || [] };
+	my %places = map { $_->{sort_position} => 1 } grep { defined $_->{sort_position} } @subs;
+	return \@subs if keys %places < 2;
+	my $last = 1e9;
+	my @order = sort { ($subs[$a]{sort_position} // $last) <=> ($subs[$b]{sort_position} // $last) || $a <=> $b } 0 .. $#subs;
+	return [ @subs[@order] ];
+}
+
+sub _findFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		$cb->({ items => [
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_SEARCH'),   type => 'search', url => _searchFeed($acc) },
+			{ name => _tr($client, 'PLUGIN_TRMPOCKETCASTS_MENU_DISCOVER'), type => 'link',   url => _discoverFeed($acc) },
+		] });
+	};
+}
+
+sub _moreFeed {
+	my ($acc) = @_;
+	return sub {
+		my ($client, $cb) = @_;
+		my $emit = sub {
+			my ($hasPlus) = @_;
+			$cb->({ items => [ map { { name => _tr($client, "PLUGIN_TRMPOCKETCASTS_$_->[0]"), type => 'link', url => $_->[1] } } (
+				[ TAB_IN_PROGRESS => _tabFeed($acc, 'in_progress') ],
+				[ TAB_FILTERS     => _playlistsFeed($acc) ],
+				($hasPlus ? [ TAB_FOLDERS => _foldersFeed($acc) ] : ()),
+				[ TAB_STARRED     => _tabFeed($acc, 'starred') ],
+				[ TAB_HISTORY     => _tabFeed($acc, 'history') ],
+			) ] });
+		};
+		Plugins::TrmPocketCasts::Api::subscription_status($acc, 0,
+			sub { $emit->((shift || {})->{has_plus} ? 1 : 0) },
+			sub { $emit->(0) });
+	};
 }
 
 # ---- Pause mens adressen hentes ---------------------------------------------------------

@@ -1159,6 +1159,8 @@ sub pcListQuery {
 			for my $k (qw(uuid podcast_uuid podcast_title title author url duration pos status image published sort_position)) {
 				$request->addResultLoop('items_loop', $i, $k, $it->{$k}) if defined $it->{$k};
 			}
+			# When it was heard, in seconds, so that the history can be merged with other services.
+			$request->addResultLoop('items_loop', $i, 'heard', int($it->{history_modified} / 1000)) if $it->{history_modified};
 			if ($it->{state_known}) {
 				$request->addResultLoop('items_loop', $i, 'starred',  $it->{starred}  ? 1 : 0);
 				$request->addResultLoop('items_loop', $i, 'archived', $it->{archived} ? 1 : 0);
