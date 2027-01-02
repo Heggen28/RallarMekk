@@ -303,6 +303,7 @@ sub _seekWhenPlaying {
 		return;
 	}
 	$sess->{resume_pos} = int($targetPos);
+	$sess->{resume_until} = time() + 12;
 	my $is_playing = $client->isPlaying();
 	my $dur = eval { $client->playingSong() ? $client->playingSong()->duration() : 0 } || 0;
 	if ($is_playing && ($dur > 0 || $attempt >= 4)) {
@@ -627,6 +628,9 @@ sub sessionQuery {
 	my $pos = $sess->{seek_pending}
 		? int($sess->{last_pos} || 0)
 		: int(eval { Slim::Player::Source::songTime($client) } || $sess->{last_pos} || 0);
+	# The player counts from 0 for a few seconds before it gets to the place it was sent to.
+	$pos = $sess->{resume_pos}
+		if $sess->{resume_pos} && time() < ($sess->{resume_until} || 0) && $pos < $sess->{resume_pos} - 10;
 	my $dur = int($sess->{duration} || eval { $client->playingSong()->duration() } || 0);
 	$request->addResult('active',     1);
 	$request->addResult('started_at', $sess->{started_at} || 0);
