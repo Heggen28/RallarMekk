@@ -1281,14 +1281,15 @@ sub resume_episode {
 		},
 	);
 
-	fetch_tab($accId, 'up_next', 1, sub {
+	# What was listened to last comes first, then Up Next, then new episodes.
+	fetch_tab($accId, 'in_progress', 1, sub {
 		return if $done || $abortIfChanged->();
 		my ($un, $curAcc) = @_;
 		$un = _unplayed($un);
 		return $finishOk->($un->[0], $curAcc) if @$un;
 		return $finishFail->(_tr('PLUGIN_TRMPOCKETCASTS_ERR_HTTP', 'timeout'))
 			if ($deadline - Time::HiRes::time()) <= 0;
-		fetch_tab($accId, 'in_progress', 1, sub {
+		fetch_tab($accId, 'up_next', 1, sub {
 			return if $done || $abortIfChanged->();
 			my ($ip) = @_;
 			$ip = _unplayed($ip);

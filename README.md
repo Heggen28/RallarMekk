@@ -56,7 +56,7 @@ RallarMekk is independent open source software. It is not affiliated with, endor
 - **Annen Linux, Docker, NAS, Windows og macOS:** utvidelsene kan virke, men er ikke prøvd. SSH-tunnelen virker ikke der. Bruk VPN.
 - **Fliser, vekkerskjerm og skjermsparere** virker bare på Squeezebox Touch, ikke på Radio eller Jivelite.
 - **Spole bakover i NRK direkte** krever utvidelsen PlayHLS.
-- **Pocket Casts (`2.2.11`):** full støtte for søk, Oppdag (med norske overskrifter), podkastsider, alle episoder med sortering og søk, Up Next-kø, spilt/uspilt, stjerne, arkiv, episodetekst, kapitler, Plus-mapper, smarte filtre, stjernemerkede og lyttehistorikk.
+- **Pocket Casts (`2.2.12`):** full støtte for søk, Oppdag (med norske overskrifter), podkastsider, alle episoder med sortering og søk, Up Next-kø, spilt/uspilt, stjerne, arkiv, episodetekst, kapitler, Plus-mapper, smarte filtre, stjernemerkede og lyttehistorikk.
 - **Mobilappen** finnes som beta (`v0.9.0-beta.7`) i sitt eget repo, [RallarMekk-Mobil](https://github.com/Heggen28/RallarMekk-Mobil).
 
 ### Before you report a problem
@@ -100,7 +100,7 @@ Each plugin works on its own. If you switch one off, the others keep working, an
 | :--- | :--- | :--- |
 | `TrmTouchBoard` (`2.2.7`) | RallarMekk Touch Board | Tile boards and profiles per Touch, a board designer in the browser, a web remote, and the Touch applets (`0.9.0-beta.7`) for the Applet Installer |
 | `TrmNrkRadio` (`2.2.10`) | RallarMekk NRK Radio | Live channels with live song/artist info and persistent programme art, podcasts, series and search. 3-hour live timeshift with the PlayHLS plugin |
-| `TrmPocketCasts` (`2.2.11`) | RallarMekk Pocket Casts | Full Pocket Casts client per account: search, Discover, podcast pages & subscribe/unsubscribe, full episode archives, Up Next queue, episode status, show notes, chapters, Plus folders, smart filters, starred & history, and two-way sync |
+| `TrmPocketCasts` (`2.2.12`) | RallarMekk Pocket Casts | Full Pocket Casts client per account: search, Discover, podcast pages & subscribe/unsubscribe, full episode archives, Up Next queue, episode status, show notes, chapters, Plus folders, smart filters, starred & history, and two-way sync |
 | `TrmRettigheter` | RallarMekk Permissions | Rules per player: volume limits by day and night, allowed hours, menu lock and alarm sounds |
 | `TrmVekker` | RallarMekk Alarm Restore | Puts back the music that was playing before the alarm |
 | `YrVaer` | RallarMekk Weather | Weather forecast for the Touch screensaver, stored on the server |
@@ -113,7 +113,7 @@ Folder names and internal names start with `Trm`. They are kept as they are so t
 
 ---
 
-## Pocket Casts in RallarMekk (`TrmPocketCasts 2.2.11`)
+## Pocket Casts in RallarMekk (`TrmPocketCasts 2.2.12`)
 
 Pocket Casts works consistently across **Lyrion OPML menus**, **Squeezebox Touch (`TrmApp`)**, and **[RallarMekk Mobil](https://github.com/Heggen28/RallarMekk-Mobil)** (`v0.9.0-beta.7`):
 

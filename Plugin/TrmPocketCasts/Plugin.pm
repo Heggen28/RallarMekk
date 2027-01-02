@@ -20,6 +20,7 @@ use Time::HiRes ();
 use Slim::Control::Request;
 use Slim::Formats::RemoteMetadata;
 use Slim::Player::Client;
+use Slim::Utils::Cache;
 use Slim::Utils::Log;
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
@@ -58,6 +59,10 @@ my %begun;      # client_id => siste løpenummer som er meldt med «trm playbegi
 my %stopped;    # client_id => løpenumre til og med dette er avbrutt av stopp, pause eller av
 my %lastBegin;  # client_id => hvilken TRM-plugin som sist startet avspilling (fra «trm playbegin»)
 my $ME = 'TrmPocketCasts';
+my %saved;      # client_id => session from before a Lyrion restart, until its player is back with the same episode
+my $savedSig = '';
+my $SESS_KEY = 'trmpocketcasts:sessions:1';
+my $SESS_TTL = 30 * 86400;
 
 # Lyrion slår opp metadata med Tie::RegexpHash, der første treff vinner. Dette mønsteret
 # treffer bare URL-er som denne pluginen selv har startet, så ingen andre plugins skygges.
@@ -197,7 +202,70 @@ sub _sessionMatchesCurrentTrack {
 
 sub _startSession {
 	my ($client, $sess) = @_;
+	delete $saved{ $client->id };
 	$sessions{ $client->id } = $sess;
+}
+
+# Sessions live in memory, but a copy is kept in Lyrion's cache so that a restart does not take away
+# skipping, chapters and the position. The copy never holds account credentials, only the account id.
+sub _storeSessions {
+	my %out = %saved;
+	my $sig = '';
+	for my $cid (keys %sessions) {
+		my $sess = $sessions{$cid};
+		next unless ref($sess) eq 'HASH' && $sess->{url} && $sess->{ep_uuid};
+		my %c = map { $_ => $sess->{$_} } grep { defined $sess->{$_} }
+			qw(source started_at acc ep_uuid pod_uuid url redirect_url title subtitle badge duration last_pos heard image chapters);
+		$c{meta} = { %{ $urlMeta{ $sess->{url} } } } if $urlMeta{ $sess->{url} };
+		$out{$cid} = \%c;
+	}
+	for my $cid (sort keys %out) {
+		my $c = $out{$cid};
+		$sig .= join('|', $cid, $c->{started_at} || 0, $c->{redirect_url} || '', $c->{last_pos} || 0, scalar(@{ $c->{chapters} || [] })) . "\n";
+	}
+	return if $sig eq $savedSig;
+	$savedSig = $sig;
+	eval { Slim::Utils::Cache->new->set($SESS_KEY, \%out, $SESS_TTL); 1 }
+		or $log->warn("TRM: could not keep the sessions for a restart: $@");
+}
+
+sub _loadSessions {
+	my $in = eval { Slim::Utils::Cache->new->get($SESS_KEY) };
+	return unless ref($in) eq 'HASH';
+	%saved = map { $_ => $in->{$_} } grep { ref($in->{$_}) eq 'HASH' && $in->{$_}{url} } keys %$in;
+}
+
+# Gives the player its session back after a restart, if the same episode is still the current track.
+sub _restoreSession {
+	my ($client) = @_;
+	my $cid  = $client->id;
+	my $sess = $saved{$cid} or return;
+	return delete $saved{$cid} if $sessions{$cid};
+	return unless eval { Slim::Player::Playlist::url($client) };    # the playlist is not loaded yet
+	delete $saved{$cid};
+	return unless Plugins::TrmPocketCasts::Api::get_account($sess->{acc});
+	my $meta = delete $sess->{meta};
+	$sess->{acc_epoch}      = Plugins::TrmPocketCasts::Api::account_epoch($sess->{acc});
+	$sess->{pos_unverified} = 1;    # another device may have moved on in the meantime
+	$sess->{seek_pending}   = 0;
+	$sess->{stopped}        = 1;
+	return unless _sessionMatchesCurrentTrack($client, $sess);
+	if (ref($meta) eq 'HASH') {
+		_rememberUrlMeta($_, $meta) for grep { $_ } $sess->{url}, $sess->{redirect_url};
+	}
+	$sess->{resume_pos} = $sess->{restart_pos} = int($sess->{last_pos}) if ($sess->{last_pos} || 0) > 15;
+	$sessions{$cid} = $sess;
+	_resumeAfterRestart($client, $sess) if $client->isPlaying();
+}
+
+# The playlist starts the episode from the beginning after a restart. Goes back to where it was, once.
+sub _resumeAfterRestart {
+	my ($client, $sess) = @_;
+	$sess->{stopped} = 0;
+	my $pos = delete $sess->{restart_pos} or return;
+	return if int(eval { Slim::Player::Source::songTime($client) } || 0) > 15;
+	$sess->{seek_pending} = 1;
+	_seekWhenPlaying($client, $sess, $pos, 0);
 }
 
 sub clear_account_sessions {
@@ -205,6 +273,9 @@ sub clear_account_sessions {
 	return unless defined $id && length $id;
 	for my $cid (keys %sessions) {
 		delete $sessions{$cid} if ref($sessions{$cid}) eq 'HASH' && ($sessions{$cid}{acc} // '') eq $id;
+	}
+	for my $cid (keys %saved) {
+		delete $saved{$cid} if ($saved{$cid}{acc} // '') eq $id;
 	}
 }
 
@@ -312,10 +383,15 @@ sub _samplePosition {
 sub _sampleAll {
 	Slim::Utils::Timers::killTimers(undef, \&_sampleAll);
 	Slim::Utils::Timers::setTimer(undef, time() + 5, \&_sampleAll);
+	for my $cid (keys %saved) {
+		my $client = Slim::Player::Client::getClient($cid) or next;
+		_restoreSession($client);
+	}
 	for my $cid (keys %sessions) {
 		my $client = Slim::Player::Client::getClient($cid) or next;
 		_samplePosition($client, $sessions{$cid});
 	}
+	_storeSessions();
 }
 
 sub _heardToEnd {
@@ -401,11 +477,12 @@ sub _onPlayerEvent {
 	my $cmd     = $request->getRequest(0) || '';
 	my $subcmd  = $request->getRequest(1) || '';
 	my $cid     = $client->id;
+	_restoreSession($client) if $saved{$cid};
 	if ($cmd eq 'play') {
 		my $sess = $sessions{$cid};
 		if ($sess) {
 			if (_sessionMatchesCurrentTrack($client, $sess)) {
-				$sess->{stopped} = 0;
+				_resumeAfterRestart($client, $sess);
 			} else {
 				delete $sessions{$cid};
 			}
@@ -434,6 +511,8 @@ sub _onPlayerEvent {
 			delete $sessions{$cid} if ($sessions{$cid} || {}) == $sess;
 		} elsif (_heardToEnd($sess) && (eval { Slim::Player::Source::songTime($client) } || 0) < 5) {
 			_closeSession($client, $sess);    # the playlist repeats the same episode
+		} elsif ($sess->{restart_pos}) {
+			_resumeAfterRestart($client, $sess);
 		}
 		return;
 	}
@@ -442,7 +521,7 @@ sub _onPlayerEvent {
 			my $sess = $sessions{$cid};
 			if ($sess) {
 				if (_sessionMatchesCurrentTrack($client, $sess)) {
-					$sess->{stopped} = 0;
+					_resumeAfterRestart($client, $sess);
 				} else {
 					delete $sessions{$cid};
 				}
@@ -516,6 +595,7 @@ sub initPlugin {
 	Slim::Control::Request::subscribe(\&_onPlayerEvent, [['play', 'pause', 'stop', 'playlist']]);
 	Slim::Utils::Timers::setTimer(undef, time() + 30, \&_periodicSync);
 	Slim::Utils::Timers::setTimer(undef, time() + 5, \&_sampleAll);
+	_loadSessions();
 
 	# Vanlig Lyrion-app under «Mine tjenester» for Orange Squeeze, Material osv. (App.pm, TRM 2.2)
 	eval { require Plugins::TrmPocketCasts::App; Plugins::TrmPocketCasts::App->init; 1 }
@@ -525,6 +605,7 @@ sub initPlugin {
 }
 
 sub shutdownPlugin {
+	_storeSessions();
 	Slim::Control::Request::unsubscribe(\&_onPlayBegin);
 	Slim::Control::Request::unsubscribe(\&_onStopCommand);
 	Slim::Control::Request::unsubscribe(\&_onPlayerEvent);
@@ -536,6 +617,7 @@ sub shutdownPlugin {
 sub sessionQuery {
 	my $request = shift;
 	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
+	_restoreSession($client) if $saved{ $client->id };
 	my $sess    = $sessions{ $client->id };
 	if (!$sess || !_sessionMatchesCurrentTrack($client, $sess)) {
 		$request->addResult('active', 0);
@@ -577,6 +659,7 @@ sub seekCmd {
 	my $client  = $request->client or return _fail($request, _tr(undef, 'PLUGIN_TRMPOCKETCASTS_ERR_MISSING_PLAYER'));
 	my $pos     = int($request->getParam('pos') // 0);
 	$pos = 0 if $pos < 0;
+	_restoreSession($client) if $saved{ $client->id };
 	my $sess = $sessions{ $client->id };
 	return if _seekHook($request, $client, $sess);
 	eval { $client->execute(['time', $pos]) };
@@ -585,6 +668,7 @@ sub seekCmd {
 			delete $sessions{ $client->id };
 		} else {
 			delete $sess->{resume_pos};
+			delete $sess->{restart_pos};
 			delete $sess->{pos_unverified};
 			delete $sess->{account_min_pos};
 			$sess->{last_pos}        = $pos;
