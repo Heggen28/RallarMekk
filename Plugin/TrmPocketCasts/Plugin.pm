@@ -549,6 +549,7 @@ sub sessionQuery {
 	$request->addResult('lag',        int($sess->{lag} || 0));
 	$request->addResult('book_id',    $sess->{book_id} || '');
 	$request->addResult('ep_uuid',    $sess->{ep_uuid} || '');
+	$request->addResult('podcast_uuid', $sess->{pod_uuid} || '');
 	$request->addResult('image',      $sess->{image}) if $sess->{image};
 	$request->addResult('synced_at',  $sess->{last_sync_epoch} || 0);
 	my $ci = 0;
